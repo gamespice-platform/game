@@ -61,6 +61,24 @@ def test_roots() -> bool:
     return bool(os.environ.get("VISUAL_JUDGE_TRANSCRIPTS"))
 
 
+def transcript_owners(roots):
+    """Uids owning the transcript roots. Globbing needs list permission on the parent, which an ACL
+    may withhold (traverse only), so also stat the longest literal leading directory of each root."""
+    uids = set()
+    for root in roots:
+        lit = []
+        for part in root.split("/"):
+            if any(c in part for c in "*?["):
+                break
+            lit.append(part)
+        for d in ["/".join(lit) or "/"] + glob.glob(root.rsplit("/", 1)[0]):
+            try:
+                uids.add(os.stat(d).st_uid)
+            except OSError:
+                pass
+    return sorted(uids)
+
+
 def transcript(sid: str):
     """(path, owner uid, text) of the judge session's Claude transcript, or (None, None, why)."""
     if not SID.match(sid or ""):
@@ -76,7 +94,7 @@ def transcript(sid: str):
     if test_roots():
         return None, None, "no transcript %s.jsonl under %s" % (sid, ":".join(roots))
     # The judge account's config dir is not readable by the author: read it as the user that owns it.
-    owners = sorted({os.stat(r).st_uid for root in roots for r in glob.glob(root.rsplit("/", 1)[0]) if os.path.exists(r)})
+    owners = transcript_owners(roots)
     for uid in owners:
         try:
             user = pwd.getpwuid(uid).pw_name
