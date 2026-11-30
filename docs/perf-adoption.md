@@ -51,6 +51,25 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 - Map shape chunks (gs-map `GSMapShapeChunks`, API 36): a static map body holds at most 256 shapes; the rest go on `ShapePart` child bodies with the root's layers, metadata and groups. Godot frees one body's shapes one at a time against all the others, so a single 65,000-box body took minutes to free. murder-mystery headless_maps.m2 fell from about 1770 s to about 100-120 s (catalogue cache and linear frees together). Used by murder-mystery, hide-n-seek and prop-hunt map solids and zombie-zone WorldCollision hulls and solid props (WorldClip stays one body: its tools label colliders by node name). Call `sync_parts` after changing the root's layers.
 - Net pull native (sv_net_pull_native and the weapon/content variants) is not on FC main; it lives on FC branches only.
 
+## Client render and frame techniques
+
+What each client does per frame to draw less, and where that lives. "Own copy" marks a game carrying its own version of something an addon has (or should have).
+
+| Technique | Shared in | Games on the shared code | Own copies | Off switch |
+|---|---|---|---|---|
+| Render quality / web presets (MSAA, shadows, SSAO, scale) | gs-fx `GSFxRenderQuality`, `GSFxGraphics`; gs-game `GSGameRenderQuality` via `GSGameClient.use_render_quality` | every game on GSGameClient | none | menu keys |
+| Sun shadow size and splits cap | gs-game `r_sun_shadow_size`, `r_sun_shadow_splits` | every game on GSGameClient | zombie-zone `sun_shadow_splits` setting; hide-n-seek, murder-mystery, prop-hunt box-map builders hard-code a 60 m sun shadow, blur 1.5 | cvars |
+| Humanoid distance / off-screen anim throttle, shadow, draw and LOD range | gs-player-char `GSHumanoidFigure` | 13 games, each through a near-identical `*_figure` wrapper; hungario has no humanoids | the wrappers (thin) | figure exports |
+| Crowd LOD for NPC views (clip rate by distance and frustum, shadow and draw range, gs-sim batch classify) | gs-game `GSGameCrowdLod` (API 67) | zombie-zone (`ZzZombieLod` is now a thin extend holding only its view batch) | FC `present_lod` (FC-owned, bot presentation) | `cl_crowd_lod 0` |
+| FX budget, caps, distance and quality cull, decal ring | gs-fx `GSFxManager`, `GSFxConfig` | every game spawning fx | FC `AwFxPool` (FC-owned) | config |
+| FX scene pooling (reuse instead of free + instantiate) | gs-fx `GSFxDef.pooled`, `GSFxConfig.pool_per_scene` (API 13) | zombie-zone bullet_hole; FC muzzle_flash, impact_spark, stomp_puff | none | `--fx-pool-per-scene 0` |
+| Client net interpolation (native tracks) | gs-net | every networked game | none | `net_interp_tracks_only 0` |
+| Frame-sliced work | gs-core `GSFrameSlice` | loading only | none | |
+| Physics interpolation | engine | no game turns it on | | |
+
+- Pooling is opt-in per def: a caller that keeps a spawned node (Playlot's tool beam checks `is_instance_valid` on it) would see it come back as another effect. A def is safe when its scene has no script and nobody holds the node past spawn; scripted scenes are never kept. FC's bullet_hole stays unpooled: `FcHoleSizes.fit` sizes only the shot's own hole, so a reused hole from a penetration decal would keep another weapon's size.
+- `GSGameCrowdLod` presets (low/normal/high) follow the `crowd_detail` setting (`detail_key`); `cl_crowd_lod 0` makes every member advance every frame, cast shadows and draw without a range limit.
+
 ## Needs addon extraction
 
 Techniques that exist only inside FC. Do not copy them into games; move them into an addon first, then wire the games.
@@ -76,3 +95,8 @@ FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net
 - Map shape chunks in airdrift, playlot, deathrun and wipeout course builders; doc cache in zombie-zone's catalogue (it has its own disk cache) and airdrift's sidecar parse: not yet evaluated.
 - Five catalogues carry the same `_load_doc` wrapper around GSMapDocCache; a shared loader in gs-map would remove the copies.
 - Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
+- Box-map builders: hide-n-seek, murder-mystery and prop-hunt each build box maps with the same lighting code and a fixed 60 m sun shadow; move it into gs-map with a sun shadow distance on `GSLightProfile`, then delete the copies.
+- zombie-zone `prop_shadow_min` (no shadow from small props) and its splits setting: generic, belongs beside `r_sun_shadow_*` in gs-game.
+- `*_figure` wrappers: 13 near-identical thin wrappers over `GSHumanoidFigure`; a default figure in gs-player-char would let most games drop theirs.
+- More pooled fx defs: playlot, deathrun, wipeout impact and pickup effects once checked for held references; FC bullet_hole once `FcHoleSizes` also fits penetration and ricochet decals (or resets the size).
+- FC `present_lod` onto `GSGameCrowdLod` and `AwFxPool` onto gs-fx pooling (FC-owned code, for an FC agent).
