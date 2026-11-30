@@ -242,6 +242,39 @@ func _test_sun_shadow_cvars() -> void:
 	_done()
 
 
+func _test_crowd_lod() -> void:
+	_section("crowd LOD: far and unseen clips advance less, cl_crowd_lod 0 is full cost")
+	var lod := GSGameCrowdLod.new()
+	lod.apply_detail(1)
+	_check(lod.every(Vector3(0, 0, -60)) == 1 and lod.shadowed(Vector3(0, 0, -60)), "no camera: every clip every frame, every shadow")
+	var cam := Camera3D.new()
+	add_child(cam)
+	lod.refresh(cam)
+	var ats := PackedVector3Array([Vector3(0, 0, -5), Vector3(0, 0, -30), Vector3(0, 0, -60), Vector3(0, 0, 20)])
+	var want := PackedInt32Array([1, 2, 4, lod.offscreen_every])
+	var got := PackedInt32Array()
+	for at: Vector3 in ats:
+		got.append(lod.every(at))
+	_check(got == want, "near 1, mid 2, far 4, behind the camera the off-screen rate (%s)" % str(got))
+	_check(not lod.shadowed(Vector3(0, 0, -40)) and lod.shadowed(Vector3(0, 0, -5)), "no shadow past shadow_until")
+	if lod.batched():
+		var codes := lod.classify(ats)
+		var coded := PackedInt32Array()
+		for code: int in codes:
+			coded.append(lod.every_coded(code))
+		_check(coded == want, "the native batch agrees with the script (%s)" % str(coded))
+	else:
+		_check(lod.classify(ats).is_empty(), "without gs-sim the batch is empty and the script judges")
+	lod.apply_detail(0)
+	_check(lod.draw_range() == 70.0 and lod.near == 12.0, "a preset sets the ranges")
+	GSGameCrowdLod.enabled = false
+	lod.refresh(cam)
+	_check(lod.every(Vector3(0, 0, 20)) == 1 and lod.draw_range() == 0.0 and not lod.batched(), "cl_crowd_lod 0: full cost, no draw limit")
+	GSGameCrowdLod.enabled = true
+	cam.queue_free()
+	_done()
+
+
 func _test_render_quality() -> void:
 	_section("every client applies render quality (gs-fx) from the menu's keys, no per-game wiring")
 	var c := GSGameClient.new()
