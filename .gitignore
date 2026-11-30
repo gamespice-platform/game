@@ -30,3 +30,14 @@ Thumbs.db
 .vscode/
 /addons/gs_profile
 screenshots/
+
+# Local addon symlinks for the suites; never committed.
+/addons/gs_auth
+/addons/gs_camera
+/addons/gs_cloud
+/addons/gs_moderation
+/addons/gs_player
+/addons/gs_save
+/addons/gs_spectate
+/addons/gs_sql
+/addons/gs_voice
