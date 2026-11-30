@@ -1,0 +1,67 @@
+# Performance adoption across Zee's Games
+
+Which of Fatal Contact's performance techniques each game uses, where each technique lives, and what is left. FC (game-fatal-contact) is the reference. Survey of every repository's origin/main on 2026-11-29, after the perf-adoption landing (gs-sim pin, gs-ci tag, check-gd-perf, perf.sh). game-g2gfast is a second checkout of game-airdrift, mg-deathrun of game-deathrun and mg-prop-hunt of game-prop-hunt, so each is one row.
+
+## Build and gate
+
+| Game | gs-sim pin | gs-ci | check-gd-perf | tools/perf.sh | perf_bench | PH suite budgets |
+|---|---|---|---|---|---|---|
+| FC (reference) | v0.2.35 | v1.4.3 | no hot list yet | yes | own bench | MIN_TIMEOUTS imported, bots, hitreg_far; perf_gate |
+| game-airdrift | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS imported, mechanics |
+| game-deathrun | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | defaults |
+| game-hide-n-seek | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | SUITE_TIMEOUTS bots, maps |
+| game-hungario | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | defaults |
+| game-murder-mystery | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS run=1800 (#12656); maps sharded |
+| game-playlot | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS playlot=1800 (#12656); perf_gate |
+| game-prop-hunt | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | suite shards |
+| game-zombie-zone | v0.2.41 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS nav=3300, nav_holds/nav_waves=1800 (#12656); shards; perf_gate |
+| mg-buses-from-hell | v0.2.41 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
+| mg-dangerous-delivery | v0.2.41 | v1.4.6 | game/*.gd | yes (soak) | generic | MIN_TIMEOUTS handling=1200 (#12656) |
+| mg-smash-copter | v0.2.41 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
+| mg-wipeout | v0.2.41 | v1.4.6 | game/*.gd | yes (soak) | generic | MIN_TIMEOUTS routes=1800 (#12656) |
+| mg-look-at-me | v0.2.41 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
+
+- gs-sim pin: the `# bootstrap-natives: gs-sim vX` line in `.gitignore` (gs-bootstrap natives_pin.sh). It selects the native library only; the addon scripts come from the linked gs-sim checkout. FC stays on v0.2.35 until its own agents move it.
+- gs-ci: check-gd-perf is in validate.yml from v1.4.6. The floating `v1` tag predates it, so a game on `@v1` never ran it.
+- check-gd-perf: `ci/efficiency/gd-perf-hot.txt` lists `game/*.gd` with a `cold+:` line for setup functions; `ci/efficiency/gd-perf.tsv` is the shrink-only baseline from `--init`; `tools/gd_perf_lint.py` is the launcher, and game.sh runs it before the parse pass (the template's gd_perf_lint feature turns on by itself). Fix a site, then `tools/gd_perf_lint.py --update`.
+- perf.sh: the Nightly Performance tab contract (gs_game_perf.sh). The minigames have no bench of their own, so their tools/perf_bench.sh runs gs-game's `qa/gs_game_perf_bench_any.tscn` with `--scene` set to the client scene.
+
+## Runtime techniques
+
+| Game | Native paths (default on in addons) | Fallback cvars | Shader warm | Script warm list | IndexedDB cache | Loading cover |
+|---|---|---|---|---|---|---|
+| FC (reference) | bots, motor, ragdoll, hull, PVS, posture | bot_native*, motor_native*, ragdoll_native, fc_*_native | GSMapSurfaces.warm_shaders_async + FC prewarm | no warm.txt (measured 4 s slower); tools/record_warm_list.sh | GSWeb | GSLoadGate / GSLoadingCover |
+| game-zombie-zone | addon bots, motor; zz crowd, threat, senses, brains, pacing | zz_native_* tunables only | own prewarm | none | via GSGameClient | GSGameClient |
+| game-hide-n-seek | addon bots, motor; native sight | sight_mode static, no cvar | none | none | via GSGameClient | GSGameClient |
+| game-prop-hunt | addon bots, motor; native seek | seek_mode static, no cvar | none | none | via GSGameClient | GSGameClient |
+| game-playlot | addon motor | none | own prewarm | none | via GSGameClient | GSGameClient |
+| every other game and minigame | addon bots, motor | none | none | none | via GSGameClient | GSGameClient |
+
+- The addon native paths (gs-bot `GSBotWorld.native_enabled` and friends, gs-player-controller `GSFpsPhysicsBody.native_enabled`, `GSFpsMotor.native_full`) default on, so every game already runs them when the gs-sim library is present. Only FC can switch them off at runtime, because only FC registers the cvars.
+- IndexedDB cache and the loading cover come with GSGameClient (gs-game runtime, gs-cloud mounter, gs-core GSWeb and GSLoadGate), which every game uses.
+- Shader group arm (gs-core `GSShaderGroupArm`, API 51) is not on FC main yet; it exists only on FC's unmerged nightly/fc-server-tick-* branches. Adopt it in games after FC lands it.
+- Script warm list (gs-cloud `warm.txt`, API 32) is a per-pack choice; FC measured it slower and ships none, so no game should add one without its own measurement.
+- Net pull native (sv_net_pull_native and the weapon/content variants) is not on FC main; it lives on FC branches only.
+
+## Needs addon extraction
+
+Techniques that exist only inside FC. Do not copy them into games; move them into an addon first, then wire the games.
+
+| Technique | FC file | Target addon | Why |
+|---|---|---|---|
+| Native fallback cvars (bot_native*, motor_native*, ragdoll_native) | game/fc_module_cvars.gd | gs-game (GSGameModule cvar set) or the owning addons | The native statics live in gs-bot and gs-player-controller, but only FC registers the cvars, so no other game can fall back to the script path at runtime as the perf rules require. |
+| Weapon and model prewarm | game/fc_client_prewarm.gd | gs-game client (with gs-weapon) | Compiles weapon and model shaders before the first frame; zombie-zone and playlot each grew their own smaller copy. |
+| Map shader warm call | game/fc_client_level.gd (GSMapSurfaces.warm_shaders_async) | gs-game client level load | The warm is already in gs-map; the call site is FC's. One call in GSGameClient's level load would give it to every game that draws GSMapSurfaces. |
+| Net pull native | FC branches (fc_net_pull_native.gd, fc_net_pull_weapons.gd) | gs-net | Not on FC main yet; extract when it lands. |
+| Shader group arm wiring | FC branches (fc_client_setup.gd) | gs-game client | GSShaderGroupArm is already in gs-core; only the wiring is FC's. |
+
+## Addon pins
+
+FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net=26, bot=50, player_controller=48) beside `requires.floor.json` and `requires.uses.json`. Every other game links the tip of each gs-* checkout and declares minimum API levels in `requires.floor.json` (hide-n-seek, hungario, buses-from-hell and look-at-me have none), checked in CI by check-floor-uses. Content packs are pinned in `content.lock.json` (every game but airdrift, hungario and zombie-zone).
+
+## Left
+
+- Shrink each game's gd-perf.tsv: fix the sites check-gd-perf lists (`tools/gd_perf_lint.py --by-file`) in the tick scripts first.
+- FC: add a gd-perf hot list and move to gs-sim v0.2.41 and gs-ci v1.4.6 (FC's own agents).
+- The extractions above, then wire each game.
+- Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
