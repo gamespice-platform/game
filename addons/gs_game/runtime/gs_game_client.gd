@@ -72,6 +72,8 @@ func end_map_change() -> void:
 @export var warm_up: bool = true
 ## Arm Forward+'s lightmap shader group under the cover before the level loads (GSShaderGroupArm); `cl_shader_group_arm 0` turns it off.
 @export var arm_shader_group: bool = true
+## Compile GameSpice Map's world and prop shaders under the cover at boot ([GSGameShaderWarm]): on for a game drawing converted maps.
+@export var use_world_shader_warm: bool = false
 ## A scene instanced as the gate's cover instead of [GSLoadingCover]. Null keeps the stock cover.
 @export var cover_scene: PackedScene = null
 ## A cover node of your own, assigned before add_child; wins over [member cover_scene].
@@ -314,11 +316,7 @@ func _ready() -> void:
 		get_tree().node_added.connect(_on_node_added_quality)
 	_blocked = is_input_blocked()
 	GSGamePageGuard.install(self)
-	# Compiled on a loader thread from here, so setup's profiler piece finds it ready rather than waiting frames for it.
-	if use_profiler and not gate_only and DisplayServer.get_name() != "headless":
-		var _loading := _Profiler.request_script()
-	if (use_slide_sounds or use_landing) and not gate_only and DisplayServer.get_name() != "headless":
-		GSGameClientExtras.request_audio_scripts()
+	_Life.warm_boot(self)
 
 
 func _attach_screen_fit() -> void:

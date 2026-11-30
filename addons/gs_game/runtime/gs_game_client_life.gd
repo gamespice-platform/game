@@ -35,6 +35,20 @@ static func arm_shader_group(c: Node) -> GSShaderGroupArm:
 static var _armed: bool = false
 
 
+## A drawing client's boot work under the cover: the profiler's and the movement sounds' scripts compile on a loader thread
+## from here, so setup's pieces find them ready rather than waiting frames, and [GSGameShaderWarm] compiles the world's shaders
+## when [member GSGameClient.use_world_shader_warm] is on. Nothing headless or [member GSGameClient.gate_only].
+static func warm_boot(c: Node) -> void:
+	if c.gate_only or DisplayServer.get_name() == "headless":
+		return
+	if c.use_profiler:
+		var _loading := _Profiler.request_script()
+	if c.use_slide_sounds or c.use_landing:
+		GSGameClientExtras.request_audio_scripts()
+	if c.use_world_shader_warm:
+		GSGameShaderWarm.start(c, c.gate)
+
+
 static func make_gate(c: Node) -> GSLoadGate:
 	var made := GSLoadGate.new()
 	made.require_camera = c.require_camera

@@ -49,11 +49,11 @@ Techniques that exist only inside FC. Do not copy them into games; move them int
 
 | Technique | FC file | Target addon | Why |
 |---|---|---|---|
-| Native fallback cvars (bot_native*, motor_native*, ragdoll_native) | game/fc_module_cvars.gd | gs-game (GSGameModule cvar set) or the owning addons | The native statics live in gs-bot and gs-player-controller, but only FC registers the cvars, so no other game can fall back to the script path at runtime as the perf rules require. |
-| Weapon and model prewarm | game/fc_client_prewarm.gd | gs-game client (with gs-weapon) | Compiles weapon and model shaders before the first frame; zombie-zone and playlot each grew their own smaller copy. |
-| Map shader warm call | game/fc_client_level.gd (GSMapSurfaces.warm_shaders_async) | gs-game client level load | The warm is already in gs-map; the call site is FC's. One call in GSGameClient's level load would give it to every game that draws GSMapSurfaces. |
-| Net pull native | FC branches (fc_net_pull_native.gd, fc_net_pull_weapons.gd) | gs-net | Not on FC main yet; extract when it lands. |
-| Shader group arm wiring | FC branches (fc_client_setup.gd) | gs-game client | GSShaderGroupArm is already in gs-core; only the wiring is FC's. |
+| Native fallback cvars (bot_native*, motor_native*, ragdoll_native, net_pack_native) | game/fc_engine_cvars.gd | gs-game `GSGameNativeCvars` (API 64) | Done: GSGameModule binds them for every game on it; FC binds them from its own module and keeps its FC-only switches. |
+| Weapon and model prewarm | game/fc_client_prewarm.gd, fc_client_model_warm.gd | gs-game client (with gs-weapon) | Left: FC's warm walks its own model cache, weapon art table, kill screens and fx pool; zombie-zone and playlot warm their own content. Only a generic sliced loader under a gate hold would move. |
+| Map shader warm call | game/fc_client_level.gd (GSMapSurfaces.warm_shaders_async) | gs-game `GSGameShaderWarm` (API 64) | Done: `GSGameClient.use_world_shader_warm` for a game drawing converted maps; FC awaits `warm_world_async` while its map builds. |
+| Net pull native | game/fc_net_pull_native.gd | gs-player-controller | Stays in FC: the generic native pack is already `GSFpsNetSync.native_pack`; FC's pull mirrors it plus FC's sub-quantum hold. |
+| Shader group arm wiring | game/fc_client_setup.gd | gs-game client | Done in API 63 (`GSGameClient.arm_shader_group`); FC drops its own arm. |
 
 ## Addon pins
 

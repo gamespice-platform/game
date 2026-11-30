@@ -1,0 +1,73 @@
+class_name GSGameNativeCvars
+extends RefCounted
+
+## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Every one defaults on in
+## its addon; each cvar here sets that addon's static, so an operator can fall back to the script without a rebuild.
+## [GSGameModule] binds them on load; a game on its own module calls [method bind] with its [code]add_cvar[/code].
+## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller or Player Char gets only the ones it has,
+## and an addon older than its switch (no such static) gets no cvar. Every switch gives the same result to the bit either way.
+
+const CHANNEL := "game.native"
+
+## [code][cvar, script path, static name, help][/code] per switch.
+const SWITCHES: Array[Array] = [
+	["bot_native", "res://addons/gs_bot/runtime/gs_bot_world.gd", "native_enabled",
+		"1: the bots' sight scan runs in gs-sim when its library is installed (same result, cheaper); 0: in script. Without the library it is script either way"],
+	["bot_native_pickup", "res://addons/gs_bot/runtime/gs_bot_brain.gd", "native_pickup",
+		"1: a quiet bot chooses which weapon on the floor to walk to in gs-sim, over the drops packed once per tick, when its library has the choice (the same drop to the bit); 0: in script, reading the drops every time"],
+	["bot_native_drops", "res://addons/gs_bot/runtime/gs_bot_world.gd", "native_drops",
+		"1: the drops the bots read are packed once per tick in gs-sim, each weapon looked up once, when its library has the pack (the same table to the bit); 0: in script, every weapon looked up per drop"],
+	["bot_native_unstick", "res://addons/gs_bot/runtime/gs_bot_unstick.gd", "native_enabled",
+		"1: a bot's stuck watch (re-plan, hop, crouch-hop, side-step, the stranded report) steps in gs-sim when its library has it (the same answer to the bit); 0: in script"],
+	["bot_native_act", "res://addons/gs_bot/runtime/gs_bot_brain.gd", "native_act",
+		"1: a roaming bot's steer (walk, hold, drift, look, glance, turn and legs) runs in gs-sim when its library has it (the same moves to the bit); 0: in script"],
+	["motor_native", "res://addons/gs_player_controller/fp/motion/gs_fps_physics_body_native.gd", "native_enabled",
+		"1: the players' movement collision queries (sweep, rest contact, overlap) run in gs-sim when its library is installed (bit-identical to the script, so web and native clients still agree; cheaper); 0: in script. Without the library it is script either way"],
+	["motor_native_tick", "res://addons/gs_player_controller/fp/motion/gs_fps_motor_base.gd", "native_tick",
+		"1: a plain ground or air tick's start and end (ground check, friction, acceleration, gravity, collide-and-slide) run in gs-sim as one call each when its library has the motor tick (bit-identical to the script); 0: in script. Needs motor_native; without the library it is script either way"],
+	["motor_native_full", "res://addons/gs_player_controller/fp/motion/gs_fps_motor_base.gd", "native_full",
+		"1: with motor_native_tick, the whole tick (jumps, slides, launches, dashes, wall runs and wall jumps too) runs in gs-sim as one call when its library has it (bit-identical to the script); 0: only the start and end"],
+	["ragdoll_native", "res://addons/gs_player_char/nodes/gs_player_ragdoll.gd", "native_pose",
+		"1: a skinned ragdoll's bones follow its parts in gs-sim when its library is installed (the same bone poses as the script, to the bit; cheaper); 0: in script. Client-side looks only; without the library it is script either way"],
+	["net_pack_native", "res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd", "native_pack",
+		"1: the server packs each player's replicated flags, timers and stamina in gs-sim when its library is installed (the same integers as the script, to the bit; cheaper); 0: in script. Without the library it is script either way"],
+]
+
+
+## Adds every switch whose addon is in this build through [param add] ([code]add_cvar(name, value, help, flags)[/code], as
+## GSModule's), each defaulting to the addon's current value. A name in [param skip] is left to the caller. Returns the cvars made.
+static func bind(add: Callable, flags: int = GSConVar.FLAG_ARCHIVE, skip: PackedStringArray = PackedStringArray()) -> Array[GSConVar]:
+	var made: Array[GSConVar] = []
+	for row: Array in SWITCHES:
+		if skip.has(String(row[0])):
+			continue
+		var cv := bind_one(add, row, flags)
+		if cv != null:
+			made.append(cv)
+	return made
+
+
+## One [constant SWITCHES] row: null when its addon or static is missing, or [param add] made nothing.
+static func bind_one(add: Callable, row: Array, flags: int) -> GSConVar:
+	var name := String(row[0])
+	var script := script_at(String(row[1]))
+	if script == null:
+		return null
+	var field := StringName(String(row[2]))
+	var now: Variant = script.get(field)
+	if not now is bool:
+		return null
+	var made: Variant = add.call(name, "1" if bool(now) else "0", String(row[3]), flags)
+	if not made is GSConVar:
+		GSLog.warn(CHANNEL, "native switch not bound", {"cvar": name})
+		return null
+	var cv := (made as GSConVar).with_range(0.0, 1.0)
+	cv.changed.connect(func(_old: String, value: String) -> void: script.set(field, value.to_float() >= 0.5))
+	return cv
+
+
+## The script at [param path] when this build has it, else null.
+static func script_at(path: String) -> Script:
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Script

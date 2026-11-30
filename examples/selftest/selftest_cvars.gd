@@ -58,6 +58,34 @@ func _test_map_load_threads() -> void:
 	_done()
 
 
+func _test_native_cvars() -> void:
+	_section("GSGameNativeCvars: one cvar per addon fast path this build has, each setting its addon's static")
+	var console := GSConsole.new()
+	add_child(console)
+	var present := 0
+	for row: Array in GSGameNativeCvars.SWITCHES:
+		present += 1 if GSGameNativeCvars.script_at(String(row[1])) != null else 0
+	var made := GSGameNativeCvars.bind(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["bot_native"]))
+	var has_bot := GSGameNativeCvars.script_at("res://addons/gs_bot/runtime/gs_bot_world.gd") != null
+	_check(made.size() == present - (1 if has_bot else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
+	_check(console.find_cvar("bot_native") == null, "a skipped name is left to the caller")
+	var net := GSGameNativeCvars.script_at("res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd")
+	var cv := console.find_cvar("net_pack_native")
+	_check((net == null) == (cv == null), "net_pack_native exists exactly when gs-player-controller does")
+	# Without gs-player-controller there is nothing to flip, and each check below holds trivially.
+	var linked := net != null and cv != null
+	var was: bool = net.get(&"native_pack") if linked else true
+	_check(not linked or cv.get_string() == ("1" if was else "0"), "it starts at the addon's own default")
+	var _r := console.set_cvar("net_pack_native", "0") if linked else GSResult.success()
+	_check(not linked or net.get(&"native_pack") == false, "0 sends the addon to its script path")
+	_r = console.set_cvar("net_pack_native", "1") if linked else GSResult.success()
+	_check(not linked or net.get(&"native_pack") == true, "1 brings the fast path back")
+	if linked:
+		net.set(&"native_pack", was)
+	console.queue_free()
+	_done()
+
+
 func _test_workbench_thread_cvars() -> void:
 	_section("the workbench edits and saves the server's thread cvars")
 	var console := GSConsole.new()
