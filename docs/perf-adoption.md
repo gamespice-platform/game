@@ -14,14 +14,14 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 | game-murder-mystery | v0.2.44 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS run=1800 (#12656); maps sharded |
 | game-playlot | v0.2.44 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS playlot=1800 (#12656); perf_gate |
 | game-prop-hunt | v0.2.44 | v1.4.6 | game/*.gd | yes | own bench | suite shards |
-| game-zombie-zone | v0.2.43 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS nav=3300, nav_holds/nav_waves=1800 (#12656); shards; perf_gate |
+| game-zombie-zone | v0.2.44 | v1.4.6 | game/*.gd | yes | own bench | MIN_TIMEOUTS nav=3300, nav_holds/nav_waves=1800 (#12656); shards; perf_gate |
 | mg-buses-from-hell | v0.2.44 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
 | mg-dangerous-delivery | v0.2.44 | v1.4.6 | game/*.gd | yes (soak) | generic | MIN_TIMEOUTS handling=1200 (#12656) |
-| mg-smash-copter | v0.2.43 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
+| mg-smash-copter | v0.2.44 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
 | mg-wipeout | v0.2.44 | v1.4.6 | game/*.gd | yes (soak) | generic | MIN_TIMEOUTS routes=1800 (#12656) |
 | mg-look-at-me | v0.2.44 | v1.4.6 | game/*.gd | yes (soak) | generic | defaults |
 
-- gs-sim pin: the `# bootstrap-natives: gs-sim vX` line in `.gitignore` (gs-bootstrap natives_pin.sh). hv links the whole release addon for that version (scripts and library) into `addons/gs_sim`. FC and game-arena (FC's fork) stay on v0.2.35 until FC's own agents move them; v0.2.44 carries the contacts table fix. smash-copter stays on v0.2.43: on v0.2.44 its dedicated suite orphans a lag-comp track and headless_net remote smoothing fails (bisected to v0.2.43..v0.2.44; passes on v0.2.43). zombie-zone stays on v0.2.43 too: on v0.2.44 headless_nav_stall fails 3 of 3 runs (worst tick 1.4-2.0 s in horde prune/building, limit 250 ms) and passes on v0.2.43 in the same conditions.
+- gs-sim pin: the `# bootstrap-natives: gs-sim vX` line in `.gitignore` (gs-bootstrap natives_pin.sh). hv links the whole release addon for that version (scripts and library) into `addons/gs_sim`. FC and game-arena (FC's fork) stay on v0.2.35 until FC's own agents move them; v0.2.44 carries the contacts table fix. smash-copter and zombie-zone moved to v0.2.44 on 2026-11-30 (gs-sim-v0-2-44): the reported v0.2.44 regressions did not reproduce on PH. zombie-zone passes all 68 shards on v0.2.44, headless_nav_stall included. smash-copter's dedicated suite passes, orphan check included. smash-copter's headless_net check 'moves by an even step on every frame' (jerk ~0.022 vs 0.0115) fails on PH on v0.2.41, v0.2.43 and v0.2.44 alike, even with every addon rolled back to the last passing baseline (08:46), so it is environmental and not caused by gs-sim; it is tracked on that item.
 - gs-ci: check-gd-perf is in validate.yml from v1.4.6. The floating `v1` tag predates it, so a game on `@v1` never ran it.
 - check-gd-perf: `ci/efficiency/gd-perf-hot.txt` lists `game/*.gd` with a `cold+:` line for setup functions; `ci/efficiency/gd-perf.tsv` is the shrink-only baseline from `--init`; `tools/gd_perf_lint.py` is the launcher, and game.sh runs it before the parse pass (the template's gd_perf_lint feature turns on by itself). Fix a site, then `tools/gd_perf_lint.py --update`.
 - perf.sh: the Nightly Performance tab contract (gs_game_perf.sh). The minigames have no bench of their own, so their tools/perf_bench.sh runs gs-game's `qa/gs_game_perf_bench_any.tscn` with `--scene` set to the client scene.
