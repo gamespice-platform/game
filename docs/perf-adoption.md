@@ -57,11 +57,12 @@ Techniques that exist only inside FC. Do not copy them into games; move them int
 
 ## Addon pins
 
-FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net=26, bot=50, player_controller=48) beside `requires.floor.json` and `requires.uses.json`. Every other game links the tip of each gs-* checkout and declares minimum API levels in `requires.floor.json` (hide-n-seek, hungario, buses-from-hell and look-at-me have none), checked in CI by check-floor-uses. Content packs are pinned in `content.lock.json` (every game but airdrift, hungario and zombie-zone).
+FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net=26, bot=50, player_controller=48) beside `requires.floor.json` and `requires.uses.json`. Every other game links the tip of each gs-* checkout and declares minimum API levels in `requires.floor.json` (hide-n-seek, hungario, buses-from-hell and look-at-me have none), checked in CI by check-floor-uses. Linking the tips means one addon commit can break every game at once: on 2026-11-29 gs-npc 2a5e515 passed a typed `Array[Node]` to `GSSimSenses.perceive`, which takes a plain Array, and every zombie-zone suite logged script errors until gs-npc ebb05d2 fixed it. Content packs are pinned in `content.lock.json` (every game but airdrift, hungario and zombie-zone).
 
 ## Left
 
 - Shrink each game's gd-perf.tsv: fix the sites check-gd-perf lists (`tools/gd_perf_lint.py --by-file`) in the tick scripts first.
 - FC: add a gd-perf hot list and move to gs-sim v0.2.41 and gs-ci v1.4.6 (FC's own agents).
 - The extractions above, then wire each game.
+- murder-mystery headless_maps.m2 runs about 1770 s against its 1800 s limit; shard it further or raise its MIN_TIMEOUTS before it starts timing out.
 - Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
