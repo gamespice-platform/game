@@ -4,7 +4,7 @@ The wiring every server game repeats, once: resolve the game, build the netcode 
 
 Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is specific to this addon.
 
-**gs-core, gs-server and gs-net are required**, and gs-combat (`GSDamage`) and gs-profile (`GSProfileSet`) are named by class too. `requires.floor.json` holds the lowest API level of each that this tree uses; raise it in the same commit that first uses a newer class or member (gs-core 56 for `GSLoadBudget`). gs-server-deploy's `tools/addons-lock.sh check-pins` refuses a lock whose tag of that addon is lower. Everything else a game touches (a map director, a vote, gs-chat, gs-voice, gs-moderation, gs-ui, gs-platform) is duck-typed or loaded by path and named nowhere.
+**gs-core, gs-server and gs-net are required**, and gs-combat (`GSDamage`) and gs-profile (`GSProfileSet`) are named by class too. `requires.floor.json` holds the lowest API level of each that this tree uses; raise it in the same commit that first uses a newer class or member (gs-core 57 for `GSLoadProgress`). gs-server-deploy's `tools/addons-lock.sh check-pins` refuses a lock whose tag of that addon is lower. Everything else a game touches (a map director, a vote, gs-chat, gs-voice, gs-moderation, gs-ui, gs-platform) is duck-typed or loaded by path and named nowhere.
 
 ## Read before
 

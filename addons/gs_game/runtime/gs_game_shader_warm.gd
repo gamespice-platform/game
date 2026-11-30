@@ -15,17 +15,21 @@ const PROPS_SCRIPT := "res://addons/gs_map/bsp/gs_map_bsp_mesh.gd"
 
 
 ## Compiles GameSpice Map's world shaders, then its prop shaders, one a frame of [param tree]. False at once without GameSpice Map
-## or headless (nothing is drawn). A second call returns as soon as gs-map's own once-only guard says so.
+## or headless (nothing is drawn). Reports [constant GSLoadProgress.SHADERS] (world, then props) for the busy bar. A second call returns as soon as gs-map's own once-only guard says so.
 static func warm_world_async(tree: SceneTree) -> bool:
 	if GSPlatform.is_headless() or tree == null or not ResourceLoader.exists(SURFACES_SCRIPT):
 		return false
 	var surfaces := load(SURFACES_SCRIPT) as Script
 	if surfaces == null:
 		return false
-	await surfaces.call(&"warm_shaders_async", tree)
 	var props: Script = load(PROPS_SCRIPT) as Script if ResourceLoader.exists(PROPS_SCRIPT) else null
+	var steps := 2 if props != null else 1
+	GSLoadProgress.report(GSLoadProgress.SHADERS, 0, steps)
+	await surfaces.call(&"warm_shaders_async", tree)
 	if props != null:
+		GSLoadProgress.report(GSLoadProgress.SHADERS, 1, steps)
 		await props.call(&"warm_prop_shaders_async", tree)
+	GSLoadProgress.finish(GSLoadProgress.SHADERS)
 	return true
 
 
