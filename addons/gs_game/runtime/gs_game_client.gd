@@ -70,6 +70,8 @@ func end_map_change() -> void:
 @export var require_camera: bool = true
 ## Compile what the first frame draws under the cover before lifting it. Never headless, where the warm-up would only wait out its timeout.
 @export var warm_up: bool = true
+## Arm Forward+'s lightmap shader group under the cover before the level loads (GSShaderGroupArm); `cl_shader_group_arm 0` turns it off.
+@export var arm_shader_group: bool = true
 ## A scene instanced as the gate's cover instead of [GSLoadingCover]. Null keeps the stock cover.
 @export var cover_scene: PackedScene = null
 ## A cover node of your own, assigned before add_child; wins over [member cover_scene].
