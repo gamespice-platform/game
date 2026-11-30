@@ -41,6 +41,8 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 - IndexedDB cache and the loading cover come with GSGameClient (gs-game runtime, gs-cloud mounter, gs-core GSWeb and GSLoadGate), which every game uses.
 - Shader group arm (gs-core `GSShaderGroupArm`, API 51) is not on FC main yet; it exists only on FC's unmerged nightly/fc-server-tick-* branches. Adopt it in games after FC lands it.
 - Script warm list (gs-cloud `warm.txt`, API 32) is a per-pack choice; FC measured it slower and ships none, so no game should add one without its own measurement.
+- Map doc cache (gs-map `GSMapDocCache`, API 35): a catalogue keeps each parsed map or course document keyed by path, size and modification time (salted with the doc kind and limits) and hands out deep copies, so a rescan or a second listing does not parse the same files again. Converted deathrun courses reach 350 KB each. Used by murder-mystery, hide-n-seek, prop-hunt, deathrun and wipeout catalogues.
+- Map shape chunks (gs-map `GSMapShapeChunks`, API 36): a static map body holds at most 256 shapes; the rest go on `ShapePart` child bodies with the root's layers, metadata and groups. Godot frees one body's shapes one at a time against all the others, so a single 65,000-box body took minutes to free. murder-mystery headless_maps.m2 fell from about 1770 s to about 100-120 s (catalogue cache and linear frees together). Used by murder-mystery, hide-n-seek and prop-hunt map solids and zombie-zone WorldCollision hulls and solid props (WorldClip stays one body: its tools label colliders by node name). Call `sync_parts` after changing the root's layers.
 - Net pull native (sv_net_pull_native and the weapon/content variants) is not on FC main; it lives on FC branches only.
 
 ## Needs addon extraction
@@ -57,12 +59,14 @@ Techniques that exist only inside FC. Do not copy them into games; move them int
 
 ## Addon pins
 
-FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net=26, bot=50, player_controller=48) beside `requires.floor.json` and `requires.uses.json`. Every other game links the tip of each gs-* checkout and declares minimum API levels in `requires.floor.json` (hide-n-seek, hungario, buses-from-hell and look-at-me have none), checked in CI by check-floor-uses. Linking the tips means one addon commit can break every game at once: on 2026-11-29 gs-npc 2a5e515 passed a typed `Array[Node]` to `GSSimSenses.perceive`, which takes a plain Array, and every zombie-zone suite logged script errors until gs-npc ebb05d2 fixed it. Content packs are pinned in `content.lock.json` (every game but airdrift, hungario and zombie-zone).
+FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net=26, bot=50, player_controller=48) beside `requires.floor.json` and `requires.uses.json`. Every other game links the tip of each gs-* checkout and declares minimum API levels in `requires.floor.json` (hide-n-seek, hungario, buses-from-hell and look-at-me have none; such a game asks for the level it was built with), checked in CI by check-floor-uses. Linking the tips means one addon commit can break every game at once: on 2026-11-29 gs-npc 2a5e515 passed a typed `Array[Node]` to `GSSimSenses.perceive`, which takes a plain Array, and every zombie-zone suite logged script errors until gs-npc ebb05d2 fixed it. Content packs are pinned in `content.lock.json` (every game but airdrift, hungario and zombie-zone).
 
 ## Left
 
 - Shrink each game's gd-perf.tsv: fix the sites check-gd-perf lists (`tools/gd_perf_lint.py --by-file`) in the tick scripts first.
 - FC: add a gd-perf hot list and move to gs-sim v0.2.41 and gs-ci v1.4.6 (FC's own agents).
 - The extractions above, then wire each game.
-- murder-mystery headless_maps.m2 runs about 1770 s against its 1800 s limit; shard it further or raise its MIN_TIMEOUTS before it starts timing out.
+- Map shape chunks in FC: `fc_local_maps.build_collision` and `FcBspMap.build_collision` put every hull on one ImportedSolid body. Splitting it changes the collider a ray reports, and hit-reg and sky/glass/clip checks compare colliders (`headless_cp_orange.gd` checks `up.collider != world_body`), so it waits for those checks to resolve parts to their root (`GSMapShapeChunks.META_PART`).
+- Map shape chunks in airdrift, playlot, deathrun and wipeout course builders; doc cache in zombie-zone's catalogue (it has its own disk cache) and airdrift's sidecar parse: not yet evaluated.
+- Five catalogues carry the same `_load_doc` wrapper around GSMapDocCache; a shared loader in gs-map would remove the copies.
 - Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
