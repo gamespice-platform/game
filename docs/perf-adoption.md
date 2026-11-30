@@ -38,6 +38,7 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 | every other game and minigame | addon bots, motor | none | none | none | via GSGameClient | GSGameClient |
 
 - The addon native paths (gs-bot `GSBotWorld.native_enabled` and friends, gs-player-controller `GSFpsPhysicsBody.native_enabled`, `GSFpsMotor.native_full`) default on, so every game already runs them when the gs-sim library is present. Only FC can switch them off at runtime, because only FC registers the cvars.
+- NPC nav build and avoidance (gs-npc `GSNpcNavBuilder.native_nav`, API 8; gs-npc-ai `GSNpcAiAvoidance.native_avoid`, API 6) are shared `GSGameNativeCvars` switches since gs-game API 65 (`npc_native_nav`, `npc_native_avoid`), bound for every game on `GSGameModule`; zombie-zone's `zz_native_nav` / `zz_native_avoid` moved onto them.
 - IndexedDB cache and the loading cover come with GSGameClient (gs-game runtime, gs-cloud mounter, gs-core GSWeb and GSLoadGate), which every game uses.
 - Shader group arm (gs-core `GSShaderGroupArm`, API 51) is not on FC main yet; it exists only on FC's unmerged nightly/fc-server-tick-* branches. Adopt it in games after FC lands it.
 - Script warm list (gs-cloud `warm.txt`, API 32) is a per-pack choice; FC measured it slower and ships none, so no game should add one without its own measurement.

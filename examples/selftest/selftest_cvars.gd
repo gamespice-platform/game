@@ -82,6 +82,13 @@ func _test_native_cvars() -> void:
 	_check(not linked or net.get(&"native_pack") == true, "1 brings the fast path back")
 	if linked:
 		net.set(&"native_pack", was)
+	var npc_ok := true
+	for pair: PackedStringArray in [PackedStringArray(["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav"]),
+			PackedStringArray(["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid"])]:
+		var owner := GSGameNativeCvars.script_at(pair[1])
+		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
+		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
+	_check(npc_ok, "npc_native_nav / npc_native_avoid exist exactly when gs-npc / gs-npc-ai have the static (older ones get none)")
 	console.queue_free()
 	_done()
 

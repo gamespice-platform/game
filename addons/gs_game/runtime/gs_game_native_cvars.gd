@@ -4,7 +4,7 @@ extends RefCounted
 ## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Every one defaults on in
 ## its addon; each cvar here sets that addon's static, so an operator can fall back to the script without a rebuild.
 ## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code].
-## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller or Player Char gets only the ones it has,
+## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller, Player Char, NPC or NPC AI gets only the ones it has,
 ## and an addon older than its switch (no such static) gets no cvar. Every switch gives the same result to the bit either way.
 
 const CHANNEL := "game.native"
@@ -31,6 +31,10 @@ const SWITCHES: Array[Array] = [
 		"1: a skinned ragdoll's bones follow its parts in gs-sim when its library is installed (the same bone poses as the script, to the bit; cheaper); 0: in script. Client-side looks only; without the library it is script either way"],
 	["net_pack_native", "res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd", "native_pack",
 		"1: the server packs each player's replicated flags, timers and stamina in gs-sim when its library is installed (the same integers as the script, to the bit; cheaper); 0: in script. Without the library it is script either way"],
+	["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav",
+		"1: an NPC navigation graph builds its points, edges and cover in gs-sim when its library is installed (the same graph to the bit); 0: in script. Takes effect at the next build; needs gs-npc API 8"],
+	["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid",
+		"1: a gs-npc-ai avoidance node runs its separation pass in gs-sim when its library is installed (the same velocities to the bit); 0: in script. Needs gs-npc-ai API 6"],
 ]
 
 
