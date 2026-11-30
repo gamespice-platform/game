@@ -3,7 +3,7 @@ extends RefCounted
 
 ## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Every one defaults on in
 ## its addon; each cvar here sets that addon's static, so an operator can fall back to the script without a rebuild.
-## [GSGameModule] binds them on load; a game on its own module calls [method bind] with its [code]add_cvar[/code].
+## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code].
 ## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller or Player Char gets only the ones it has,
 ## and an addon older than its switch (no such static) gets no cvar. Every switch gives the same result to the bit either way.
 
@@ -36,19 +36,19 @@ const SWITCHES: Array[Array] = [
 
 ## Adds every switch whose addon is in this build through [param add] ([code]add_cvar(name, value, help, flags)[/code], as
 ## GSModule's), each defaulting to the addon's current value. A name in [param skip] is left to the caller. Returns the cvars made.
-static func bind(add: Callable, flags: int = GSConVar.FLAG_ARCHIVE, skip: PackedStringArray = PackedStringArray()) -> Array[GSConVar]:
+static func register(add: Callable, flags: int = GSConVar.FLAG_ARCHIVE, skip: PackedStringArray = PackedStringArray()) -> Array[GSConVar]:
 	var made: Array[GSConVar] = []
 	for row: Array in SWITCHES:
 		if skip.has(String(row[0])):
 			continue
-		var cv := bind_one(add, row, flags)
+		var cv := register_one(add, row, flags)
 		if cv != null:
 			made.append(cv)
 	return made
 
 
 ## One [constant SWITCHES] row: null when its addon or static is missing, or [param add] made nothing.
-static func bind_one(add: Callable, row: Array, flags: int) -> GSConVar:
+static func register_one(add: Callable, row: Array, flags: int) -> GSConVar:
 	var name := String(row[0])
 	var script := script_at(String(row[1]))
 	if script == null:

@@ -256,7 +256,7 @@ func _module_load() -> GSResult:
 	var _movement := bind_movement_cvars()
 	_wiring().bind_slide_sounds(self)
 	_wiring().bind_surf_sounds(self)
-	var _native := GSGameNativeCvars.bind(Callable(self, "add_cvar"))
+	var _native := GSGameNativeCvars.register(add_cvar)
 	var blocked := _build_noblock()
 	if not blocked.ok:
 		_teardown()

@@ -65,7 +65,7 @@ func _test_native_cvars() -> void:
 	var present := 0
 	for row: Array in GSGameNativeCvars.SWITCHES:
 		present += 1 if GSGameNativeCvars.script_at(String(row[1])) != null else 0
-	var made := GSGameNativeCvars.bind(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["bot_native"]))
+	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["bot_native"]))
 	var has_bot := GSGameNativeCvars.script_at("res://addons/gs_bot/runtime/gs_bot_world.gd") != null
 	_check(made.size() == present - (1 if has_bot else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
 	_check(console.find_cvar("bot_native") == null, "a skipped name is left to the caller")
