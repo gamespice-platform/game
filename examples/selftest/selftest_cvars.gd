@@ -64,7 +64,8 @@ func _test_native_cvars() -> void:
 	add_child(console)
 	var present := 0
 	for row: Array in GSGameNativeCvars.SWITCHES:
-		present += 1 if GSGameNativeCvars.script_at(String(row[1])) != null else 0
+		var owner_script := GSGameNativeCvars.script_at(String(row[1]))
+		present += 1 if owner_script != null and owner_script.get(StringName(String(row[2]))) is bool else 0
 	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["bot_native"]))
 	var has_bot := GSGameNativeCvars.script_at("res://addons/gs_bot/runtime/gs_bot_world.gd") != null
 	_check(made.size() == present - (1 if has_bot else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
@@ -84,11 +85,12 @@ func _test_native_cvars() -> void:
 		net.set(&"native_pack", was)
 	var npc_ok := true
 	for pair: PackedStringArray in [PackedStringArray(["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav"]),
-			PackedStringArray(["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid"])]:
+			PackedStringArray(["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid"]),
+			PackedStringArray(["net_interp_tracks_only", "res://addons/gs_net/snapshot/gs_net_interpolator.gd", "native_tracks_only"])]:
 		var owner := GSGameNativeCvars.script_at(pair[1])
 		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
 		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
-	_check(npc_ok, "npc_native_nav / npc_native_avoid exist exactly when gs-npc / gs-npc-ai have the static (older ones get none)")
+	_check(npc_ok, "npc_native_nav / npc_native_avoid / net_interp_tracks_only exist exactly when gs-npc / gs-npc-ai / gs-net have the static (older ones get none)")
 	console.queue_free()
 	_done()
 
