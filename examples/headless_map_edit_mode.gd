@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 22
+const CHECKS := 24
 const ROOT := "user://map_edit_mode_test"
 
 var _passed := 0
@@ -119,6 +119,14 @@ func _weapons(mode: GSGameMapEditMode) -> void:
 	_check(str(mode.editor.get("profile_kind")) == "weapon_spawn" and (mode.editor.get("points") as Dictionary).has("w_0"), "W shows the map's weapon points")
 	mode.editor.call("_tool_key", KEY_W)
 	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "W again shows the player spawns")
+	mode.stop()
+	mode.zone_ids = ["START"]
+	mode.zone_shown_fn = func() -> Array: return [{"id": "z_0", "pos": [1.0, 0.0, 1.0], "yaw": 0.0, "zone": "START", "size": [4.0, 3.0, 4.0], "enabled": true}]
+	mode.start()
+	mode.editor.call("_tool_key", KEY_Z)
+	_check(str(mode.editor.get("profile_kind")) == "map_zone" and (mode.editor.get("points") as Dictionary).has("z_0"), "Z shows the map's zones")
+	mode.editor.call("_tool_key", KEY_Z)
+	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "Z again shows the player spawns")
 
 
 func _finish() -> void:

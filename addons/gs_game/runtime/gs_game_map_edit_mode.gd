@@ -6,7 +6,7 @@ extends Node
 const EDITOR_SCRIPT := "res://addons/gs_workbench/gs_workbench_spawn_editor.gd"
 const TOGGLE_ACTION := &"gs_map_edit_toggle"
 const CHANNEL := "game.mapedit"
-const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns ([ ] pick)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
+const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns   Z: zones ([ ] pick, - = size)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
 
 signal active_changed(on: bool)
 ## A point was written (its id); the game applies the new points to the running match here.
@@ -32,6 +32,10 @@ var typing_fn: Callable = Callable()
 var weapon_shown_fn: Callable = Callable()
 ## The weapon ids W lets the editor place.
 var weapon_ids: Array = []
+## Callable() -> Array of {id, pos, yaw, zone, size, enabled}: the map's zones. Empty (unset) keeps zones off.
+var zone_shown_fn: Callable = Callable()
+## The zone names Z lets the editor place.
+var zone_ids: Array = []
 ## How many teams the mode plays.
 var team_count := 2
 var editor: Node3D = null
@@ -121,6 +125,9 @@ func start() -> GSResult:
 	editor.set("aim_centre", true)
 	if weapon_shown_fn.is_valid():
 		editor.set("weapon_ids", weapon_ids)
+	if zone_shown_fn.is_valid():
+		editor.set("zone_ids", zone_ids)
+	if weapon_shown_fn.is_valid() or zone_shown_fn.is_valid():
 		editor.connect("profile_kind_changed", _on_kind_changed)
 	world.add_child(editor)
 	editor.call("load_points", shown_fn.call() if shown_fn.is_valid() else [])
@@ -148,7 +155,12 @@ func stop() -> GSResult:
 func refresh() -> void:
 	if editor == null:
 		return
-	var fn := weapon_shown_fn if str(editor.get("profile_kind")) == "weapon_spawn" else shown_fn
+	var fn := shown_fn
+	match str(editor.get("profile_kind")):
+		"weapon_spawn":
+			fn = weapon_shown_fn
+		"map_zone":
+			fn = zone_shown_fn
 	if fn.is_valid():
 		editor.call("load_points", fn.call())
 
