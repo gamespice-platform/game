@@ -34,11 +34,14 @@ while (($#)); do
   esac
 done
 pass=("$@")
+# --out, --fps and --clip-dir go on as --flag=value: a bare folder after a flag would be taken by a game's drop intake for a map.
+rest=()
 for ((i = 0; i < ${#pass[@]}; i++)); do
   case ${pass[i]} in
-    --out) out=${pass[i+1]} ;;
-    --fps) fps=${pass[i+1]} ;;
-    --clip-dir) clips=${pass[i+1]} ;;
+    --out) out=${pass[i+1]}; i=$((i + 1)) ;;
+    --fps) fps=${pass[i+1]}; i=$((i + 1)) ;;
+    --clip-dir) clips=${pass[i+1]}; i=$((i + 1)) ;;
+    *) rest+=("${pass[i]}") ;;
   esac
 done
 [[ -n $script && -f $script ]] || { echo "gs_game_visual_qa_shot.sh: --script names no file: '$script'" >&2; exit 2; }
@@ -63,7 +66,7 @@ if [[ ! -f $cache ]] || [[ -n $(find -L addons -name '*.gd' -newer "$cache" -pri
     || echo "gs_game_visual_qa_shot.sh: the import of a fresh checkout failed; the capture may not resolve class names" >&2
 fi
 xvfb-run -a -s "-screen 0 ${size}x24" "${run[@]}" "${GODOT:-godot}" --path . --resolution "$size" --fixed-fps "$fps" \
-  --script "$script" -- --out="$out" --fps="$fps" "$@" 2>&1 \
+  --script "$script" -- --out="$out" --fps="$fps" "${rest[@]}" 2>&1 \
   | grep -E "^VISUALQA|SCRIPT ERROR|ERROR: .*visual_qa|^visual_qa: ${keep:+|$keep}" || rc=$?
 # A sheet cell every fps/rate frames (every frame when fps <= rate), cols to a row, each labelled with frame index and time.
 every=$((fps / rate))
