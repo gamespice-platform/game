@@ -58,6 +58,12 @@ Flagged admins edit profiles from a connected client; nobody else even gets a pa
 
 Test: `examples/headless_workbench_remote.tscn` (the real-api half needs `addons/gs_workbench` linked and is counted as skipped otherwise).
 
+## In-game map editing: GSGameMapEditMode
+
+`runtime/gs_game_map_edit_mode.gd` hosts the gs-workbench spawn editor inside a running match. A key (`gs_map_edit_toggle`, F9 by default, distinct from the workbench `;`) turns it on and off; while on, a click places a spawn at the crosshair through the workbench api, so the actor's permission (`edit_flag` and `save_flag`) is checked and the profile is saved. The actor is the remote client's when `workbench.remote_client` is set, the local one otherwise. The game wires `world`, `camera_fn`, `ray_fn`, `map_id_fn`, `shown_fn`, `typing_fn` and `team_count`, listens to `edited`, and gates its fire input while `is_active()`.
+
+Test: `examples/headless_map_edit_mode.tscn` (needs `addons/gs_workbench` linked, skips otherwise).
+
 ## The suite base: GSGameWorkbenchSuite
 
 `GSGameWorkbenchSuite` (`qa/`, extends `GSGameCheckSuite`) is the whole body of a game's `examples/headless_workbench.gd`: override `_make_config()` and `_make_binder(config)`. It opens the window, edits one field per profile set (so one per bound group when the binder is grouped) through `api.handle`, and checks the live config changed, the export holds the key in the cfg layout, the written file loads back through a strict binder, and a second actor needs a permit. Checks: 7 plus 3 per set.

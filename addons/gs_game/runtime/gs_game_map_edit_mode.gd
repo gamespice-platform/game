@@ -1,0 +1,155 @@
+class_name GSGameMapEditMode
+extends Node
+
+## The in-game map editor as a mode of a game: one key (InputMap action [constant TOGGLE_ACTION], F9 unless something bound it) adds gs-workbench's spawn editor under the world, aimed from the crosshair, and the same key removes it. Everything it writes goes through [member workbench]'s api, so the workbench's permit, rate limit and save apply: solo and listen hosts write as the local actor, a connected admin as the remote client (and the server checks it again). The game hands over a camera, a physics ray, the map id and the points shown; after an edit it applies them to the running match. Use: `add_child`, set the callables, `workbench` and `world`.
+
+const EDITOR_SCRIPT := "res://addons/gs_workbench/gs_workbench_spawn_editor.gd"
+const TOGGLE_ACTION := &"gs_map_edit_toggle"
+const CHANNEL := "game.mapedit"
+const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
+
+signal active_changed(on: bool)
+## A point was written (its id); the game applies the new points to the running match here.
+signal edited(id: String)
+
+@export var toggle_action: StringName = TOGGLE_ACTION
+var workbench: GSGameWorkbench = null
+## The node the gizmos live under (a Node3D of the world).
+var world: Node = null
+## Callable() -> Camera3D the player looks through.
+var camera_fn: Callable = Callable()
+## Callable(from: Vector3, dir: Vector3) -> {position, normal} or {}: the game's physics ray.
+var ray_fn: Callable = Callable()
+## Callable() -> String: the running map's id (the `spawn` profile id).
+var map_id_fn: Callable = Callable()
+## Callable() -> Array of {id, pos, yaw, team, enabled, weight, tags, kind}: the map's points with overrides applied.
+var shown_fn: Callable = Callable()
+## Callable() -> bool: the player is typing in a box; the key is ignored.
+var typing_fn: Callable = Callable()
+## How many teams the mode plays.
+var team_count := 2
+var editor: Node3D = null
+var _help: Label = null
+var _layer: CanvasLayer = null
+
+
+## Gives [constant TOGGLE_ACTION] F9 unless something (a bindings page) already registered it.
+static func ensure_action(action: StringName = TOGGLE_ACTION) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_F9
+	InputMap.action_add_event(action, key)
+
+
+static func available() -> bool:
+	return ResourceLoader.exists(EDITOR_SCRIPT)
+
+
+func _ready() -> void:
+	ensure_action(toggle_action)
+
+
+## The actor the edits are made as: the connected admin's remote identity, else the local one.
+func actor() -> Variant:
+	if workbench != null and workbench.remote_client != null:
+		return GSGameWorkbenchRemoteClient.ACTOR
+	return GSGameWorkbench.LOCAL_ACTOR
+
+
+## Whether [method actor] may write spawn points now (the edit and the save flag of the runtime).
+func may_edit() -> bool:
+	if workbench == null or workbench.api == null:
+		return false
+	var rt: Variant = workbench.api.get("runtime")
+	var who: Variant = actor()
+	return workbench.api.permits(who, str(rt.get("edit_flag"))) and workbench.api.permits(who, str(rt.get("save_flag")))
+
+
+func is_active() -> bool:
+	return editor != null
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
+		return
+	if typing_fn.is_valid() and bool(typing_fn.call()):
+		return
+	if GSGameWorkbench.text_has_focus(get_viewport().gui_get_focus_owner()):
+		return
+	toggle()
+	get_viewport().set_input_as_handled()
+
+
+func toggle() -> GSResult:
+	return stop() if is_active() else start()
+
+
+## Opens the editor. Fails (and changes nothing) without the addon, a world, a camera, a map or the permission.
+func start() -> GSResult:
+	if is_active():
+		return GSResult.success(true)
+	if not available():
+		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
+	if workbench == null or workbench.api == null or world == null or not camera_fn.is_valid() or not map_id_fn.is_valid():
+		return GSResult.fail(GSError.CODE_STATE, "the map editor is not wired")
+	if not may_edit():
+		GSLog.info(CHANNEL, "map editor refused: no permission", {"actor": str(actor())})
+		return GSResult.fail(GSError.CODE_FORBIDDEN, "map editing needs the workbench permission")
+	var cam: Camera3D = camera_fn.call()
+	var map_id := str(map_id_fn.call())
+	if cam == null or map_id.is_empty():
+		return GSResult.fail(GSError.CODE_STATE, "no camera or map to edit")
+	var script: GDScript = load(EDITOR_SCRIPT)
+	editor = script.new()
+	editor.name = "MapEditSpawns"
+	editor.set("api", workbench.api)
+	editor.set("actor", actor())
+	editor.set("map_id", map_id)
+	editor.set("camera", cam)
+	editor.set("ray_fn", ray_fn)
+	editor.set("team_count", team_count)
+	editor.set("aim_centre", true)
+	world.add_child(editor)
+	editor.call("load_points", shown_fn.call() if shown_fn.is_valid() else [])
+	editor.connect("changed", _on_changed)
+	_build_help()
+	GSLog.info(CHANNEL, "map editor on", {"map": map_id, "actor": str(actor())})
+	active_changed.emit(true)
+	return GSResult.success(true)
+
+
+func stop() -> GSResult:
+	if editor == null:
+		return GSResult.success(false)
+	editor.queue_free()
+	editor = null
+	if _layer != null:
+		_layer.queue_free()
+		_layer = null
+		_help = null
+	active_changed.emit(false)
+	return GSResult.success(true)
+
+
+## Reloads the gizmos from [member shown_fn] (the match's points changed under the editor).
+func refresh() -> void:
+	if editor != null and shown_fn.is_valid():
+		editor.call("load_points", shown_fn.call())
+
+
+func _on_changed(id: String) -> void:
+	edited.emit(id)
+
+
+func _build_help() -> void:
+	_layer = CanvasLayer.new()
+	_layer.layer = 120
+	_help = Label.new()
+	_help.text = HELP
+	_help.position = Vector2(12, 8)
+	_help.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_help.add_theme_constant_override(&"outline_size", 4)
+	_layer.add_child(_help)
+	add_child(_layer)

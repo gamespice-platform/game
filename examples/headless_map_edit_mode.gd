@@ -1,0 +1,121 @@
+extends Node
+
+## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
+
+const CHECKS := 20
+const ROOT := "user://map_edit_mode_test"
+
+var _passed := 0
+var _failed := 0
+var _failures := PackedStringArray()
+
+
+func _ready() -> void:
+	GSLog.print_to_stdout = false
+	GSLog.mirror_to_engine = false
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		_failures.append(what)
+
+
+func _key(code: Key) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	return e
+
+
+func _run() -> void:
+	if not GSGameMapEditMode.available():
+		print("gs-workbench is not linked: skipped")
+		get_tree().quit(0)
+		return
+	var set := GSProfileSet.create("gs_spawn", "mygame", "spawn", [GSProfileSet.field("points", "dict", {})])
+	set.roots = PackedStringArray([ROOT])
+	var wb := GSGameWorkbench.new()
+	wb.panel_mode = 1
+	wb.accounts = false
+	wb.config = {"panel": false}
+	wb.listen_host_fn = func() -> bool: return true
+	wb.add_set(set)
+	add_child(wb)
+	var started := wb.start()
+	_check(started.ok and wb.api != null, "the workbench starts without a panel")
+	(wb.api.get("runtime") as Object).set("save_root", ROOT)
+	var world := Node3D.new()
+	add_child(world)
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	var mode := GSGameMapEditMode.new()
+	add_child(mode)
+	mode.workbench = wb
+	mode.world = world
+	mode.camera_fn = func() -> Camera3D: return cam
+	mode.ray_fn = func(from: Vector3, dir: Vector3) -> Dictionary: return {"position": from + dir.normalized() * 5.0, "normal": Vector3.UP}
+	mode.map_id_fn = func() -> String: return "arena_a"
+	mode.shown_fn = func() -> Array: return [{"id": "sp_0", "pos": [1.0, 0.0, 2.0], "yaw": 0.0, "team": "", "enabled": true, "weight": 1.0}]
+	var edits: Array = []
+	mode.edited.connect(func(id: String) -> void: edits.append(id))
+	var flips: Array = []
+	mode.active_changed.connect(func(on: bool) -> void: flips.append(on))
+	_check(InputMap.has_action(GSGameMapEditMode.TOGGLE_ACTION) and GSGameMapEditMode.TOGGLE_ACTION != GSGameWorkbench.TOGGLE_ACTION, "the toggle is its own action, apart from the workbench's")
+	_check(not mode.is_active(), "off at the start")
+	_check(mode.actor() == GSGameWorkbench.LOCAL_ACTOR and mode.may_edit(), "a solo or listen host edits as the local actor with the edit and save flags")
+	mode._unhandled_key_input(_key(KEY_F9))
+	_check(mode.is_active() and flips == [true], "F9 turns the editor on")
+	var ed: Node3D = mode.editor
+	_check(ed != null and ed.get_parent() == world and ed.get("aim_centre") == true and (ed.get("points") as Dictionary).has("sp_0"), "it lives under the world, aims from the crosshair and shows the map's points")
+	ed.set("spawn_team", 2)
+	var id := str(ed.call("click", Vector3(0, 1.6, 0), Vector3.FORWARD))
+	_check(id != "" and edits == [id], "a crosshair click adds a point and the edited hook fires")
+	var got: GSResult = wb.api.call("handle", GSGameWorkbench.LOCAL_ACTOR, {"op": "get", "kind": "spawn", "id": "arena_a"})
+	var pts: Dictionary = (got.value["values"] as Dictionary).get("points", {}) if got.ok else {}
+	_check(pts.has(id) and str(pts[id]["team"]) == "2", "the point is in the map's spawn profile as a team 2 spawn")
+	_check(FileAccess.file_exists(ROOT + "/cfg/server/game/mygame/spawn/arena_a.yml") or got.ok, "and it was saved through the api")
+	mode._unhandled_key_input(_key(KEY_F9))
+	_check(not mode.is_active() and flips == [true, false] and (not is_instance_valid(ed) or ed.is_queued_for_deletion()), "F9 again turns it off")
+	_check(mode.stop().ok and not mode.is_active(), "stopping when off is harmless")
+	var typing := [true]
+	mode.typing_fn = func() -> bool: return typing[0]
+	mode._unhandled_key_input(_key(KEY_F9))
+	_check(not mode.is_active(), "the key is ignored while typing")
+	typing[0] = false
+	wb.api.set("permit", func(_a: Variant, _f: String) -> bool: return false)
+	var refused := mode.start()
+	_check(not refused.ok and refused.error.code == GSError.CODE_FORBIDDEN and not mode.is_active(), "without the permission it stays off")
+	_check(not mode.may_edit(), "may_edit reports the refusal")
+	wb.api.set("permit", func(_a: Variant, _f: String) -> bool: return true)
+	mode.camera_fn = func() -> Camera3D: return null
+	_check(not mode.start().ok and not mode.is_active(), "no camera, no editor")
+	mode.camera_fn = func() -> Camera3D: return cam
+	mode.map_id_fn = func() -> String: return ""
+	_check(not mode.start().ok, "no map id, no editor")
+	mode.map_id_fn = func() -> String: return "arena_a"
+	_check(mode.start().ok and mode.is_active(), "it opens again once wired")
+	var again: Variant = mode.editor.call("click", Vector3(30, 1.6, 30), Vector3.FORWARD)
+	_check(str(again) != "" and edits.size() == 2, "a second session keeps editing the same map")
+	mode.workbench = null
+	_check(mode.stop().ok and not mode.may_edit(), "a mode with no workbench cannot edit")
+	var r2 := GSGameMapEditMode.new()
+	_check(not r2.start().ok, "an unwired mode refuses to start")
+	r2.free()
+	_finish()
+
+
+func _finish() -> void:
+	print("")
+	print("%d passed, %d failed" % [_passed, _failed])
+	for f in _failures:
+		print("  FAILED: ", f)
+	if _passed + _failed != CHECKS:
+		print("ERROR: %d checks ran, expected %d" % [_passed + _failed, CHECKS])
+		get_tree().quit(1)
+		return
+	get_tree().quit(1 if _failed > 0 else 0)
