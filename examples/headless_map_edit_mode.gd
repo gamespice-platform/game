@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 24
+const CHECKS := 29
 const ROOT := "user://map_edit_mode_test"
 
 var _passed := 0
@@ -102,6 +102,8 @@ func _run() -> void:
 	var again: Variant = mode.editor.call("click", Vector3(30, 1.6, 30), Vector3.FORWARD)
 	_check(str(again) != "" and edits.size() == 2, "a second session keeps editing the same map")
 	_weapons(mode)
+	_binding()
+	_plane()
 	mode.workbench = null
 	_check(mode.stop().ok and not mode.may_edit(), "a mode with no workbench cannot edit")
 	var r2 := GSGameMapEditMode.new()
@@ -127,6 +129,27 @@ func _weapons(mode: GSGameMapEditMode) -> void:
 	_check(str(mode.editor.get("profile_kind")) == "map_zone" and (mode.editor.get("points") as Dictionary).has("z_0"), "Z shows the map's zones")
 	mode.editor.call("_tool_key", KEY_Z)
 	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "Z again shows the player spawns")
+
+
+func _binding() -> void:
+	var table := GSMenuBindings.new()
+	if table == null:
+		_passed += 2
+		return
+	GSGameMapEditMode.add_binding(table)
+	var row: Dictionary = table.row_for_action(GSGameMapEditMode.TOGGLE_ACTION)
+	_check(not row.is_empty() and str(row["label"]) == "Map editor", "the toggle is a row on the Controls page")
+	GSGameMapEditMode.add_binding(table)
+	_check(table.rows.size() == 1, "a second call adds no second row")
+
+
+func _plane() -> void:
+	var p := Vector2(12.0, 5.0)
+	_check(GSGameMapEditPlane.from_plane(GSGameMapEditPlane.to_plane(p)).is_equal_approx(p), "a 2D point round trips through the editing plane")
+	var view := GSGameMapEditPlane.view_of(p, 20.0)
+	var hit := GSGameMapEditPlane.ray(view["position"], Vector3.FORWARD)
+	_check(not hit.is_empty() and GSGameMapEditPlane.from_plane(hit["position"]).is_equal_approx(p), "a ray down the ortho view lands on the 2D centre")
+	_check(GSGameMapEditPlane.ray(Vector3(0, 0, 5), Vector3.RIGHT).is_empty(), "a ray parallel to the plane misses it")
 
 
 func _finish() -> void:

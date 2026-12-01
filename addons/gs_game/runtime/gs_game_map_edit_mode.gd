@@ -20,6 +20,8 @@ var world: Node = null
 var world_fn: Callable = Callable()
 ## Callable() -> Camera3D the player looks through.
 var camera_fn: Callable = Callable()
+## Callable() -> Camera2D: a 2D game's camera. Used when [member camera_fn] is unset; the markers then live on [GSGameMapEditPlane] and [member ray_fn] is the plane's own.
+var camera2d_fn: Callable = Callable()
 ## Callable(from: Vector3, dir: Vector3) -> {position, normal} or {}: the game's physics ray.
 var ray_fn: Callable = Callable()
 ## Callable() -> String: the running map's id (the `spawn` profile id).
@@ -39,8 +41,22 @@ var zone_ids: Array = []
 ## How many teams the mode plays.
 var team_count := 2
 var editor: Node3D = null
+var _plane: GSGameMapEditPlane = null
 var _help: Label = null
 var _layer: CanvasLayer = null
+
+
+## Puts the toggle on the Controls page: a "Map editor" row on [param bindings] (a GSMenuBindings, duck-typed so this addon needs no gs-menu), on F9 or the next free key. A game's own row for the action is kept.
+static func add_binding(bindings: Object) -> void:
+	if bindings == null or not bindings.has_method(&"add") or not bindings.has_method(&"row_for_action"):
+		return
+	if not (bindings.call(&"row_for_action", TOGGLE_ACTION) as Dictionary).is_empty():
+		return
+	var key := "F9"
+	if bindings.has_method(&"free_key"):
+		key = str(bindings.call(&"free_key", ["F9", "F10", "F11"]))
+	var group := str(bindings.call(&"help_group")) if bindings.has_method(&"help_group") else "General"
+	bindings.call(&"add", TOGGLE_ACTION, &"bind_map_edit", "Map editor", key, group)
 
 
 ## Gives [constant TOGGLE_ACTION] F9 unless something (a bindings page) already registered it.
@@ -104,12 +120,23 @@ func start() -> GSResult:
 		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
 	if world_fn.is_valid():
 		world = world_fn.call() as Node
-	if workbench == null or workbench.api == null or world == null or not camera_fn.is_valid() or not map_id_fn.is_valid():
+	var flat := not camera_fn.is_valid() and camera2d_fn.is_valid()
+	if workbench == null or workbench.api == null or (world == null and not flat) or not (camera_fn.is_valid() or flat) or not map_id_fn.is_valid():
 		return GSResult.fail(GSError.CODE_STATE, "the map editor is not wired")
 	if not may_edit():
 		GSLog.info(CHANNEL, "map editor refused: no permission", {"actor": str(actor())})
 		return GSResult.fail(GSError.CODE_FORBIDDEN, "map editing needs the workbench permission")
-	var cam: Camera3D = camera_fn.call()
+	var cam: Camera3D = null
+	var edit_ray := ray_fn
+	if flat:
+		_plane = GSGameMapEditPlane.new()
+		_plane.camera2d_fn = camera2d_fn
+		add_child(_plane)
+		cam = _plane.camera
+		world = _plane.content
+		edit_ray = Callable(GSGameMapEditPlane, "ray")
+	else:
+		cam = camera_fn.call()
 	var map_id := str(map_id_fn.call())
 	if cam == null or map_id.is_empty():
 		return GSResult.fail(GSError.CODE_STATE, "no camera or map to edit")
@@ -120,9 +147,9 @@ func start() -> GSResult:
 	editor.set("actor", actor())
 	editor.set("map_id", map_id)
 	editor.set("camera", cam)
-	editor.set("ray_fn", ray_fn)
+	editor.set("ray_fn", edit_ray)
 	editor.set("team_count", team_count)
-	editor.set("aim_centre", true)
+	editor.set("aim_centre", not flat)
 	if weapon_shown_fn.is_valid():
 		editor.set("weapon_ids", weapon_ids)
 	if zone_shown_fn.is_valid():
@@ -143,6 +170,9 @@ func stop() -> GSResult:
 		return GSResult.success(false)
 	editor.queue_free()
 	editor = null
+	if _plane != null:
+		_plane.queue_free()
+		_plane = null
 	if _layer != null:
 		_layer.queue_free()
 		_layer = null
