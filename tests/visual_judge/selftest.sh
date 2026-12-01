@@ -187,7 +187,8 @@ expect 0 "--asset-pack names every clip's asset and dates the verdict" "PRODUCTI
 python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["assets"]==["fc-weapons/fire"] and j["at"] and j["production_ready"] is True' "$t/as1/verdict.json" && ok "verdict.json carries assets and at (Nightly ingests it)" || bad "verdict.json lacks assets/at"
 expect 0 "--asset PACK/ID is written as asset" "" -- run --out "$t/as2" --only rifle --anims fire --asset fc-weapons/rifle
 python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["asset"]=="fc-weapons/rifle" and "assets" not in j' "$t/as2/verdict.json" && ok "--asset wins over --asset-pack" || bad "no asset in verdict.json"
-rmg=$t/rmgame; mkdir -p "$rmg/addons/gs_game/tools" "$rmg/tools"
+rmg=$t/rmgame; mkdir -p "$rmg/addons/gs_game/tools" "$rmg/tools" "$rmg/docs"
+cp "$repo/docs/visual-judge-rubric.md" "$rmg/docs/"
 cp "$repo/addons/gs_game/tools/"gs_game_visual_{judge.sh,verdict.py} "$rmg/addons/gs_game/tools/"
 printf '#!/usr/bin/env bash\necho "REAL_MATCH_RAN $* active=${GS_REAL_MATCH_ACTIVE:-} passes=${VISUAL_JUDGE_PASSES:-}"\nexit 0\n' > "$rmg/tools/real_match.sh"
 rmj() { bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" "$@"; }
