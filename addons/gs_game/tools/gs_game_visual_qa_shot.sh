@@ -55,7 +55,10 @@ run=(timeout "$limit")
 ((limit > 0)) || run=()
 # A fresh checkout or ~/wt worktree has no .godot/ yet, so --script cannot resolve the addons' class_names
 # ("Could not resolve class"): import once first.
-if [[ ! -f .godot/global_script_class_cache.cfg ]]; then
+# A box keeps its copy of the project between jobs, so its cache can also be stale: a class_name added since (GSGameRealMatch,
+# 2026-12-01) is then missing from it. Import again when any addon script is newer than the cache.
+cache=.godot/global_script_class_cache.cfg
+if [[ ! -f $cache ]] || [[ -n $(find -L addons -name '*.gd' -newer "$cache" -print -quit 2> /dev/null) ]]; then
   "${run[@]}" "${GODOT:-godot}" --headless --path . --import > /dev/null 2>&1 \
     || echo "gs_game_visual_qa_shot.sh: the import of a fresh checkout failed; the capture may not resolve class names" >&2
 fi
