@@ -127,11 +127,11 @@ func _tool_sequence(flat: bool) -> void:
 	var before := (ed.get("points") as Dictionary).size()
 	if not flat:
 		# A player has clicked to play, so the pointer is the view's; a first click that only captures it would place nothing.
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_capture_pointer()
+		await _look_down(flat)
 	if _spawns:
 		_press(KEY_1)
 		await _settle(2)
-		await _look_down(flat)
 		await _click(flat, Vector2(-220, -120))
 		await _settle(6)
 		# A click on an existing point selects it instead of adding one (the crosshair can sit on a spawn): remove that one and click again, so the frame shows a point placed at the crosshair.
@@ -157,9 +157,11 @@ func _tool_sequence(flat: bool) -> void:
 	else:
 		_log.append("weapon tool skipped")
 	await _turn_view(flat)
+	await _look_down(flat)
 	if _zones and _mode.zone_shown_fn.is_valid() and not _mode.zone_ids.is_empty():
 		_press(KEY_Z)
 		await _settle(6)
+		await _aim_at_ground(flat)
 		var z0 := (ed.get("points") as Dictionary).size()
 		await _click(flat, Vector2(-200, 160))
 		await _settle(6)
@@ -173,23 +175,49 @@ func _tool_sequence(flat: bool) -> void:
 
 ## Tilts a 3D view toward the floor, where a placed point can stand; the crosshair of a level view often meets a far wall.
 func _look_down(flat: bool) -> void:
+	await _aim(flat, Vector2(0.0, _turn * 0.6))
+
+
+## Feeds mouse motion the way a player's hand does and logs when the view did not turn (a game that ignores synthetic motion shows no change, and its clicks then land on the same far wall).
+func _aim(flat: bool, relative: Vector2) -> void:
 	if flat:
 		return
+	var camera := root.get_viewport().get_camera_3d() if root != null else null
+	var before := camera.global_transform.basis.z if camera != null else Vector3.ZERO
 	var motion := InputEventMouseMotion.new()
-	motion.relative = Vector2(0.0, _turn * 0.6)
+	motion.relative = relative
 	motion.position = Vector2(_size) / 2.0
 	Input.parse_input_event(motion)
 	await _settle(6)
+	if camera != null and camera.global_transform.basis.z.is_equal_approx(before):
+		_log.append("aim: the view ignored the motion %s" % relative)
+
+
+## Turns the view back toward the floor when the crosshair meets nothing (a narrow course: the yaw between placements can leave it over the void), and logs when no turn finds ground.
+func _aim_at_ground(flat: bool) -> void:
+	if flat or not _mode.ray_fn.is_valid():
+		return
+	var steps: Array[Vector2] = [Vector2.ZERO, Vector2(-_turn, 0.0), Vector2(-_turn * 0.5, 0.0), Vector2(_turn * 0.25, _turn * 0.3), Vector2(0.0, _turn * 0.3)]
+	for step in steps:
+		if step != Vector2.ZERO:
+			await _aim(flat, step)
+		var camera := _mode.camera_fn.call() as Camera3D
+		if camera != null and not (_mode.ray_fn.call(camera.global_position, -camera.global_transform.basis.z) as Dictionary).is_empty():
+			return
+	_log.append("aim: no ground at the crosshair")
+
+
+## Captures the pointer. A game that reads the capture from a flag of its own (`mouse_capture_override`, as FC does) gets it set, since a windowless or remote display may not report the captured mode back.
+func _capture_pointer() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _node != null and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and "mouse_capture_override" in _node:
+		_node.set("mouse_capture_override", true)
 
 
 func _turn_view(flat: bool) -> void:
 	if flat:
 		return
-	var motion := InputEventMouseMotion.new()
-	motion.relative = Vector2(_turn, 0.0)
-	motion.position = Vector2(_size) / 2.0
-	Input.parse_input_event(motion)
-	await _settle(6)
+	await _aim(flat, Vector2(_turn, 0.0))
 
 
 func _click(flat: bool, offset := Vector2.ZERO) -> void:
