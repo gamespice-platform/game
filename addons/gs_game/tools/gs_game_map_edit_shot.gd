@@ -127,11 +127,10 @@ func _tool_sequence(flat: bool) -> void:
 	await _look_down(flat)
 	await _click(flat, Vector2(-220, -120))
 	await _settle(6)
-	# A click on an existing point selects it instead of adding one (the ray can pass a far spawn): turn and try again.
-	for _try in 3:
-		if flat or (ed.get("points") as Dictionary).size() > before:
-			break
-		await _turn_view(flat)
+	# A click on an existing point selects it instead of adding one (the crosshair can sit on a spawn): remove that one and click again, so the frame shows a point placed at the crosshair.
+	if not flat and (ed.get("points") as Dictionary).size() <= before:
+		_press(KEY_DELETE)
+		await _settle(6)
 		await _click(flat)
 		await _settle(6)
 	var after := (ed.get("points") as Dictionary).size()
