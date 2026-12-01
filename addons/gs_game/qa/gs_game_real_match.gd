@@ -81,11 +81,16 @@ func _default_maps() -> PackedStringArray:
 			out.append(id.trim_prefix("map:"))
 		if out.size() >= map_count:
 			break
+	# A game with no map picker plays the map it boots into.
+	if out.is_empty() and not client.has_method(&"map_menu_rows"):
+		out.append("boot")
 	return out
 
 
 ## Changes the running client to [param map_id] under [param mode]; returns the result.
 func _change_map(map_id: String, mode: String) -> GSResult:
+	if not client.has_method(&"change_from_menu"):
+		return GSResult.success(null)
 	return await client.change_from_menu(StringName("map:" + map_id), StringName(mode))
 
 
