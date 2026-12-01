@@ -15,6 +15,8 @@ extends SceneTree
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
 const OPEN_VIEW := 3.0
+const LEDGE_REACH := 2.0
+const LEDGE_DROP := 3.0
 const NAVY_SHARE := 0.08
 const STRETCH_RATIO := 4.0
 const STRETCH_AREA := 0.25
@@ -307,6 +309,7 @@ func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) ->
 	var stops: Array[Dictionary] = []
 	for s in spawns:
 		stops.append({"pos": _snap(s, nav), "yaw": 0.0, "spin": true, "kind": "spawn"})
+	samples = _off_ledges(samples)
 	var chokes := _chokepoints(samples)
 	for c in chokes:
 		stops.append({"pos": c, "yaw": 0.0, "spin": true, "kind": "choke"})
@@ -328,6 +331,26 @@ func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) ->
 				heading = d.normalized()
 		stops.append({"pos": tour[i], "yaw": _open_yaw(tour[i], atan2(-heading.x, -heading.z)), "spin": false, "kind": "walk"})
 	return stops
+
+
+## The samples with no open drop within LEDGE_REACH metres: a camera on a roof edge looks out over the map's rim at sky and
+## void. A direction blocked by a wall at knee height is no drop; the set is kept whole when the filter would empty it.
+func _off_ledges(samples: PackedVector3Array) -> PackedVector3Array:
+	var kept := PackedVector3Array()
+	for p in samples:
+		var ledge := false
+		for k in 8:
+			var dir := Vector3(cos(k * PI / 4.0), 0, sin(k * PI / 4.0))
+			var knee := p + Vector3(0, 0.4, 0)
+			if not _space.intersect_ray(PhysicsRayQueryParameters3D.create(knee, knee + dir * LEDGE_REACH)).is_empty():
+				continue
+			var top := p + dir * LEDGE_REACH + Vector3(0, 0.5, 0)
+			if _space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3(0, -LEDGE_DROP, 0))).is_empty():
+				ledge = true
+				break
+		if not ledge:
+			kept.append(p)
+	return kept if kept.size() >= 10 else samples
 
 
 ## The yaw nearest the wanted one with at least OPEN_VIEW metres of clear air at eye height ahead: the next stop of a
