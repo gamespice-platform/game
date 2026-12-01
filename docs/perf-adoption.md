@@ -34,7 +34,7 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 | game-zombie-zone | addon bots, motor, npc nav/avoid; zz crowd, threat, senses, brains, pacing | shared (GSGameModule) + zz_native_* tunables | GSGameClient world warm + own prewarm | none | via GSGameClient | GSGameClient |
 | game-hide-n-seek | addon bots, motor; native sight | shared + `hs_native_sight` | GSGameClient world warm | none | via GSGameClient | GSGameClient |
 | game-prop-hunt | addon bots, motor; native seek | shared + `ph_native_seek` | none (own materials, no gs-map surfaces) | none | via GSGameClient | GSGameClient |
-| game-playlot | addon motor | shared | GSGameClient world warm + own prewarm | none | via GSGameClient | GSGameClient |
+| game-playlot | addon motor | shared + `cl_fx_pool` (gs-fx scene and mesh pools) | GSGameClient world warm + own prewarm | none | via GSGameClient | GSGameClient |
 | game-airdrift, mg-wipeout, mg-look-at-me | addon bots, motor | shared | GSGameClient world warm | none | via GSGameClient | GSGameClient |
 | game-arena (FC fork) | as FC | as FC | `GSGameShaderWarm.warm_world_async`, FC style | none | via GSGameClient | GSGameClient |
 | every other game and minigame | addon bots, motor | shared | none (no gs-map surfaces drawn) | none | via GSGameClient | GSGameClient |
@@ -66,7 +66,7 @@ What each client does per frame to draw less, and where that lives. "Own copy" m
 | Humanoid distance / off-screen anim throttle, shadow, draw and LOD range | gs-player-char `GSHumanoidFigure` | 13 games, each through a near-identical `*_figure` wrapper; hungario has no humanoids | the wrappers (thin) | figure exports |
 | Crowd LOD for NPC views (clip rate by distance and frustum, shadow and draw range, gs-sim batch classify) | gs-game `GSGameCrowdLod` (API 67) | zombie-zone (`ZzZombieLod` is now a thin extend holding only its view batch) | FC `present_lod` (FC-owned, bot presentation) | `cl_crowd_lod 0` |
 | FX budget, caps, distance and quality cull, decal ring | gs-fx `GSFxManager`, `GSFxConfig` | every game spawning fx | FC `AwFxPool` (FC-owned) | config |
-| FX scene pooling (reuse instead of free + instantiate) | gs-fx `GSFxDef.pooled`, `GSFxConfig.pool_per_scene` (API 13) | zombie-zone bullet_hole; FC muzzle_flash, impact_spark, stomp_puff | none | `--fx-pool-per-scene 0` |
+| FX scene pooling (reuse instead of free + instantiate) | gs-fx `GSFxDef.pooled`, `GSFxConfig.pool_per_scene` (API 13) | zombie-zone bullet_hole; FC muzzle_flash, impact_spark, stomp_puff; playlot prop_spawn puff, blast flash spheres (`GSFxMeshPool`) | none | `--fx-pool-per-scene 0`; playlot `cl_fx_pool 0` |
 | Client net interpolation (native tracks) | gs-net | every networked game | none | `net_interp_tracks_only 0` |
 | Frame-sliced work | gs-core `GSFrameSlice` | loading only | none | |
 | Physics interpolation | engine | no game turns it on | | |
@@ -101,5 +101,5 @@ FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net
 - Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
 - `GSGameShadowRules` next: playlot and FC maps (prop trim on their prop nodes), and the `GSMapBoxWorld` box maps (prop trim; their sun reach is done).
 - `*_figure` wrappers: 13 near-identical thin wrappers over `GSHumanoidFigure`; a default figure in gs-player-char would let most games drop theirs.
-- More pooled fx defs: playlot, deathrun, wipeout impact and pickup effects once checked for held references; FC bullet_hole once `FcHoleSizes` also fits penetration and ricochet decals (or resets the size).
+- More pooled fx defs: deathrun, wipeout impact and pickup effects once checked for held references; FC bullet_hole once `FcHoleSizes` also fits penetration and ricochet decals (or resets the size).
 - FC `present_lod` onto `GSGameCrowdLod` and `AwFxPool` onto gs-fx pooling (FC-owned code, for an FC agent).
