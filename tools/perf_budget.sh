@@ -53,7 +53,12 @@ perf_retry() {
         sleep "$retry_wait"
     done
 }
-perf_import_default() { GPU_TIMEOUT=900 timeout -k 10 1000 ../gpu.sh run "$GAME" --headless --import >"$work/import.log" 2>&1; }
+# The caps below are on the whole gpu.sh call, which also covers the upload and the wait for the box's lock; the run itself is
+# capped on the box by GPU_TIMEOUT, which only starts once the lock is held. PERF_QUEUE_S (default 1 h) is that wait's allowance, and
+# qa.conf's perf_run_case adds it to its per-case cap the same way. The import is 900 s on a cold box (twice over a stale class
+# cache), so PERF_IMPORT_S (default 45 min, the heavy cap) leaves room for that plus the upload.
+PERF_QUEUE_S=${PERF_QUEUE_S:-3600}; PERF_IMPORT_S=${PERF_IMPORT_S:-2700}
+perf_import_default() { GPU_TIMEOUT=1800 timeout -k 10 $((PERF_IMPORT_S + PERF_QUEUE_S)) ../gpu.sh run "$GAME" --headless --import >"$work/import.log" 2>&1; }
 perf_import_custom() { perf_prepare >"$work/import.log" 2>&1; }
 perf_one() { perf_run_case "$1" "$2" >"$work/$1.$3.log" 2>&1; grep -m1 '^PERF ' "$work/$1.$3.log" | cut -c6- >"$work/$1.$3.json"; [ -s "$work/$1.$3.json" ]; }
 
