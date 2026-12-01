@@ -89,7 +89,7 @@ func _process(delta: float) -> bool:
 
 
 func _give_up() -> void:
-	printerr("map_edit_shot: no GSGameMapEditMode with a workbench after %.0f s (%s never ready?)" % [_timeout, _ready_property])
+	printerr("map_edit_shot: no GSGameMapEditMode with a workbench after ", _timeout, " s; ready property: ", _ready_property)
 	quit(3)
 
 
