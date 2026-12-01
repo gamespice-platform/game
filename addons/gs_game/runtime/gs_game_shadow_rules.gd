@@ -50,6 +50,8 @@ static func mode_for(n: int) -> DirectionalLight3D.ShadowMode:
 
 ## Turns off the sun shadow of every shadow-casting geometry under [param props] (in the tree)
 ## whose longest world side is under [method prop_min]. Call once a map's props are built; returns how many.
+## A MultiMeshInstance3D (one prop placed many times) is measured by its largest instance, not by
+## the box round all of them, so a batch of small props is cut like the single ones.
 static func trim_props(props: Node) -> int:
 	var limit := prop_min()
 	if props == null or limit <= 0.0:
@@ -59,12 +61,28 @@ static func trim_props(props: Node) -> int:
 		var geometry := g as GeometryInstance3D
 		if geometry.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
 			continue
-		var size := (geometry.global_transform * geometry.get_aabb()).size
-		if maxf(size.x, maxf(size.y, size.z)) < limit:
+		if longest_side(geometry) < limit:
 			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			cut += 1
 	GSLog.debug(CHANNEL, "small prop shadows off", {"props": cut, "under_m": limit})
 	return cut
+
+
+## The longest world side of [param geometry]; of a MultiMeshInstance3D, its largest instance's
+## (an empty batch is 0). Load-time only: it walks every instance.
+static func longest_side(geometry: GeometryInstance3D) -> float:
+	var batch := geometry as MultiMeshInstance3D
+	if batch != null and batch.multimesh != null and batch.multimesh.mesh != null:
+		var multi := batch.multimesh
+		var local := multi.mesh.get_aabb()
+		var frame := batch.global_transform
+		var longest := 0.0
+		for i in range(multi.instance_count):
+			var s := (frame * multi.get_instance_transform(i) * local).size
+			longest = maxf(longest, maxf(s.x, maxf(s.y, s.z)))
+		return longest
+	var size := (geometry.global_transform * geometry.get_aabb()).size
+	return maxf(size.x, maxf(size.y, size.z))
 
 
 ## Sets [param sun]'s cascades to [method splits]; nothing at 0.

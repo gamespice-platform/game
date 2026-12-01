@@ -635,12 +635,25 @@ func _test_shadow_rules() -> void:
 	off.mesh = BoxMesh.new()
 	off.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	props.add_child(off)
+	# A batch of three 0.5 m props 20 m apart: small by its instances, though the box round them is 40 m.
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = MultiMesh.new()
+	batch.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	var small := BoxMesh.new()
+	small.size = Vector3.ONE * 0.5
+	batch.multimesh.mesh = small
+	batch.multimesh.instance_count = 3
+	for i in range(3):
+		batch.multimesh.set_instance_transform(i, Transform3D(Basis(), Vector3(20.0 * i, 0.0, 0.0)))
+	props.add_child(batch)
+	_check(absf(GSGameShadowRules.longest_side(batch) - 0.5) < 0.01, "a batch is measured by its instances, not the box round them",
+		"%.2f m" % GSGameShadowRules.longest_side(batch))
 	GSGameShadowRules.set_game_defaults(0.0, 0)
 	GSGameShadowRules.prop_min_cvar = -1.0
 	GSGameShadowRules.splits_cvar = -1
 	_check(GSGameShadowRules.trim_props(props) == 0, "0 (the default): every prop keeps its shadow")
 	GSGameShadowRules.set_game_defaults(1.2, 2)
-	_check(GSGameShadowRules.trim_props(props) == 2, "the game's 1.2 m: the 0.5 and 1 m props lose theirs")
+	_check(GSGameShadowRules.trim_props(props) == 3, "the game's 1.2 m: the 0.5 and 1 m props and the batch of small ones lose theirs")
 	_check(props.get_child(2).get(&"cast_shadow") == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and off.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, "the 3 m prop and a shadows-only one are left")
 	_check(GSGameShadowRules.set_cvar(GSGameShadowRules.PROP_CVAR, "x").ok == false, "a word is refused")
 	GSGameShadowRules.set_cvar(GSGameShadowRules.PROP_CVAR, 0)
