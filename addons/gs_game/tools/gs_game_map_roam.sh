@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Map roam every game shares (docs/map-roam.md): a GPU box walks each map's nav mesh, captures frames and sweeps materials and props, then the
+# fresh judge reads the contact sheet and writes screenshots/map_roam/<map>/judge/verdict.json with the asset it is about. A game's
+# tools/map_roam.sh is `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_map_roam.sh" "$@"`; its tools/map_roam.conf (sourced) sets
+#   MAP_ROAM_NAME="the FC maps"  MAP_ROAM_REPOS=game-x   MAP_ROAM_ASSET_PACK=fc-dm-maps   (asset = pack/map)
+# Run as gamedev from the checkout or a ~/wt worktree (staging01/02 through gpu.sh, never Chrome here):
+#   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
+#        [--no-capture] [--no-judge] [--asset-pack P]
+# Exit: 0 clean sweep and production-ready verdicts, 1 sweep flags or a judge defect, 2 usage.
+set -uo pipefail
+cd "$(dirname "$0")/../../.."
+[[ -f tools/map_roam.conf ]] && source tools/map_roam.conf
+out=screenshots/map_roam
+cap=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps=
+while (($#)); do
+  case $1 in
+    --maps | --map) maps=$2; cap+=(--maps "$2"); shift 2 ;;
+    --step | --spin | --max-frames | --eye | --map-count) cap+=("$1" "$2"); shift 2 ;;
+    --local-packs)
+      [[ -d $2 ]] || { echo "map_roam.sh: --local-packs $2 is not a directory" >&2; exit 2; }
+      rm -rf local_packs && mkdir local_packs && cp -a "$2"/. local_packs/ || exit 2
+      cap+=("$1" local_packs); shift 2 ;;
+    --asset-pack) pack=$2; shift 2 ;;
+    --no-capture) capture=0; shift ;;
+    --no-judge) judge=0; shift ;;
+    *) echo "map_roam.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+rc=0
+if ((capture)); then
+  bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/map_roam_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=1
+fi
+# gpu.sh copies back images and video only; the script also prints each report on a ROAMREPORT line
+if [[ -f $out/capture.log ]]; then
+  python3 - "$out" << 'PY'
+import json, os, sys
+out = sys.argv[1]
+for line in open(os.path.join(out, "capture.log"), errors="replace"):
+    if line.startswith("ROAMREPORT "):
+        r = json.loads(line[11:])
+        d = os.path.join(out, r["map"])
+        os.makedirs(d, exist_ok=True)
+        json.dump(r, open(os.path.join(d, "report.json"), "w"), indent=2)
+PY
+fi
+for dir in "$out"/*/; do
+  item=$(basename "$dir")
+  [[ -f $dir/report.json ]] || continue
+  python3 - "$dir/report.json" "$item" << 'PY' || rc=1
+import json, sys
+r = json.load(open(sys.argv[1]))
+print("map_roam.sh: %s coverage %.1f%% (%d/%d samples), %d frames, flags %s" % (sys.argv[2], r["coverage_pct"], r["seen_samples"], r["walkable_samples"], r["frames"], r["flag_counts"] or "none"))
+for f in r["flags"]:
+    print("  %-26s x%-3d %s | %s" % (f["kind"], f["count"], f["detail"], f["first"].get("texture") or f["first"].get("colour") or f["first"]["node"]))
+sys.exit(1 if r["flags"] else 0)
+PY
+done
+((judge)) || exit "$rc"
+repos=${MAP_ROAM_REPOS:-}${pack:+${MAP_ROAM_REPOS:+,}$pack}
+for dir in "$out"/*/; do
+  item=$(basename "$dir")
+  mp4=$dir/roam.mp4
+  [[ -f $mp4 ]] || continue
+  bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims roam --out "${dir}judge" \
+    --subject "a roam of the whole map $item of ${MAP_ROAM_NAME:-the game} at eye height: every spawn spun 360, a frame every few metres through rooms and open areas; judge walls, floors, props and vehicles for missing, wrong, stretched or flat-coloured materials" --repos "$repos"
+  j=$?
+  [[ -f ${dir}judge/verdict.json ]] && python3 - "${dir}judge/verdict.json" "${pack:+$pack/}$item" "${dir}report.json" << 'PY'
+import json, sys, datetime
+p = sys.argv[1]
+j = json.load(open(p))
+j["asset"] = sys.argv[2]
+j["at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+j["roam"] = json.load(open(sys.argv[3]))
+json.dump(j, open(p, "w"), indent=2)
+PY
+  echo "map_roam.sh: $item judge exit $j"
+  ((j == 0)) || rc=1
+done
+exit "$rc"

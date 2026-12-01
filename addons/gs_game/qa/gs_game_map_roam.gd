@@ -1,0 +1,554 @@
+class_name GSGameMapRoam
+extends SceneTree
+
+## The map roam every game shares (docs/map-roam.md): walks a map the way a player could and captures what the judge needs.
+## Follows a nav mesh baked from the map's brushes (a raycast grid when none bakes) through every spawn, room and
+## open area: a frame every --step metres at eye height, a spin at each spawn and chokepoint. At each stop it sweeps the
+## materials and props in view and flags, with no judge: missing-texture fallbacks, untextured flat-colour
+## props (blue ones as "blue-flat-prop"), navy-patch and known-bad wall textures, and stretched UVs. Coverage is the share
+## of the walkable sample points seen from some stop.
+## A game extends this in tools/map_roam.gd and overrides `_load_map` (and the other hooks); tools/map_roam.sh (gs_game_map_roam.sh) drives it.
+##   godot --path . --script tools/map_roam.gd -- [--maps a,b] [--out DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7] [--local-packs DIR]
+##   -> <out>/<map>/_frames/roam/f_NNN.jpg and <out>/<map>/report.json
+## Tool-only: no API level.
+
+const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
+const VIEW_RANGE := 40.0
+const NAVY_SHARE := 0.08
+const STRETCH_RATIO := 4.0
+const STRETCH_AREA := 0.25
+const BAD_PICK := "(?i)(facade\\d+|coral_fort_wall)"
+const VEHICLE := "(?i)(car|truck|van|vehicle|bus|jeep|taxi|sedan)"
+
+var _out := "screenshots/map_roam"
+var _maps: PackedStringArray = []
+var _local_packs := ""
+var _map_count := 2
+var _step := 4.0
+var _spin := 8
+var _max_frames := 150
+var _eye := 1.7
+var _cam: Camera3D
+var _space: PhysicsDirectSpaceState3D
+var _seen_pts := {}
+var _tex_cache := {}
+var _surf_cache := {}
+var _flags := {}
+var _meshes: Array[MeshInstance3D] = []
+var _swept := {}
+
+
+# Hooks a game overrides
+
+## Scratch settings so the run leaves the player's saved ones alone; keep the result alive.
+func _scratch() -> Variant:
+	return null
+
+
+## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
+func _mount_pack(_id: String, _dir: String) -> GSResult:
+	return GSResult.fail("this game's map_roam.gd does not override _mount_pack")
+
+
+## The maps to roam when --maps is absent.
+func _default_maps() -> PackedStringArray:
+	return PackedStringArray()
+
+
+## Builds the map under holder (scene, lighting, collision) and returns
+## {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
+## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake)}. An empty dictionary: no such map.
+func _load_map(_id: String, _holder: Node3D) -> Dictionary:
+	return {}
+
+
+
+func _initialize() -> void:
+	_parse_args()
+	_run.call_deferred()
+
+
+func _parse_args() -> void:
+	var a := OS.get_cmdline_user_args()
+	var i := 0
+	while i < a.size():
+		var v: String = a[i + 1] if i + 1 < a.size() else ""
+		match a[i]:
+			"--maps", "--map":
+				_maps = v.split(",", false)
+			"--out":
+				_out = v
+			"--step":
+				_step = maxf(1.0, float(v))
+			"--spin":
+				_spin = maxi(0, int(v))
+			"--max-frames":
+				_max_frames = maxi(10, int(v))
+			"--eye":
+				_eye = float(v)
+			"--local-packs":
+				_local_packs = v
+			"--map-count":
+				_map_count = maxi(1, int(v))
+		i += 2
+
+
+func _run() -> void:
+	var _keep: Variant = _scratch()
+	if _local_packs != "":
+		for id in DirAccess.get_directories_at(_local_packs):
+			var res: GSResult = _mount_pack(id, _local_packs.path_join(id))
+			if not res.ok:
+				printerr("map_roam: mounting %s failed: %s" % [id, str(res.error)])
+				quit(1)
+				return
+	if _maps.is_empty():
+		if _local_packs != "":
+			_maps = DirAccess.get_directories_at(_local_packs)
+		else:
+			_maps = _default_maps()
+			if _maps.size() > _map_count:
+				_maps = _maps.slice(0, _map_count)
+	var failed := 0
+	for id in _maps:
+		var ok: bool = await _roam(id)
+		failed += int(not ok)
+	quit(1 if failed > 0 else 0)
+
+
+func _roam(id: String) -> bool:
+	_seen_pts.clear()
+	_flags.clear()
+	_swept.clear()
+	_meshes.clear()
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var loaded := _load_map(id, holder)
+	if loaded.is_empty():
+		push_error("map_roam: no map %s" % id)
+		holder.queue_free()
+		return false
+	var scene: Node = loaded.scene
+	var body: Node3D = loaded.body
+	var spawns: Array[Vector3] = []
+	spawns.assign(loaded.spawns)
+	_cam = Camera3D.new()
+	_cam.fov = 75.0
+	_cam.far = 400.0
+	holder.add_child(_cam)
+	_cam.make_current()
+	for _i in 6:
+		await physics_frame
+	_space = root.world_3d.direct_space_state
+	_collect_meshes(scene)
+
+	var pts := await _walkable(loaded.get("nav_source"), body, spawns)
+	var source: String = pts.source
+	var samples: PackedVector3Array = pts.points
+	var stops := _plan(samples, spawns, pts.nav)
+	print("ROAM %s: %d spawns, %d walkable samples (%s), %d stops" % [id, spawns.size(), samples.size(), source, stops.size()])
+
+	var frames_dir := "%s/%s/_frames/roam" % [_out, id]
+	DirAccess.make_dir_recursive_absolute(frames_dir)
+	for old in DirAccess.get_files_at(frames_dir):
+		DirAccess.remove_absolute(frames_dir.path_join(old))
+	var n := 0
+	for stop: Dictionary in stops:
+		var yaws: Array[float] = [stop.yaw]
+		if stop.spin:
+			yaws = []
+			for k in _spin:
+				yaws.append(float(stop.yaw) + TAU * k / maxf(1.0, _spin))
+		for yaw in yaws:
+			var pos: Vector3 = (stop.pos as Vector3) + Vector3(0, _eye, 0)
+			_cam.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)), pos)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var img := root.get_viewport().get_texture().get_image()
+			if img != null:
+				img.save_jpg("%s/f_%03d.jpg" % [frames_dir, n], 0.9)
+			n += 1
+			_mark_seen(samples, pos)
+			_sweep(pos, n - 1, stop.kind)
+	var seen := _seen_pts.size()
+	var cov := 100.0 * seen / maxf(1.0, samples.size())
+	var report := _report(id, source, samples.size(), cov, stops.size(), n, spawns.size())
+	DirAccess.make_dir_recursive_absolute("%s/%s" % [_out, id])
+	var f := FileAccess.open("%s/%s/report.json" % [_out, id], FileAccess.WRITE)
+	f.store_string(JSON.stringify(report, "  "))
+	f.close()
+	_coverage_png(id, samples, spawns)
+	print("ROAMREPORT %s" % JSON.stringify(report))
+	print("ROAM %s" % JSON.stringify({"map": id, "coverage_pct": snappedf(cov, 0.1), "frames": n, "flags": report.flag_counts, "source": source}))
+	holder.queue_free()
+	await process_frame
+	return true
+
+
+# --- walkable points -------------------------------------------------------------------------------------------------
+
+## The nav mesh's triangle centres thinned to one per metre-and-a-half cell, or a raycast grid when nothing bakes.
+func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
+	var nav := GSBotNav.new()
+	var res: GSResult = nav.bake(src if src != null else body, AGENT, 0, [])
+	if src != null and src != body:
+		src.queue_free()
+	var cells := {}
+	if res.ok and nav.mesh != null and nav.mesh.get_polygon_count() > 0:
+		var verts := nav.mesh.get_vertices()
+		for p in nav.mesh.get_polygon_count():
+			var poly := nav.mesh.get_polygon(p)
+			for t in range(1, poly.size() - 1):
+				var c := (verts[poly[0]] + verts[poly[t]] + verts[poly[t + 1]]) / 3.0
+				cells[Vector3i(floori(c.x / 1.5), floori(c.y / 1.5), floori(c.z / 1.5))] = c
+		# Large triangles hold a lot of floor: their edge midpoints fill the gaps.
+		for p in nav.mesh.get_polygon_count():
+			var poly := nav.mesh.get_polygon(p)
+			for t in poly.size():
+				var m := (verts[poly[t]] + verts[poly[(t + 1) % poly.size()]]) / 2.0
+				var key := Vector3i(floori(m.x / 1.5), floori(m.y / 1.5), floori(m.z / 1.5))
+				if not cells.has(key):
+					cells[key] = m
+		if cells.size() > 0:
+			return {"source": "navmesh", "points": PackedVector3Array(cells.values()), "nav": nav}
+	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
+
+
+func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
+	var box := AABB()
+	var first := true
+	for c in body.get_children():
+		var hull := (c as CollisionShape3D).shape as ConvexPolygonShape3D if c is CollisionShape3D else null
+		if hull == null:
+			continue
+		for p in hull.points:
+			var w := (c as Node3D).transform * p
+			box = AABB(w, Vector3.ZERO) if first else box.expand(w)
+			first = false
+	var out := PackedVector3Array()
+	var ext := Vector3(minf(box.size.x, 600.0), 0, minf(box.size.z, 600.0))
+	var x := box.position.x
+	while x < box.position.x + ext.x:
+		var z := box.position.z
+		while z < box.position.z + ext.z:
+			var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, box.end.y + 1.0, z), Vector3(x, box.position.y - 1.0, z)))
+			if not hit.is_empty() and (hit.normal as Vector3).y > 0.7:
+				var at: Vector3 = hit.position
+				var head := _space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.1, 0), at + Vector3(0, 1.9, 0)))
+				if head.is_empty():
+					out.append(at)
+			z += 2.0
+		x += 2.0
+	for s in spawns:
+		out.append(s)
+	return out
+
+
+# --- route -----------------------------------------------------------------------------------------------------------
+
+## Stops: every spawn (spun), chokepoints (spun), then a greedy nearest-first tour of the samples every _step metres.
+func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) -> Array[Dictionary]:
+	var stops: Array[Dictionary] = []
+	for s in spawns:
+		stops.append({"pos": _snap(s, nav), "yaw": 0.0, "spin": true, "kind": "spawn"})
+	var chokes := _chokepoints(samples)
+	for c in chokes:
+		stops.append({"pos": c, "yaw": 0.0, "spin": true, "kind": "choke"})
+	var spun := stops.size() * maxi(1, _spin)
+	var step := _step
+	var tour: Array[Vector3] = []
+	while true:
+		tour = _tour(samples, spawns, step)
+		if tour.size() + spun <= _max_frames or step > 60.0:
+			break
+		step *= 1.25
+	for i in tour.size():
+		var nxt: Vector3 = tour[i + 1] if i + 1 < tour.size() else tour[i] + Vector3.FORWARD
+		var d := nxt - tour[i]
+		stops.append({"pos": tour[i], "yaw": atan2(-d.x, -d.z), "spin": false, "kind": "walk"})
+	return stops
+
+
+func _snap(p: Vector3, nav: Variant) -> Vector3:
+	return (nav as GSBotNav).closest(p) if nav != null else p
+
+
+func _tour(samples: PackedVector3Array, spawns: Array[Vector3], step: float) -> Array[Vector3]:
+	var cells := {}
+	for p in samples:
+		cells[Vector3i(floori(p.x / step), floori(p.y / step), floori(p.z / step))] = p
+	var left: Array = cells.values()
+	var out: Array[Vector3] = []
+	var at: Vector3 = spawns[0] if spawns.size() > 0 else (left[0] if left.size() > 0 else Vector3.ZERO)
+	while left.size() > 0:
+		var best := 0
+		var bd := INF
+		for i in left.size():
+			var d := at.distance_squared_to(left[i])
+			if d < bd:
+				bd = d
+				best = i
+		at = left[best]
+		out.append(at)
+		left.remove_at(best)
+	return out
+
+
+## Doorways and corridors: narrow across, open along. Eight horizontal rays; the narrowest opposite pair under 2.4 m
+## with the pair across it over 5 m. At most 12, none within 6 m of another.
+func _chokepoints(samples: PackedVector3Array) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var stride := maxi(1, samples.size() / 1500)
+	for si in range(0, samples.size(), stride):
+		if out.size() >= 12:
+			break
+		var p := samples[si] + Vector3(0, 1.0, 0)
+		var d: Array[float] = []
+		for k in 8:
+			var dir := Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0))
+			var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(p, p + dir * 8.0))
+			d.append(8.0 if hit.is_empty() else p.distance_to(hit.position))
+		for k in 4:
+			if d[k] + d[k + 4] < 2.4 and d[(k + 2) % 8] + d[(k + 6) % 8] > 5.0:
+				var near := false
+				for o in out:
+					near = near or o.distance_to(samples[si]) < 6.0
+				if not near:
+					out.append(samples[si])
+				break
+	return out
+
+
+# --- coverage --------------------------------------------------------------------------------------------------------
+
+func _mark_seen(samples: PackedVector3Array, pos: Vector3) -> void:
+	for i in samples.size():
+		if _seen_pts.has(i):
+			continue
+		var p := samples[i] + Vector3(0, 1.0, 0)
+		if pos.distance_squared_to(p) > VIEW_RANGE * VIEW_RANGE or not _cam.is_position_in_frustum(p):
+			continue
+		if _clear(pos, p):
+			_seen_pts[i] = true
+
+
+func _clear(from: Vector3, to: Vector3) -> bool:
+	var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to))
+	return hit.is_empty() or from.distance_to(hit.position) > from.distance_to(to) - 0.6
+
+
+func _coverage_png(id: String, samples: PackedVector3Array, spawns: Array[Vector3]) -> void:
+	if samples.is_empty():
+		return
+	var box := AABB(samples[0], Vector3.ZERO)
+	for p in samples:
+		box = box.expand(p)
+	var px := 640.0 / maxf(1.0, maxf(box.size.x, box.size.z))
+	var img := Image.create(int(box.size.x * px) + 8, int(box.size.z * px) + 8, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.08, 0.08, 0.1))
+	for i in samples.size():
+		var x := int((samples[i].x - box.position.x) * px) + 4
+		var y := int((samples[i].z - box.position.z) * px) + 4
+		img.set_pixel(x, y, Color(0.2, 0.9, 0.3) if _seen_pts.has(i) else Color(0.95, 0.2, 0.2))
+	for s in spawns:
+		var x := int((s.x - box.position.x) * px) + 4
+		var y := int((s.z - box.position.z) * px) + 4
+		img.fill_rect(Rect2i(x - 2, y - 2, 5, 5), Color(1, 1, 0))
+	img.save_png("%s/%s/coverage.png" % [_out, id])
+
+
+# --- material and prop sweep -----------------------------------------------------------------------------------------
+
+func _collect_meshes(node: Node) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		_meshes.append(node)
+	for c in node.get_children():
+		_collect_meshes(c)
+
+
+func _sweep(pos: Vector3, frame: int, kind: String) -> void:
+	for mi in _meshes:
+		if not is_instance_valid(mi) or not mi.is_visible_in_tree():
+			continue
+		var box := mi.global_transform * mi.get_aabb()
+		var near := Vector3(clampf(pos.x, box.position.x, box.end.x), clampf(pos.y, box.position.y, box.end.y), clampf(pos.z, box.position.z, box.end.z))
+		if pos.distance_squared_to(near) > VIEW_RANGE * VIEW_RANGE:
+			continue
+		var c := box.get_center()
+		if not (_cam.is_position_in_frustum(c) or _cam.is_position_in_frustum(near)):
+			continue
+		if not (_clear(pos, near) or _clear(pos, c)) and pos.distance_to(near) > 0.5:
+			continue
+		var uid := mi.get_instance_id()
+		if _swept.has(uid):
+			continue
+		_swept[uid] = true
+		for s in mi.mesh.get_surface_count():
+			_check_surface(mi, s, box, pos, frame, kind)
+
+
+func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: int, _kind: String) -> void:
+	var mat := mi.get_active_material(s)
+	var path := str(mi.get_path())
+	var is_prop := maxf(box.size.x, maxf(box.size.y, box.size.z)) < 12.0
+	var is_vehicle := _matches(VEHICLE, path) or _matches(VEHICLE, mi.mesh.resource_path)
+	var info := {"node": path, "surface": s, "frame": frame, "at": [snappedf(pos.x, 0.1), snappedf(pos.y, 0.1), snappedf(pos.z, 0.1)], "prop": is_prop, "vehicle": is_vehicle}
+	if mat == null:
+		_flag("no-material", "surface has no material", info)
+		return
+	var tex: Texture2D = null
+	var tint := Color.WHITE
+	var triplanar := false
+	if mat is StandardMaterial3D:
+		tex = (mat as StandardMaterial3D).albedo_texture
+		tint = (mat as StandardMaterial3D).albedo_color
+		triplanar = (mat as StandardMaterial3D).uv1_triplanar
+	elif mat is ShaderMaterial:
+		var sm := mat as ShaderMaterial
+		tex = sm.get_shader_parameter("albedo_tex") as Texture2D
+		var t: Variant = sm.get_shader_parameter("tint")
+		if t is Color:
+			tint = t
+		elif t is Vector3:
+			tint = Color(t.x, t.y, t.z)
+	elif mat is BaseMaterial3D:
+		tex = (mat as BaseMaterial3D).albedo_texture
+	info["material"] = mat.resource_path if mat.resource_path != "" else mat.resource_name
+	if tex == null:
+		var kind := "flat-colour"
+		var is_blue := tint.s > 0.3 and tint.h * 360.0 >= 185.0 and tint.h * 360.0 <= 265.0
+		info["colour"] = tint.to_html(false)
+		if is_blue and (is_prop or is_vehicle):
+			kind = "blue-flat-prop"
+		elif not (is_prop or is_vehicle):
+			kind = "flat-colour-surface"
+		else:
+			kind = "flat-colour-prop"
+		_flag(kind, "no albedo texture, flat colour #%s" % tint.to_html(false), info)
+	else:
+		info["texture"] = tex.resource_path
+		if tex.resource_path == "":
+			_flag("missing-texture-fallback", "generated stand-in texture (no file behind it)", info)
+		else:
+			var ti := _texture_info(tex)
+			if ti.size() > 0:
+				info["navy_share"] = ti.navy
+				if ti.navy >= NAVY_SHARE and not is_prop:
+					_flag("navy-wall", "navy patches cover %d%% of the texture" % roundi(100.0 * float(ti.navy)), info)
+				elif ti.navy >= NAVY_SHARE and is_vehicle:
+					_flag("navy-wall", "navy cast on a vehicle texture", info)
+			if _matches(BAD_PICK, tex.resource_path) and not is_prop:
+				_flag("bad-pick-texture", "known-bad wall pick %s" % tex.resource_path.get_file(), info)
+	if not triplanar:
+		var st := _stretch(mi.mesh, s, mi.global_transform)
+		if st.ratio > STRETCH_RATIO and st.share > STRETCH_AREA:
+			info["stretch_ratio"] = snappedf(st.ratio, 0.1)
+			_flag("stretched-uv", "UV anisotropy %.1f over %d%% of the surface" % [st.ratio, roundi(st.share * 100.0)], info)
+
+
+func _matches(pattern: String, text: String) -> bool:
+	var re := RegEx.create_from_string(pattern)
+	return text != "" and re.search(text) != null
+
+
+## Share of 64x64-downscaled pixels that are dark navy or slate (hue 190-265, saturation >= 0.12, value < 0.45).
+func _texture_info(tex: Texture2D) -> Dictionary:
+	var key := tex.resource_path
+	if _tex_cache.has(key):
+		return _tex_cache[key]
+	var out := {}
+	var img := tex.get_image()
+	if img != null and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
+		img.resize(64, 64, Image.INTERPOLATE_BILINEAR)
+		var navy := 0
+		for y in 64:
+			for x in 64:
+				var c := img.get_pixel(x, y)
+				var h := c.h * 360.0
+				if h >= 190.0 and h <= 265.0 and c.s >= 0.12 and c.v < 0.45:
+					navy += 1
+		out = {"navy": snappedf(navy / 4096.0, 0.01)}
+	_tex_cache[key] = out
+	return out
+
+
+## Per triangle, the singular values of the UV-to-world Jacobian: how much one axis of the texture is pulled over the other.
+## Returns the area-weighted mean ratio over the stretched triangles and the share of area that is stretched.
+func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
+	var ckey := "%d:%d:%s" % [mesh.get_instance_id(), s, xf.basis.get_scale()]
+	if _surf_cache.has(ckey):
+		return _surf_cache[ckey]
+	var out := {"ratio": 1.0, "share": 0.0}
+	var arr := mesh.surface_get_arrays(s)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX] if arr[Mesh.ARRAY_VERTEX] != null else PackedVector3Array()
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] if arr[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	if uv.size() == v.size() and v.size() >= 3:
+		var tris := (idx.size() if idx.size() > 0 else v.size()) / 3
+		var stride := maxi(1, tris / 2000)
+		var total := 0.0
+		var bad := 0.0
+		var ratio_sum := 0.0
+		for t in range(0, tris, stride):
+			var i0 := idx[t * 3] if idx.size() > 0 else t * 3
+			var i1 := idx[t * 3 + 1] if idx.size() > 0 else t * 3 + 1
+			var i2 := idx[t * 3 + 2] if idx.size() > 0 else t * 3 + 2
+			var e1 := xf.basis * (v[i1] - v[i0])
+			var e2 := xf.basis * (v[i2] - v[i0])
+			var area := e1.cross(e2).length() * 0.5
+			if area < 0.01:
+				continue
+			var d1 := uv[i1] - uv[i0]
+			var d2 := uv[i2] - uv[i0]
+			var det := d1.x * d2.y - d1.y * d2.x
+			if absf(det) < 1e-9:
+				# Collapsed UVs: the whole triangle samples one texel.
+				total += area
+				bad += area
+				ratio_sum += area * 50.0
+				continue
+			# Metres per UV unit along u and v, from the surface-space edge frame.
+			var l1 := e1.length()
+			var dot := e1.dot(e2) / l1
+			var h := sqrt(maxf(0.0, e2.length_squared() - dot * dot))
+			# World = a*u + b*v with a, b the tangent vectors; their lengths are the density per axis.
+			var a := (e1 * d2.y - e2 * d1.y) / det
+			var b := (e2 * d1.x - e1 * d2.x) / det
+			var la := a.length()
+			var lb := b.length()
+			var r := maxf(la, lb) / maxf(1e-6, minf(la, lb)) if h > 0.0 else 1.0
+			total += area
+			if r > STRETCH_RATIO:
+				bad += area
+				ratio_sum += area * r
+		if total > 0.0 and bad > 0.0:
+			out = {"ratio": ratio_sum / bad, "share": bad / total}
+		elif total > 0.0:
+			out = {"ratio": 1.0, "share": 0.0}
+	_surf_cache[ckey] = out
+	return out
+
+
+func _flag(kind: String, detail: String, info: Dictionary) -> void:
+	var key := "%s|%s|%s" % [kind, info.get("texture", info.get("colour", "")), info.get("material", "")]
+	if not _flags.has(key):
+		_flags[key] = {"kind": kind, "detail": detail, "count": 0, "first": info, "nodes": []}
+	var f: Dictionary = _flags[key]
+	f.count += 1
+	if (f.nodes as Array).size() < 5:
+		(f.nodes as Array).append(info.node)
+
+
+func _report(id: String, source: String, samples: int, cov: float, stops: int, frames: int, spawns: int) -> Dictionary:
+	var counts := {}
+	var list: Array = []
+	for f in _flags.values():
+		counts[f.kind] = int(counts.get(f.kind, 0)) + int(f.count)
+		list.append(f)
+	return {
+		"map": id, "walkable_source": source, "walkable_samples": samples, "seen_samples": _seen_pts.size(),
+		"coverage_pct": snappedf(cov, 0.1), "stops": stops, "frames": frames, "spawns": spawns,
+		"meshes_swept": _swept.size(), "flag_counts": counts, "flags": list, "step_m": _step, "eye_m": _eye,
+	}
