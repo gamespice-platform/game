@@ -58,7 +58,10 @@ What each client does per frame to draw less, and where that lives. "Own copy" m
 | Technique | Shared in | Games on the shared code | Own copies | Off switch |
 |---|---|---|---|---|
 | Render quality / web presets (MSAA, shadows, SSAO, scale) | gs-fx `GSFxRenderQuality`, `GSFxGraphics`; gs-game `GSGameRenderQuality` via `GSGameClient.use_render_quality` | every game on GSGameClient | none | menu keys |
-| Sun shadow size and splits cap | gs-game `r_sun_shadow_size`, `r_sun_shadow_splits` | every game on GSGameClient | zombie-zone `sun_shadow_splits` setting; hide-n-seek, murder-mystery, prop-hunt box-map builders hard-code a 60 m sun shadow, blur 1.5 | cvars |
+| Sun shadow size and splits cap | gs-game `r_sun_shadow_size`, `r_sun_shadow_splits` | every game on GSGameClient | hide-n-seek, murder-mystery, prop-hunt box-map builders hard-code a 60 m sun shadow, blur 1.5 | cvars |
+| Sun cascade count (a game default, applied to every sun added) | gs-game `GSGameShadowRules.apply_splits` (API 68) | zombie-zone (`sun_shadow_splits` setting feeds it) | none | `cl_shadow_splits 0` (sun keeps its mode) |
+| Small props cast no sun shadow | gs-game `GSGameShadowRules.trim_props` (API 68) | zombie-zone (`prop_shadow_min` 1.2 m: zs_verystill 3006 to 1782 draws) | none | `cl_prop_shadow_min 0` |
+| Sun shadow max distance per light profile | gs-lighting `GSLightProfile.sun_shadow_distance` (API 10) | zombie-zone (60 m) | hide-n-seek, murder-mystery, prop-hunt box maps (60 m by hand) | 0 keeps the renderer's |
 | Humanoid distance / off-screen anim throttle, shadow, draw and LOD range | gs-player-char `GSHumanoidFigure` | 13 games, each through a near-identical `*_figure` wrapper; hungario has no humanoids | the wrappers (thin) | figure exports |
 | Crowd LOD for NPC views (clip rate by distance and frustum, shadow and draw range, gs-sim batch classify) | gs-game `GSGameCrowdLod` (API 67) | zombie-zone (`ZzZombieLod` is now a thin extend holding only its view batch) | FC `present_lod` (FC-owned, bot presentation) | `cl_crowd_lod 0` |
 | FX budget, caps, distance and quality cull, decal ring | gs-fx `GSFxManager`, `GSFxConfig` | every game spawning fx | FC `AwFxPool` (FC-owned) | config |
@@ -96,7 +99,7 @@ FC is the only game with exact pins: `requires.pins.json` (core=50, game=62, net
 - Five catalogues carry the same `_load_doc` wrapper around GSMapDocCache; a shared loader in gs-map would remove the copies.
 - Nightly perf-tab-game-scripts: every game now has tools/perf.sh; the Performance tab can list them.
 - Box-map builders: hide-n-seek, murder-mystery and prop-hunt each build box maps with the same lighting code and a fixed 60 m sun shadow; move it into gs-map with a sun shadow distance on `GSLightProfile`, then delete the copies.
-- zombie-zone `prop_shadow_min` (no shadow from small props) and its splits setting: generic, belongs beside `r_sun_shadow_*` in gs-game.
+- `GSGameShadowRules` next: playlot and FC maps (prop trim on their prop nodes), and the hide-n-seek / murder-mystery / prop-hunt box maps (their 60 m sun belongs on `GSLightProfile.sun_shadow_distance`).
 - `*_figure` wrappers: 13 near-identical thin wrappers over `GSHumanoidFigure`; a default figure in gs-player-char would let most games drop theirs.
 - More pooled fx defs: playlot, deathrun, wipeout impact and pickup effects once checked for held references; FC bullet_hole once `FcHoleSizes` also fits penetration and ricochet decals (or resets the size).
 - FC `present_lod` onto `GSGameCrowdLod` and `AwFxPool` onto gs-fx pooling (FC-owned code, for an FC agent).

@@ -228,6 +228,7 @@ static func build_console(c: Node, manager: Object) -> Node:
 		_RenderQuality.add_client_vars(quality, func() -> void: _RenderQuality.apply(c.get_viewport(), c.get_tree().root))
 	GSGameClientStats.add_console_var(c)
 	GSGameCrowdLod.add_console_var(c)
+	GSGameShadowRules.add_console_vars(c)
 	if c._latency_net != null:
 		bind_latency(c)
 	return c.console

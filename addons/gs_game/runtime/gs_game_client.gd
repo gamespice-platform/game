@@ -309,6 +309,7 @@ func _ready() -> void:
 		_mount_locked_content(standalone)
 	_Vis.apply_cmdline(self)
 	_RenderQuality.apply_cmdline()
+	GSGameShadowRules.apply_cmdline()
 	_RenderQuality.init_defaults()
 	_RenderQuality.apply(get_viewport(), get_tree().root)
 	_attach_screen_fit()
@@ -521,10 +522,10 @@ func add_latency(manager: GSNetManager) -> void:
 	GSGameClientExtras.bind_latency(self)
 
 
-## A sun that loads after startup (a map's) gets the shadow distance cap too.
+## A sun that loads after startup (a map's) gets the shadow cascades (GSGameShadowRules), then the shadow distance cap.
 func _on_node_added_quality(node: Node) -> void:
-	if node is DirectionalLight3D and (float(_RenderQuality.values[&"r_shadow_distance"]) > 0.0 or float(_RenderQuality.values[&"r_sun_shadow_splits"]) > 0.0):
-		_RenderQuality.cap_sun.call_deferred(node as DirectionalLight3D)
+	if node is DirectionalLight3D:
+		GSGameShadowRules.sun_added(node as DirectionalLight3D)
 
 
 ## Culls [param world] (a GameSpice Map GSMapBspMesh) drawn as [param drawn] by [member vis_mode], under [param parent] (default [param drawn]); call on every map load. Null while off, without GameSpice Map, or for a map with no visibility data.

@@ -617,3 +617,54 @@ func _test_movement_cvars() -> void:
 	explicit.free()
 	console.free()
 	_done()
+
+
+func _test_shadow_rules() -> void:
+	_section("shadow rules: small props cast no sun shadow, sun cascades, -1 the game's own, 0 the old behaviour")
+	var saved := [GSGameShadowRules.game_prop_min, GSGameShadowRules.game_splits, GSGameShadowRules.prop_min_cvar, GSGameShadowRules.splits_cvar]
+	var props := Node3D.new()
+	add_child(props)
+	var sizes := [0.5, 1.0, 3.0]
+	for s: float in sizes:
+		var m := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE * s
+		m.mesh = box
+		props.add_child(m)
+	var off := MeshInstance3D.new()
+	off.mesh = BoxMesh.new()
+	off.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	props.add_child(off)
+	GSGameShadowRules.set_game_defaults(0.0, 0)
+	GSGameShadowRules.prop_min_cvar = -1.0
+	GSGameShadowRules.splits_cvar = -1
+	_check(GSGameShadowRules.trim_props(props) == 0, "0 (the default): every prop keeps its shadow")
+	GSGameShadowRules.set_game_defaults(1.2, 2)
+	_check(GSGameShadowRules.trim_props(props) == 2, "the game's 1.2 m: the 0.5 and 1 m props lose theirs")
+	_check(props.get_child(2).get(&"cast_shadow") == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and off.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, "the 3 m prop and a shadows-only one are left")
+	_check(GSGameShadowRules.set_cvar(GSGameShadowRules.PROP_CVAR, "x").ok == false, "a word is refused")
+	GSGameShadowRules.set_cvar(GSGameShadowRules.PROP_CVAR, 0)
+	_check(GSGameShadowRules.prop_min() == 0.0, "cl_prop_shadow_min 0 overrides the game: every prop casts")
+	GSGameShadowRules.set_cvar(GSGameShadowRules.PROP_CVAR, 50)
+	_check(GSGameShadowRules.trim_props(props) == 1, "no upper cap: 50 m trims the 3 m prop too")
+	var sun := DirectionalLight3D.new()
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	GSGameShadowRules.apply_splits(sun)
+	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "the game's 2 splits")
+	GSGameShadowRules.set_cvar(GSGameShadowRules.SPLITS_CVAR, 1)
+	GSGameShadowRules.apply_splits(sun)
+	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL, "cl_shadow_splits 1: orthogonal")
+	GSGameShadowRules.set_cvar(GSGameShadowRules.SPLITS_CVAR, 9)
+	GSGameShadowRules.apply_splits(sun)
+	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "over 4 draws 4")
+	GSGameShadowRules.set_cvar(GSGameShadowRules.SPLITS_CVAR, 0)
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	GSGameShadowRules.apply_splits(sun)
+	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "0: the sun keeps its own mode")
+	sun.free()
+	props.queue_free()
+	GSGameShadowRules.game_prop_min = saved[0]
+	GSGameShadowRules.game_splits = saved[1]
+	GSGameShadowRules.prop_min_cvar = saved[2]
+	GSGameShadowRules.splits_cvar = saved[3]
+	_done()
