@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 29
+const CHECKS := 30
 const ROOT := "user://map_edit_mode_test"
 
 var _passed := 0
@@ -149,6 +149,7 @@ func _plane() -> void:
 	var view := GSGameMapEditPlane.view_of(p, 20.0)
 	var hit := GSGameMapEditPlane.ray(view["position"], Vector3.FORWARD)
 	_check(not hit.is_empty() and GSGameMapEditPlane.from_plane(hit["position"]).is_equal_approx(p), "a ray down the ortho view lands on the 2D centre")
+	_check(is_equal_approx(GSGameMapEditPlane.gizmo_scale(10.0), 1.0) and is_equal_approx(GSGameMapEditPlane.gizmo_scale(3000.0), 100.0), "markers keep their size in a metre-scale view and grow with a pixel-scale one")
 	_check(GSGameMapEditPlane.ray(Vector3(0, 0, 5), Vector3.RIGHT).is_empty(), "a ray parallel to the plane misses it")
 
 

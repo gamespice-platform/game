@@ -8,6 +8,8 @@ const CAMERA_HEIGHT := 50.0
 var camera2d_fn: Callable = Callable()
 var camera: Camera3D = null
 var content: Node3D = null
+## The editor node whose children are the markers; they are scaled up with the view so a pixel-scale 2D game still sees them (see [method gizmo_scale]).
+var gizmo_host: Node3D = null
 var _viewport: SubViewport = null
 var _layer: CanvasLayer = null
 
@@ -62,6 +64,22 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	follow()
+	fit_gizmos()
+
+
+## How much the editor's markers (about 2 units tall) grow for a view [param extent] units tall: they stay about 6 percent of the screen, never below their own size.
+static func gizmo_scale(extent: float) -> float:
+	return maxf(1.0, extent / 30.0)
+
+
+## Scales each marker under [member gizmo_host] by [method gizmo_scale] of the current view.
+func fit_gizmos() -> void:
+	if camera == null or gizmo_host == null or not is_instance_valid(gizmo_host):
+		return
+	var k := Vector3.ONE * gizmo_scale(camera.size)
+	for g in gizmo_host.get_children():
+		if g is Node3D and not (g as Node3D).scale.is_equal_approx(k):
+			(g as Node3D).scale = k
 
 
 ## Puts the orthographic camera where the game's Camera2D looks.

@@ -157,6 +157,8 @@ func start() -> GSResult:
 	if weapon_shown_fn.is_valid() or zone_shown_fn.is_valid():
 		editor.connect("profile_kind_changed", _on_kind_changed)
 	world.add_child(editor)
+	if _plane != null:
+		_plane.gizmo_host = editor
 	editor.call("load_points", shown_fn.call() if shown_fn.is_valid() else [])
 	editor.connect("changed", _on_changed)
 	_build_help()
@@ -208,7 +210,18 @@ func _build_help() -> void:
 	_layer.layer = 120
 	_help = Label.new()
 	_help.text = HELP
-	_help.position = Vector2(12, 8)
+	# The middle half of the bottom edge, wrapped: the corners hold the health, ammo and minimap of most games.
+	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_help.anchor_left = 0.25
+	_help.anchor_right = 0.75
+	_help.offset_left = 0.0
+	_help.offset_right = 0.0
+	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_help.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_help.offset_bottom = -8.0
+	_help.offset_top = -8.0
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override(&"outline_size", 4)
 	_layer.add_child(_help)
