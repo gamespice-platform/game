@@ -46,6 +46,12 @@ func _scratch() -> Variant:
 
 
 ## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
+## Whether [param tex] is the game's generated stand-in rather than a texture read from a file. Default: no resource path. A game that mounts
+## packs at run time (textures then have no path either) overrides this with a pixel comparison.
+func _is_stand_in(tex: Texture2D) -> bool:
+	return tex.resource_path == ""
+
+
 func _mount_pack(_id: String, _dir: String) -> GSResult:
 	return GSResult.fail("this game's map_roam.gd does not override _mount_pack")
 
@@ -427,7 +433,7 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 		_flag(kind, "no albedo texture, flat colour #%s" % tint.to_html(false), info)
 	else:
 		info["texture"] = tex.resource_path
-		if tex.resource_path == "":
+		if _is_stand_in(tex):
 			_flag("missing-texture-fallback", "generated stand-in texture (no file behind it)", info)
 		else:
 			var ti := _texture_info(tex)
