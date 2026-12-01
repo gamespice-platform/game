@@ -123,6 +123,14 @@ func _armed(me: Node, _clip: String) -> bool:
 func _third_person(on: bool) -> void:
 	if client.has_method(&"_set_third_person"):
 		client.call(&"_set_third_person", on)
+	elif client.get("third_person") != null and bool(client.get("third_person")) != on:
+		# The games' own toggle (view rules may refuse it); without one, the flag and the camera placement.
+		if client.has_method(&"toggle_view"):
+			client.call(&"toggle_view")
+		else:
+			client.set("third_person", on)
+			if client.has_method(&"_place_camera"):
+				client.call(&"_place_camera")
 
 
 ## Checks the HUD against what is drawn for [param clip] and prints a REALMATCH line; counts an error on mismatch. Default: nothing to check.
