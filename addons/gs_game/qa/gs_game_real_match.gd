@@ -74,6 +74,8 @@ func _mount_pack(_id: String, _dir: String) -> GSResult:
 func _default_maps() -> PackedStringArray:
 	var out := PackedStringArray()
 	if not client.has_method(&"map_menu_rows"):
+		# A game with no map picker plays the map it boots into.
+		out.append("boot")
 		return out
 	for row: Variant in client.call(&"map_menu_rows"):
 		var id := str((row as Dictionary).get("id", ""))
@@ -81,9 +83,6 @@ func _default_maps() -> PackedStringArray:
 			out.append(id.trim_prefix("map:"))
 		if out.size() >= map_count:
 			break
-	# A game with no map picker plays the map it boots into.
-	if out.is_empty() and not client.has_method(&"map_menu_rows"):
-		out.append("boot")
 	return out
 
 
