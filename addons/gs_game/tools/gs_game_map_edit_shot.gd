@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs. Run through gs_game_map_edit_shot.sh on a GPU box.
 ## The game's real client (offline) is loaded, F9 is pressed as a key event, and the editor is driven with real input events: a left click at the crosshair places a point, W and Z switch to weapon and zone points, mouse motion turns the view. Nothing is called on the editor that a player's hands do not reach, except the team pick (the number keys are sent as key events too).
-## Options after `--`: `--scene=res://x.tscn` (default: the main scene), `--size=1280x720`, `--out=res://screenshots/map_edit` (a folder), `--frames=N` (settle frames before each shot, default 40), `--ready=property` (default `player`), `--set=key=value` (a property of the scene root, repeatable), `--timeout=SEC` (default 120), `--wait=SEC` (real seconds to let a loading gate or spawn cover finish before the first shot, default 0), `--turn=PX` (relative mouse motion between placements in 3D, default 160), `--no-weapons`, `--no-zones`.
+## Options after `--`: `--scene=res://x.tscn` (default: the main scene), `--size=1280x720`, `--out=res://screenshots/map_edit` (a folder), `--frames=N` (settle frames before each shot, default 40), `--ready=property` (default `player`), `--set=key=value` (a property of the scene root, repeatable), `--timeout=SEC` (default 120), `--wait=SEC` (real seconds to let a loading gate or spawn cover finish before the first shot, default 0), `--turn=PX` (relative mouse motion between placements in 3D, default 160), `--no-weapons`, `--no-zones`, `--no-spawns` (a game whose workbench has no spawn profile, such as Airdrift).
 ## 2D games (the mode has a camera2d_fn and no camera_fn) get the same sequence on the plane: clicks beside the screen centre (the player sits there), no turning.
 ## Files: 1_play (before F9), 2_edit_on, 3_spawn, 4_weapon, 5_zone, 6_final; the missing tools are skipped and say so. Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame (a null renderer), 5 when F9 did not start the editor.
 
@@ -17,6 +17,7 @@ var _turn := 160.0
 var _wait := 0.0
 var _weapons := true
 var _zones := true
+var _spawns := true
 var _size := DEFAULT_SIZE
 var _props := {}
 var _node: Node = null
@@ -52,6 +53,8 @@ func _initialize() -> void:
 			_weapons = false
 		elif argument == "--no-zones":
 			_zones = false
+		elif argument == "--no-spawns":
+			_spawns = false
 		elif argument.begins_with("--set="):
 			var pair := argument.trim_prefix("--set=").split("=", true, 1)
 			if pair.size() == 2:
@@ -125,25 +128,21 @@ func _tool_sequence(flat: bool) -> void:
 	if not flat:
 		# A player has clicked to play, so the pointer is the view's; a first click that only captures it would place nothing.
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_press(KEY_1)
-	await _settle(2)
-	await _look_down(flat)
-	await _click(flat, Vector2(-220, -120))
-	await _settle(6)
-	# A click on an existing point selects it instead of adding one (the crosshair can sit on a spawn): remove that one and click again, so the frame shows a point placed at the crosshair.
-	if not flat and (ed.get("points") as Dictionary).size() <= before:
-		_press(KEY_DELETE)
+	if _spawns:
+		_press(KEY_1)
+		await _settle(2)
+		await _look_down(flat)
+		await _click(flat, Vector2(-220, -120))
 		await _settle(6)
-		await _click(flat)
-		await _settle(6)
-	var cam := ed.get("camera") as Camera3D
-	if cam != null and not flat:
-		var mid := Vector2(_size) / 2.0
-		_log.append("crosshair ray hits: %s, mouse mode %d, tool %s" % [str((ed.get("ray_fn") as Callable).call(cam.project_ray_origin(mid), cam.project_ray_normal(mid))), Input.mouse_mode, str(ed.get("place_kind"))])
-		_log.append("direct click placed: '%s'" % str(ed.call("click", cam.project_ray_origin(mid), cam.project_ray_normal(mid))))
-	var after := (ed.get("points") as Dictionary).size()
-	_log.append("spawn %d -> %d (selected %s)" % [before, after, str(ed.get("selected"))])
-	await _shot("3_spawn")
+		# A click on an existing point selects it instead of adding one (the crosshair can sit on a spawn): remove that one and click again, so the frame shows a point placed at the crosshair.
+		if not flat and (ed.get("points") as Dictionary).size() <= before:
+			_press(KEY_DELETE)
+			await _settle(6)
+			await _click(flat)
+			await _settle(6)
+		var after := (ed.get("points") as Dictionary).size()
+		_log.append("spawn %d -> %d (selected %s)" % [before, after, str(ed.get("selected"))])
+		await _shot("3_spawn")
 	await _turn_view(flat)
 	if _weapons and _mode.weapon_shown_fn.is_valid() and not _mode.weapon_ids.is_empty():
 		_press(KEY_W)
