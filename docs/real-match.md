@@ -2,6 +2,8 @@
 
 The shipped client playing a real map with bots, captured for the fresh visual judge ([visual-qa](visual-qa.md), [rubric](visual-judge-rubric.md)). One implementation for every game: `GSGameRealMatch` (`qa/gs_game_real_match.gd`, a `SceneTree`) and `tools/gs_game_real_match.sh`. Tool-only: no API level.
 
+run GPU captures as gamedev: christian has no gpu-laptop key; check `gpu.sh queue` first
+
 ## What a game supplies
 
 | File | What |

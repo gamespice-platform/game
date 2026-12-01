@@ -148,6 +148,8 @@ Each finding is a nightly note on the item you work (`nightly note <key> "soldie
 
 ## Where it runs
 
+run GPU captures as gamedev: christian has no gpu-laptop key; check `gpu.sh queue` first
+
 The driver hands the game's shot wrapper to a GPU box (staging or staging02) with `gpu.sh shot --route --pull <clips dir>`, which needs gamedev's box key; when no box takes it (exit 75) it runs through `heavy` here. gpu.sh may say it could not copy the frames back: they are deleted on purpose, and the sheets still arrive. `--soft` stays here on llvmpipe, which can crash (signal 11) on big scenes. If rsync cannot write `screenshots/`, make it writable for gamedev (`chmod -R a+rwX screenshots`). The log is `<out>/capture.log`.
 
 ## Filmstrip, the other capture

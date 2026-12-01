@@ -13,6 +13,7 @@ other camera angles and light). Run it as gamedev from the game checkout or your
 Capture commands: FC weapons/arms  tools/anim_review.sh . <weapon> --anim <clips> [--avatar]
                   other games      bash addons/gs_game/tools/gs_game_visual_qa.sh <args>   (docs/visual-qa.md)
 GPU only (staging02/staging via gpu.sh): the capture log must name the GPU box; llvmpipe or no log exits 4.
+run GPU captures as gamedev: christian has no gpu-laptop key; check `gpu.sh queue` first
 Never --soft for a verdict. One run per --out (a second exits 2); a judge is killed after --timeout (1800 s).
 Exit 1: read <out>/verdict.json "defects", fix at the SOURCE (model, art row, rig, material; never by moving the
 camera, cropping or shortening the clip) and run it again. Exit 0 is the only "done".
