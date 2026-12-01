@@ -1,0 +1,342 @@
+class_name GSGameRealMatch
+extends SceneTree
+
+## The real-match capture every game shares (docs/real-match.md): the client scene exactly as it ships, offline, its own HUD, playing a real map
+## with bots, one clip per item (a weapon, or "play" when the game has none). First person is the window's own frame (HUD and all), the second
+## view a camera behind-right of the player, the third a map overview. Frames land where gs_game_visual_qa_shot.sh expects them
+## (<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg), item = <map>_<mode>_<tier>.
+## A game extends this in tools/real_match.gd and overrides the hooks below; tools/real_match.sh (gs_game_real_match.sh) drives it.
+## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z.
+## Tool-only: no API level.
+
+const FRAMES := 12
+const FRAME_GAP := 0.2
+const LIVE_WAIT := 60.0
+const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0), Vector3(0.0, 2.2, 1.2)]
+
+var out_dir := "screenshots/real_match"
+var maps: PackedStringArray = []
+var modes: PackedStringArray = []
+var tiers: PackedStringArray = ["default", "low"]
+var clips: PackedStringArray = []
+var bots := 4
+var map_count := 2
+## A folder of staged map packs (<id>/<id>.json, .bin, worlds/<id>/), mounted as delivered packs instead of fetched.
+var local_packs := ""
+## --poi x,y,z: the overview view is a close-up of this world point instead.
+var poi := Vector3.INF
+var errors := 0
+var client: Node = null
+var behind_camera: Camera3D = null
+var overview_camera: Camera3D = null
+var _behind_view: SubViewport = null
+var _overview_view: SubViewport = null
+var _spot := 0
+var _box := AABB()
+var _box_for := 0
+
+
+# Hooks a game overrides
+
+## The client scene's path (the shipped main scene).
+func _scene() -> String:
+	return String(ProjectSettings.get_setting("application/run/main_scene", ""))
+
+
+## Default modes when --modes is absent.
+func _default_modes() -> PackedStringArray:
+	return PackedStringArray(["ffa"])
+
+
+## Default clip names when --weapons is absent: the weapon ids to hold, or ["play"] for a game with none.
+func _default_clips() -> PackedStringArray:
+	return PackedStringArray(["play"])
+
+
+## Scratch settings so the run leaves the player's saved ones alone; keep the result alive.
+func _scratch() -> Variant:
+	return null
+
+
+## Sets the exports that make [param c] play offline with bots before it enters the tree.
+func _configure_client(c: Node) -> void:
+	c.set("force_offline", true)
+	c.set("mouse_capture_override", true)
+	c.set("offline_bots", bots)
+
+
+## Mounts one staged pack as a delivered one; the default refuses (a game with local-pack support overrides it).
+func _mount_pack(_id: String, _dir: String) -> GSResult:
+	return GSResult.fail("no_local_packs", "this game's real_match.gd does not mount --local-packs")
+
+
+## The map ids to play when --maps is absent and no pack is mounted. Default: the client's `map_menu_rows()` entries named `map:<id>`.
+func _default_maps() -> PackedStringArray:
+	var out := PackedStringArray()
+	if not client.has_method(&"map_menu_rows"):
+		return out
+	for row: Variant in client.call(&"map_menu_rows"):
+		var id := str((row as Dictionary).get("id", ""))
+		if id.begins_with("map:"):
+			out.append(id.trim_prefix("map:"))
+		if out.size() >= map_count:
+			break
+	return out
+
+
+## Changes the running client to [param map_id] under [param mode]; returns the result.
+func _change_map(map_id: String, mode: String) -> GSResult:
+	return await client.change_from_menu(StringName("map:" + map_id), StringName(mode))
+
+
+## Applies the tier's settings to the booted client (the default tier is the build's own: nothing).
+func _apply_tier(_tier: String) -> void:
+	pass
+
+
+## Whether the match is live with the player alive. Default: client.player alive and client.game.match_node LIVE.
+func _is_live() -> bool:
+	var g: Object = client.get("game")
+	var p: Object = client.get("player")
+	return p != null and g != null and p.is_alive() and g.get("match_node") != null and g.match_node.state == GSMatch.State.LIVE
+
+
+## Readies [param clip] (holds the weapon). Returns the player node, or null to skip the clip.
+func _arm(_clip: String) -> Node:
+	if not await _live(LIVE_WAIT):
+		return null
+	return client.get("player")
+
+
+## Whether [param me] is still in the state [method _arm] left it (alive, same weapon).
+func _armed(me: Node, _clip: String) -> bool:
+	return me != null and is_instance_valid(me) and me.is_alive() and me == client.get("player")
+
+
+## Switches the client's third person on or off (the behind-right view needs the body drawn).
+func _third_person(on: bool) -> void:
+	if client.has_method(&"_set_third_person"):
+		client.call(&"_set_third_person", on)
+
+
+## Checks the HUD against what is drawn for [param clip] and prints a REALMATCH line; counts an error on mismatch. Default: nothing to check.
+func _check_hud(_item: String, _clip: String, _me: Node) -> void:
+	pass
+
+
+## Label for diagnostics and errors.
+func _tag() -> String:
+	return "real_match"
+
+
+# The run
+
+func _initialize() -> void:
+	# `--flag=value`: a bare value after `--flag` would be taken by a game's drop intake for a map path.
+	var args: PackedStringArray = []
+	for a in OS.get_cmdline_user_args():
+		args.append_array(a.split("=", true, 1) if a.begins_with("--") else PackedStringArray([a]))
+	modes = _default_modes()
+	clips = _default_clips()
+	for i in args.size():
+		var next := args[i + 1] if i + 1 < args.size() else ""
+		match args[i]:
+			"--out": out_dir = next
+			"--maps": maps = next.split(",", false)
+			"--map-count": map_count = next.to_int()
+			"--modes": modes = next.split(",", false)
+			"--tiers": tiers = next.split(",", false)
+			"--weapons", "--clips": clips = next.split(",", false)
+			"--bots": bots = next.to_int()
+			"--local-packs": local_packs = next
+			"--poi":
+				var xyz := next.split(",")
+				if xyz.size() == 3:
+					poi = Vector3(xyz[0].to_float(), xyz[1].to_float(), xyz[2].to_float())
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _run() -> void:
+	var _keep: Variant = _scratch()
+	var packed := _mount_local_packs()
+	if maps.is_empty() and not packed.is_empty():
+		maps = packed
+	var done := 0
+	for tier in tiers:
+		for mode in modes:
+			await _boot(tier)
+			var picks := maps
+			if picks.is_empty():
+				picks = _default_maps()
+				if picks.is_empty():
+					errors += 1
+					printerr("%s: the map picker lists no maps" % _tag())
+			for map_id in picks:
+				var item := "%s_%s_%s" % [map_id, mode, tier]
+				var changed: GSResult = await _change_map(map_id, mode)
+				if not changed.ok:
+					errors += 1
+					printerr("%s: change to %s failed: %s" % [_tag(), map_id, str(changed.error)])
+					continue
+				await _seconds(2.0)
+				if not await _live(LIVE_WAIT):
+					errors += 1
+					printerr("%s: %s did not reach a live match" % [_tag(), item])
+					continue
+				for clip in clips:
+					await _clip(item, clip)
+					done += 1
+			client.queue_free()
+			await process_frame
+	print("VISUALQA_DONE %d clips, %d errors" % [done, errors])
+	quit(1 if errors > 0 else 0)
+
+
+## Mounts every pack under [member local_packs] (project-relative or absolute); returns the ids mounted.
+func _mount_local_packs() -> PackedStringArray:
+	var ids := PackedStringArray()
+	if local_packs.is_empty():
+		return ids
+	var base := local_packs if local_packs.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join(local_packs)
+	for id in DirAccess.get_directories_at(base):
+		var added: GSResult = _mount_pack(id, base.path_join(id))
+		if added.ok:
+			ids.append(id)
+			print("%s: mounted local pack %s from %s" % [_tag(), id, base.path_join(id)])
+		else:
+			errors += 1
+			printerr("%s: local pack %s refused: %s" % [_tag(), id, str(added.error)])
+	if ids.is_empty():
+		errors += 1
+		printerr("%s: --local-packs %s holds no mountable pack" % [_tag(), local_packs])
+	return ids
+
+
+func _boot(tier: String) -> void:
+	client = (load(_scene()) as PackedScene).instantiate()
+	_configure_client(client)
+	root.add_child(client)
+	_behind_view = _view()
+	behind_camera = _behind_view.get_child(0) as Camera3D
+	_overview_view = _view()
+	overview_camera = _overview_view.get_child(0) as Camera3D
+	var gate: Object = client.get("gate")
+	var waited := 0.0
+	while (gate == null or not gate.is_open()) and waited < LIVE_WAIT:
+		await _seconds(0.25)
+		waited += 0.25
+		gate = client.get("gate")
+	await _live(LIVE_WAIT)
+	await _apply_tier(tier)
+
+
+func _live(limit: float) -> bool:
+	var waited := 0.0
+	while waited < limit:
+		if _is_live():
+			return true
+		await _seconds(0.25)
+		waited += 0.25
+	return false
+
+
+func _seconds(sec: float) -> void:
+	await create_timer(sec).timeout
+
+
+func _view() -> SubViewport:
+	var view := SubViewport.new()
+	view.size = root.size
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.world_3d = root.world_3d
+	root.add_child(view)
+	var cam := Camera3D.new()
+	cam.fov = 60.0
+	view.add_child(cam)
+	return view
+
+
+## One clip: readied, settled, then FRAMES frames of the three views and the HUD check.
+func _clip(item: String, clip: String) -> void:
+	var me: Node = await _arm(clip)
+	if me == null:
+		print("VISUALQA " + JSON.stringify({"item": item, "clip": clip, "status": "skip", "why": "%s could not be readied" % clip}))
+		return
+	var dir := "%s/%s/_frames/%s" % [out_dir, item, clip]
+	DirAccess.make_dir_recursive_absolute(dir)
+	for i in FRAMES:
+		# A bot's kill sends the player to the kill view and back: ready again, so every frame is the live view.
+		if not _armed(me, clip):
+			me = await _arm(clip)
+			if me == null:
+				errors += 1
+				return
+		_place_outside(me)
+		await RenderingServer.frame_post_draw
+		_save(dir, "f", i, root)
+		_save(dir, "o", i, _overview_view)
+		# Behind-right shows the player as everyone else sees them: the first-person body has no head or arms on purpose.
+		_third_person(true)
+		await _seconds(0.5)
+		_place_outside(me)
+		await RenderingServer.frame_post_draw
+		_save(dir, "t", i, _behind_view)
+		_third_person(false)
+		await _seconds(FRAME_GAP)
+	_check_hud(item, clip, me)
+
+
+func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
+	var img: Image = view.get_texture().get_image()
+	var path := "%s/%s_%03d.jpg" % [dir, tag, i]
+	if img.save_jpg(path, 0.9) != OK:
+		errors += 1
+		printerr("%s: cannot save %s" % [_tag(), path])
+
+
+func _place_outside(me: Node) -> void:
+	var feet: Vector3 = (me as Node3D).global_position
+	var turn := Basis(Vector3.UP, float((me as Node3D).global_rotation.y))
+	var target := feet + Vector3(0.0, 1.1, 0.0)
+	var space := (me as Node3D).get_world_3d().direct_space_state
+	# Behind-right unless the map's own geometry is in the way: then the next side that is clear, the last frame's side first.
+	var spot := feet + turn * BEHIND_SPOTS[_spot]
+	for k in BEHIND_SPOTS.size():
+		var i := (_spot + k) % BEHIND_SPOTS.size()
+		var at := feet + turn * BEHIND_SPOTS[i]
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(target, at)).is_empty():
+			spot = at
+			_spot = i
+			break
+	behind_camera.global_position = spot
+	behind_camera.look_at(target)
+	var box := _map_box(feet)
+	var centre := box.get_center()
+	var reach := maxf(box.size.length() * 0.55, 20.0)
+	overview_camera.global_position = centre + Vector3(0.0, 0.8, 0.55).normalized() * reach
+	overview_camera.look_at(centre)
+	overview_camera.far = reach * 3.0
+	if poi != Vector3.INF:
+		overview_camera.global_position = poi + Vector3(4.0, 2.5, 5.0)
+		overview_camera.look_at(poi + Vector3(0.0, 0.8, 0.0))
+		overview_camera.far = 400.0
+
+
+## The level's bounds, found once per map: every large mesh drawn in the world layer.
+func _map_box(feet: Vector3) -> AABB:
+	var game: Object = client.get("game")
+	var map: Object = game.get("map") if game != null else null
+	var id: int = map.get_instance_id() if map != null else 0
+	if id == _box_for and _box.size != Vector3.ZERO:
+		return _box
+	var box := AABB(feet - Vector3.ONE * 10.0, Vector3.ONE * 20.0)
+	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if mesh.layers & 1 == 0 or mesh.mesh == null or not mesh.is_visible_in_tree():
+			continue
+		var bounds := mesh.global_transform * mesh.get_aabb()
+		if bounds.size.length() > 6.0:
+			box = box.merge(bounds)
+	_box = box
+	_box_for = id
+	return box

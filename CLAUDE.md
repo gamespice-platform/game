@@ -19,6 +19,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | [docs/noblock.md](docs/noblock.md) | teammates passing through each other: `GSGameNoblock`, the module's `_noblock_*` hooks, `GSGameClient.add_noblock`, the `noblock` cfg kind |
 | [docs/workbench.md](docs/workbench.md) | hosting GameSpice Workbench: `GSGameWorkbench`, `GSGameClient.add_workbench`, GameSpice Auth accounts (`GSGameWorkbenchAuth`) |
 | [docs/visual-qa.md](docs/visual-qa.md) | checking how a weapon, avatar or NPC looks: `GSGameVisualQaCapture` (the capture scene contract), `GSGameVisualQaViews`, the shot, driver and post tools, the checklist, 60 fps clips in the nightly viewer, and the judge loop (`gs_game_visual_judge.sh`: a fresh judge's `verdict.json` with [visual-judge-rubric.md](docs/visual-judge-rubric.md); the post tools refuse clips without it). Do this loop after any change to a model, animation, grip or muzzle, without being asked, until the judge says production_ready |
+| [docs/real-match.md](docs/real-match.md) | `GSGameRealMatch` and `gs_game_real_match.sh`: the shipped client on a real map with bots, per weapon, judged; what a game's `tools/real_match.gd` and `real_match.conf` supply |
 | [docs/qa.md](docs/qa.md) | `tools/perf_budget.sh`, `visual_check.sh`, `netchaos.sh` and the `GSGameNetchaos*` classes: what a game supplies (`tools/qa.conf`, the two netchaos scripts) |
 | [docs/history.md](docs/history.md) | the bugs, and how each looked |
 
