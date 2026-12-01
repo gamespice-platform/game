@@ -35,6 +35,8 @@ const SWITCHES: Array[Array] = [
 		"1: an NPC navigation graph builds its points, edges and cover in gs-sim when its library is installed (the same graph to the bit); 0: in script. Takes effect at the next build; needs gs-npc API 8"],
 	["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid",
 		"1: a gs-npc-ai avoidance node runs its separation pass in gs-sim when its library is installed (the same velocities to the bit); 0: in script. Needs gs-npc-ai API 6"],
+	["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native",
+		"1: the NPCs' crowd separation and the steer brain's gather read one grid a tick in gs-sim (GSSimCrowdGrid) when its library is installed (the same push to the bit); 0: the script grid. Takes effect at the next refill; needs gs-npc-ai API 7"],
 	["net_interp_tracks_only", "res://addons/gs_net/snapshot/gs_net_interpolator.gd", "native_tracks_only",
 		"1: a client keeps the others' snapshot samples only in gs-sim's interpolator when its library is installed (the same draws to the bit; no GDScript tracks); 0: the GDScript tracks are kept beside it. Takes effect at the next connect; needs gs-net API 31"],
 	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",

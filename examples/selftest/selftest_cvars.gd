@@ -86,12 +86,13 @@ func _test_native_cvars() -> void:
 	var npc_ok := true
 	for pair: PackedStringArray in [PackedStringArray(["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav"]),
 			PackedStringArray(["npc_native_avoid", "res://addons/gs_npc_ai/runtime/gs_npc_ai_avoidance.gd", "native_avoid"]),
+			PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
 			PackedStringArray(["net_interp_tracks_only", "res://addons/gs_net/snapshot/gs_net_interpolator.gd", "native_tracks_only"]),
 			PackedStringArray(["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled"])]:
 		var owner := GSGameNativeCvars.script_at(pair[1])
 		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
 		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
-	_check(npc_ok, "npc_native_nav / npc_native_avoid / net_interp_tracks_only / props_native_panes exist exactly when gs-npc / gs-npc-ai / gs-net / gs-props have the static (older ones get none)")
+	_check(npc_ok, "npc_native_nav / npc_native_avoid / npc_native_crowd / net_interp_tracks_only / props_native_panes exist exactly when gs-npc / gs-npc-ai / gs-net / gs-props have the static (older ones get none)")
 	console.queue_free()
 	_done()
 
