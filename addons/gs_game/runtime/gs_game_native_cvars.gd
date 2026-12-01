@@ -4,7 +4,7 @@ extends RefCounted
 ## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Every one defaults on in
 ## its addon; each cvar here sets that addon's static, so an operator can fall back to the script without a rebuild.
 ## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code].
-## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller, Player Char, NPC or NPC AI gets only the ones it has,
+## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller, Player Char, NPC, NPC AI or Props gets only the ones it has,
 ## and an addon older than its switch (no such static) gets no cvar. Every switch gives the same result to the bit either way.
 
 const CHANNEL := "game.native"
@@ -37,6 +37,8 @@ const SWITCHES: Array[Array] = [
 		"1: a gs-npc-ai avoidance node runs its separation pass in gs-sim when its library is installed (the same velocities to the bit); 0: in script. Needs gs-npc-ai API 6"],
 	["net_interp_tracks_only", "res://addons/gs_net/snapshot/gs_net_interpolator.gd", "native_tracks_only",
 		"1: a client keeps the others' snapshot samples only in gs-sim's interpolator when its library is installed (the same draws to the bit; no GDScript tracks); 0: the GDScript tracks are kept beside it. Takes effect at the next connect; needs gs-net API 31"],
+	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",
+		"1: fast props and players are swept against a map's glass in gs-sim when its library is installed (the same hits to the bit); 0: in script. Without the library it is script either way; needs gs-props API 9"],
 ]
 
 
