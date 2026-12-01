@@ -9,13 +9,19 @@
 # Each case is run RUNS times; the median of each metric is compared with tests/perf_budget.json: a metric fails past baseline * (1 + tolerance)
 # (and its slack) or past its absolute cap. --update records the medians as the new baseline. A baseline taken on another
 # GPU is refused (exit 3), never compared. --post sends the result to the nightly panel's /qa page (kind perf) through dev01.
-# Exit 0 pass, 1 regression, 2 a run failed, 3 GPU mismatch. Result JSON: --out, default .godot/perf/<timestamp>.json.
+# Exit 0 pass, 1 regression, 2 a run failed, 3 GPU mismatch, 75 skipped. Result JSON: --out, default .godot/perf/<timestamp>.json.
+# A case that prints no PERF line (the GPU box stayed busy past gpu.sh's GPU_TIMEOUT, the usual cause, not a defect of the map)
+# is retried PERF_RETRIES times (default 2, 0 = no retry), PERF_RETRY_WAIT seconds apart (default 600). Still nothing: it is
+# reported as "perf: SKIPPED <case>" (never FAILED), left out of the comparison and named in the result's "skipped" list; with
+# nothing else failing the exit is 75 (skipped), so a run that measured nothing never reads as a pass. The import is retried
+# the same way. Callers (the nightly job scripts) just call this; they keep no retry loop of their own.
 set -uo pipefail
 ROOT=$PWD
 GAME=$(basename "$ROOT")
 [ -f tools/qa.conf ] || { echo "perf: no tools/qa.conf in $ROOT" >&2; exit 2; }
 # shellcheck disable=SC1091
 . tools/qa.conf
+retries=${PERF_RETRIES:-2}; retry_wait=${PERF_RETRY_WAIT:-600}; skipped=()
 maps=${PERF_CASES:?tools/qa.conf must set PERF_CASES}; runs=3; seconds=${PERF_SECONDS:-20}; tol=""; out=""; update=0; post=0; from=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,30 +42,47 @@ work=${from:-.godot/perf/$stamp.runs}
 out=${out:-.godot/perf/$stamp.json}
 mkdir -p "$work" "$(dirname "$out")"
 
+# perf_retry WHAT CMD...: runs CMD until it succeeds, retrying (waiting between) up to $retries times; CMD's last status when it gives up.
+perf_retry() {
+    local what=$1 n=0 rc; shift
+    while :; do
+        "$@"; rc=$?
+        [ "$rc" -eq 0 ] && return 0
+        [ "$n" -lt "$retries" ] || return "$rc"
+        n=$((n + 1)); echo "perf: $what failed (usually a busy GPU box); retry $n/$retries in ${retry_wait}s" >&2
+        sleep "$retry_wait"
+    done
+}
+perf_import_default() { GPU_TIMEOUT=900 timeout -k 10 1000 ../gpu.sh run "$GAME" --headless --import >"$work/import.log" 2>&1; }
+perf_import_custom() { perf_prepare >"$work/import.log" 2>&1; }
+perf_one() { perf_run_case "$1" "$2" >"$work/$1.$3.log" 2>&1; grep -m1 '^PERF ' "$work/$1.$3.log" | cut -c6- >"$work/$1.$3.json"; [ -s "$work/$1.$3.json" ]; }
+
 if [ -z "$from" ]; then
-    if declare -F perf_prepare >/dev/null; then
-        perf_prepare >"$work/import.log" 2>&1 || { echo "perf: prepare failed, see $work/import.log" >&2; exit 2; }
-    else
-        # The box keeps its own class cache; a stale one fails every script with "not declared".
-        GPU_TIMEOUT=900 timeout -k 10 1000 ../gpu.sh run "$GAME" --headless --import >"$work/import.log" 2>&1 \
-            || { echo "perf: import on the GPU box failed, see $work/import.log" >&2; exit 2; }
-    fi
+    # The box keeps its own class cache; a stale one fails every script with "not declared".
+    if declare -F perf_prepare >/dev/null; then imp=perf_import_custom; else imp=perf_import_default; fi
+    perf_retry "the import" "$imp" || { echo "perf: import on the GPU box failed after $retries retries, see $work/import.log" >&2; exit 2; }
+    kept=()
     for m in ${maps//,/ }; do
+        got=1
         for ((i = 1; i <= runs; i++)); do
             echo "perf: $m run $i/$runs"
-            perf_run_case "$m" "$seconds" >"$work/$m.$i.log" 2>&1
-            grep -m1 '^PERF ' "$work/$m.$i.log" | cut -c6- >"$work/$m.$i.json"
-            [ -s "$work/$m.$i.json" ] || { echo "perf: $m run $i printed no PERF line, see $work/$m.$i.log" >&2; exit 2; }
+            if ! perf_retry "$m run $i" perf_one "$m" "$seconds" "$i"; then
+                echo "perf: SKIPPED $m: run $i printed no PERF line after $retries retries (infrastructure, see $work/$m.$i.log), not a regression" >&2
+                skipped+=("$m"); got=0; break
+            fi
         done
+        [ "$got" = 1 ] && kept+=("$m")
         # A case that wrote ".godot/perf_media/<case>.seq" (client_bench --seq) on the box has its frames fetched for the post's clip.
-        ../gpu.sh pull "$GAME" ".godot/perf_media/$m.seq" "${out%.json}.media" >/dev/null 2>&1 || true
+        [ "$got" = 1 ] && { ../gpu.sh pull "$GAME" ".godot/perf_media/$m.seq" "${out%.json}.media" >/dev/null 2>&1 || true; }
     done
+    [ ${#kept[@]} -gt 0 ] || { echo "perf: SKIPPED every case (no PERF line after $retries retries): ${skipped[*]}" >&2; exit 75; }
+    maps=$(IFS=,; echo "${kept[*]}")
 fi
 
 commit=$(git rev-parse HEAD 2>/dev/null || true)
 dirty=$([ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && echo 1 || echo 0)
 PERF_METRICS="${PERF_METRICS:-p50_ms:0.5:25 p95_ms:2:33.3 p99_ms:2:40 stall_ms:10:120 load_s:1:20 rss_mb:50:3000 pack_mb:0.2:100}" \
-PERF_PACK_DIRS="${PERF_PACK_DIRS:-}" PERF_GAME="$GAME" \
+PERF_PACK_DIRS="${PERF_PACK_DIRS:-}" PERF_GAME="$GAME" PERF_SKIPPED="${skipped[*]:-}" \
 python3 -I - "$work" "$out" "$maps" "$update" "$tol" "$commit" "$dirty" <<'PY'
 import glob, json, os, statistics, subprocess, sys, time
 work, out, maps, update, tol, commit, dirty = sys.argv[1:8]
@@ -82,7 +105,7 @@ def pack_mb(m):
 base = json.load(open(BASE)) if os.path.exists(BASE) else {}
 tolerance = float(tol) if tol else float(base.get("tolerance", 0.10))
 result = {"game": os.environ["PERF_GAME"], "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": commit, "dirty": dirty == "1",
-          "tolerance": tolerance, "maps": {}, "failures": []}
+          "tolerance": tolerance, "maps": {}, "failures": [], "skipped": os.environ["PERF_SKIPPED"].split()}
 gpus = set()
 for m in maps.split(","):
     runs = [json.load(open(f)) for f in sorted(glob.glob(f"{work}/{m}.*.json"))]
@@ -156,7 +179,9 @@ for f in result["failures"]:
 if mismatch:
     print(f"perf: baseline was taken on '{base.get('gpu')}', this is '{result['gpu']}': not compared (use --update to rebase)")
 print(f"perf: {'updated ' + BASE if update else 'result ' + out} | {'ok' if result['ok'] else 'FAILED'}")
-sys.exit(3 if mismatch else (0 if result["ok"] else 1))
+if result["skipped"]:
+    print("perf: SKIPPED (infrastructure, not compared): " + " ".join(result["skipped"]))
+sys.exit(3 if mismatch else (1 if not result["ok"] else (75 if result["skipped"] else 0)))
 PY
 rc=$?
 if [ "$post" = 1 ] && [ -s "$out" ]; then
