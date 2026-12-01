@@ -8,7 +8,7 @@
 #   REAL_MATCH_ASSET_PACK=fc-weapons       judge --asset-pack (optional)
 #   REAL_MATCH_HUD=1                       the capture prints REALMATCH lines that must all be ok (default 0)
 # Run as gamedev from the checkout or a ~/wt worktree:
-#   tools/real_match.sh [--maps a,b] [--map-count 2] [--modes m,m] [--tiers default,low] [--weapons w,w] [--bots N] [--poi x,y,z]
+#   tools/real_match.sh [--maps a,b] [--map-count 2] [--modes m,m] [--tiers default,low] [--weapons w,w] [--bots N] [--poi x,y,z|NAME[#N]]
 #        [--local-packs DIR] [--no-capture] [--no-judge] [--review KEY]
 # --local-packs DIR is copied to ./local_packs (gitignored, so the GPU box's sync carries it); the game's capture mounts each <id>/.
 # Exit: 0 every capture clean and every verdict production ready, 1 otherwise.

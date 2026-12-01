@@ -6,7 +6,7 @@ extends SceneTree
 ## view a camera behind-right of the player, the third a map overview. Frames land where gs_game_visual_qa_shot.sh expects them
 ## (<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg), item = <map>_<mode>_<tier>.
 ## A game extends this in tools/real_match.gd and overrides the hooks below; tools/real_match.sh (gs_game_real_match.sh) drives it.
-## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z.
+## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z|NAME[#N].
 ## Tool-only: no API level.
 
 const FRAMES := 12
@@ -23,8 +23,10 @@ var bots := 4
 var map_count := 2
 ## A folder of staged map packs (<id>/<id>.json, .bin, worlds/<id>/), mounted as delivered packs instead of fetched.
 var local_packs := ""
-## --poi x,y,z: the overview view is a close-up of this world point instead.
+## --poi x,y,z or --poi NAME[#N]: the overview view is a close-up of this world point instead. A NAME is a stand-in id (lib/dm_carsedan) or
+## model name; the point is the Nth (default first) matching node's position in the loaded world (a prop record's "at" is in the map file's frame).
 var poi := Vector3.INF
+var poi_name := ""
 var errors := 0
 var client: Node = null
 var behind_camera: Camera3D = null
@@ -155,8 +157,10 @@ func _initialize() -> void:
 			"--local-packs": local_packs = next
 			"--poi":
 				var xyz := next.split(",")
-				if xyz.size() == 3:
+				if xyz.size() == 3 and xyz[0].is_valid_float() and xyz[1].is_valid_float() and xyz[2].is_valid_float():
 					poi = Vector3(xyz[0].to_float(), xyz[1].to_float(), xyz[2].to_float())
+				elif not next.is_empty():
+					poi_name = next
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
 
@@ -320,10 +324,55 @@ func _place_outside(me: Node) -> void:
 	overview_camera.global_position = centre + Vector3(0.0, 0.8, 0.55).normalized() * reach
 	overview_camera.look_at(centre)
 	overview_camera.far = reach * 3.0
-	if poi != Vector3.INF:
-		overview_camera.global_position = poi + Vector3(4.0, 2.5, 5.0)
-		overview_camera.look_at(poi + Vector3(0.0, 0.8, 0.0))
+	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
+	if at != Vector3.INF:
+		overview_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
+		overview_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
 		overview_camera.far = 400.0
+
+
+## The world position of the prop named [param spec] ("lib/dm_carsedan", "dm_carsedan#2"): the centre of the Nth visible node in the
+## loaded world whose name matches, or INF (with an error naming the candidates) when none does.
+func _poi_of(spec: String) -> Vector3:
+	var want := spec
+	var nth := 0
+	if "#" in spec:
+		want = spec.get_slice("#", 0)
+		nth = spec.get_slice("#", 1).to_int()
+	want = want.get_file().get_basename().to_lower()
+	var found: Array[Vector3] = []
+	var seen: PackedStringArray = []
+	for node: Node in root.find_children("*", "Node3D", true, false):
+		var n3 := node as Node3D
+		var key := String(n3.name).to_lower()
+		if key.contains(want) and n3.is_visible_in_tree():
+			# The outermost match only: a model's own child nodes carry its name too.
+			if n3.get_parent() != null and String(n3.get_parent().name).to_lower().contains(want):
+				continue
+			var bounds := _node_bounds(n3)
+			found.append(n3.global_transform * bounds.get_center() if bounds.size != Vector3.ZERO else n3.global_position)
+		elif n3.get_parent() != null and String(n3.get_parent().name).to_lower() == "props" and seen.size() < 12:
+			seen.append(String(n3.name))
+	if nth < found.size():
+		print("%s: poi %s -> %d matches, using #%d at %s" % [_tag(), spec, found.size(), nth, found[nth]])
+		return found[nth]
+	errors += 1
+	printerr("%s: poi '%s' matched %d nodes (wanted #%d); props nodes seen: %s" % [_tag(), spec, found.size(), nth, seen])
+	return Vector3.INF
+
+
+## [param n]'s meshes' bounds in its own space.
+func _node_bounds(n: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for m: Node in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var b := (n.global_transform.affine_inverse() * mi.global_transform) * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
 
 
 ## The level's bounds, found once per map: every large mesh drawn in the world layer.
