@@ -225,8 +225,49 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
 				if not cells.has(key):
 					cells[key] = m
 		if cells.size() > 0:
-			return {"source": "navmesh", "points": PackedVector3Array(cells.values()), "nav": nav}
+			var kept := _connected(cells, spawns, nav)
+			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav}
 	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
+
+
+## Only the walkable cells joined to a spawn (or, with no spawn on the mesh, the largest island): a stray nav island far
+## from the map sent the tour, and so the camera, out into the void past it.
+func _connected(cells: Dictionary, spawns: Array[Vector3], nav: GSBotNav) -> Array:
+	var comp := {}
+	var sizes: Array[int] = []
+	for start: Vector3i in cells:
+		if comp.has(start):
+			continue
+		var id := sizes.size()
+		var count := 0
+		var todo: Array[Vector3i] = [start]
+		comp[start] = id
+		while todo.size() > 0:
+			var c: Vector3i = todo.pop_back()
+			count += 1
+			for dx in range(-1, 2):
+				for dz in range(-1, 2):
+					for dy in range(-2, 3):
+						var n := c + Vector3i(dx, dy, dz)
+						if cells.has(n) and not comp.has(n):
+							comp[n] = id
+							todo.append(n)
+		sizes.append(count)
+	var keep := {}
+	for s in spawns:
+		var q := nav.closest(s)
+		var key := Vector3i(floori(q.x / 1.5), floori(q.y / 1.5), floori(q.z / 1.5))
+		for dy in range(-2, 3):
+			var k := key + Vector3i(0, dy, 0)
+			if comp.has(k):
+				keep[comp[k]] = true
+	if keep.is_empty():
+		keep[sizes.find(sizes.max())] = true
+	var out := []
+	for key: Vector3i in cells:
+		if keep.has(comp[key]):
+			out.append(cells[key])
+	return out
 
 
 func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
@@ -305,6 +346,14 @@ func _open_yaw(at: Vector3, want: float) -> float:
 
 ## Eye height above a floor point, lowered under a low ceiling so the camera never sits inside the brush above.
 func _eye_pos(floor_at: Vector3) -> Vector3:
+	var inside := PhysicsPointQueryParameters3D.new()
+	inside.position = floor_at + Vector3(0, 0.6, 0)
+	if not _space.intersect_point(inside, 1).is_empty():
+		# A floor point whose chest is in a brush: the camera takes the clear height above it instead.
+		for up in [1.0, 1.7, 2.4]:
+			inside.position = floor_at + Vector3(0, up, 0)
+			if _space.intersect_point(inside, 1).is_empty():
+				return floor_at + Vector3(0, up, 0)
 	var top := floor_at + Vector3(0, _eye + 0.3, 0)
 	var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(floor_at + Vector3(0, 0.2, 0), top))
 	if hit.is_empty():
