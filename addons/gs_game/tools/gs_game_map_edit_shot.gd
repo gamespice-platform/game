@@ -76,8 +76,7 @@ func _process(delta: float) -> bool:
 		return false
 	_elapsed += delta
 	if _elapsed > _timeout:
-		printerr("map_edit_shot: no GSGameMapEditMode with a workbench after %.0f s (%s never ready?)" % [_timeout, _ready_property])
-		quit(3)
+		_give_up()
 		return true
 	if _ready_property != "" and _ready_property in _node and not is_instance_valid(_node.get(_ready_property)):
 		return false
@@ -87,6 +86,11 @@ func _process(delta: float) -> bool:
 	_started = true
 	_run.call_deferred()
 	return false
+
+
+func _give_up() -> void:
+	printerr("map_edit_shot: no GSGameMapEditMode with a workbench after %.0f s (%s never ready?)" % [_timeout, _ready_property])
+	quit(3)
 
 
 func _run() -> void:
