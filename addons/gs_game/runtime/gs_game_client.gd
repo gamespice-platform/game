@@ -47,12 +47,10 @@ signal menu_state_changed(any_open: bool)
 const REASON_MAP := &"map"
 
 
-## Covers the screen for a map change and waits until it is drawn, so the unload and install that follow (synchronous, seconds long) do not delay it: [code]await client.begin_map_change()[/code] before them, [method end_map_change] after. Holds without the wait on a gs-core that has no [code]hold_shown[/code].
+## Covers the screen for a map change and waits until it is drawn, so the unload and install that follow (synchronous, seconds long) do not delay it: [code]await client.begin_map_change()[/code] before them, [method end_map_change] after.
 func begin_map_change(text: String = "Loading map") -> void:
-	if gate != null and is_instance_valid(gate) and gate.has_method(&"hold_shown"):
+	if gate != null and is_instance_valid(gate):
 		await gate.hold_shown(REASON_MAP, text)
-	elif gate != null and is_instance_valid(gate):
-		gate.hold(REASON_MAP, text)
 
 
 func end_map_change() -> void:
