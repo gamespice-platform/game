@@ -168,8 +168,16 @@ static func verdict(rows: Array[Dictionary]) -> Dictionary:
 
 # The run
 
+func _user_args() -> PackedStringArray:
+	# `--flag=value` (the shot tool passes --out and --fps so): a bare folder after `--out` would be taken by a game's drop intake for a map.
+	var args: PackedStringArray = []
+	for a in OS.get_cmdline_user_args():
+		args.append_array(a.split("=", true, 1) if a.begins_with("--") else PackedStringArray([a]))
+	return args
+
+
 func _initialize() -> void:
-	var args := OS.get_cmdline_user_args()
+	var args := _user_args()
 	for i in args.size():
 		var next := args[i + 1] if i + 1 < args.size() else ""
 		match args[i]:

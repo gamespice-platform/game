@@ -53,7 +53,7 @@ func _is_stand_in(tex: Texture2D) -> bool:
 
 ## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
 func _mount_pack(_id: String, _dir: String) -> GSResult:
-	return GSResult.fail("this game's map_roam.gd does not override _mount_pack")
+	return GSResult.fail("no_mount_pack", "this game's map_roam.gd does not override _mount_pack")
 
 
 ## The maps to roam when --maps is absent.
@@ -74,8 +74,16 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _user_args() -> PackedStringArray:
+	# `--flag=value` (the shot tool passes --out and --fps so): a bare folder after `--out` would be taken by a game's drop intake for a map.
+	var args: PackedStringArray = []
+	for a in OS.get_cmdline_user_args():
+		args.append_array(a.split("=", true, 1) if a.begins_with("--") else PackedStringArray([a]))
+	return args
+
+
 func _parse_args() -> void:
-	var a := OS.get_cmdline_user_args()
+	var a := _user_args()
 	var i := 0
 	while i < a.size():
 		var v: String = a[i + 1] if i + 1 < a.size() else ""
