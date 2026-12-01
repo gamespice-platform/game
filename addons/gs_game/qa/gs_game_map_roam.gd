@@ -45,13 +45,13 @@ func _scratch() -> Variant:
 	return null
 
 
-## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
 ## Whether [param tex] is the game's generated stand-in rather than a texture read from a file. Default: no resource path. A game that mounts
 ## packs at run time (textures then have no path either) overrides this with a pixel comparison.
 func _is_stand_in(tex: Texture2D) -> bool:
 	return tex.resource_path == ""
 
 
+## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
 func _mount_pack(_id: String, _dir: String) -> GSResult:
 	return GSResult.fail("this game's map_roam.gd does not override _mount_pack")
 
