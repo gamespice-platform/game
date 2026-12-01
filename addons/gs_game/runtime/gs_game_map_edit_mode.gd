@@ -6,7 +6,7 @@ extends Node
 const EDITOR_SCRIPT := "res://addons/gs_workbench/gs_workbench_spawn_editor.gd"
 const TOGGLE_ACTION := &"gs_map_edit_toggle"
 const CHANNEL := "game.mapedit"
-const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
+const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns ([ ] pick)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
 
 signal active_changed(on: bool)
 ## A point was written (its id); the game applies the new points to the running match here.
@@ -28,6 +28,10 @@ var map_id_fn: Callable = Callable()
 var shown_fn: Callable = Callable()
 ## Callable() -> bool: the player is typing in a box; the key is ignored.
 var typing_fn: Callable = Callable()
+## Callable() -> Array of {id, pos, yaw, weapon, respawn_sec, enabled}: the map's weapon points. Empty (unset) keeps the editor on player spawns.
+var weapon_shown_fn: Callable = Callable()
+## The weapon ids W lets the editor place.
+var weapon_ids: Array = []
 ## How many teams the mode plays.
 var team_count := 2
 var editor: Node3D = null
@@ -115,6 +119,9 @@ func start() -> GSResult:
 	editor.set("ray_fn", ray_fn)
 	editor.set("team_count", team_count)
 	editor.set("aim_centre", true)
+	if weapon_shown_fn.is_valid():
+		editor.set("weapon_ids", weapon_ids)
+		editor.connect("profile_kind_changed", _on_kind_changed)
 	world.add_child(editor)
 	editor.call("load_points", shown_fn.call() if shown_fn.is_valid() else [])
 	editor.connect("changed", _on_changed)
@@ -139,8 +146,15 @@ func stop() -> GSResult:
 
 ## Reloads the gizmos from [member shown_fn] (the match's points changed under the editor).
 func refresh() -> void:
-	if editor != null and shown_fn.is_valid():
-		editor.call("load_points", shown_fn.call())
+	if editor == null:
+		return
+	var fn := weapon_shown_fn if str(editor.get("profile_kind")) == "weapon_spawn" else shown_fn
+	if fn.is_valid():
+		editor.call("load_points", fn.call())
+
+
+func _on_kind_changed(_kind: String) -> void:
+	refresh()
 
 
 func _on_changed(id: String) -> void:

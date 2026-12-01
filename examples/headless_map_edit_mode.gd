@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 20
+const CHECKS := 22
 const ROOT := "user://map_edit_mode_test"
 
 var _passed := 0
@@ -101,12 +101,24 @@ func _run() -> void:
 	_check(mode.start().ok and mode.is_active(), "it opens again once wired")
 	var again: Variant = mode.editor.call("click", Vector3(30, 1.6, 30), Vector3.FORWARD)
 	_check(str(again) != "" and edits.size() == 2, "a second session keeps editing the same map")
+	_weapons(mode)
 	mode.workbench = null
 	_check(mode.stop().ok and not mode.may_edit(), "a mode with no workbench cannot edit")
 	var r2 := GSGameMapEditMode.new()
 	_check(not r2.start().ok, "an unwired mode refuses to start")
 	r2.free()
 	_finish()
+
+
+func _weapons(mode: GSGameMapEditMode) -> void:
+	mode.stop()
+	mode.weapon_ids = ["rifle"]
+	mode.weapon_shown_fn = func() -> Array: return [{"id": "w_0", "pos": [3.0, 0.0, 3.0], "yaw": 0.0, "weapon": "rifle", "respawn_sec": 20.0, "enabled": true}]
+	mode.start()
+	mode.editor.call("_tool_key", KEY_W)
+	_check(str(mode.editor.get("profile_kind")) == "weapon_spawn" and (mode.editor.get("points") as Dictionary).has("w_0"), "W shows the map's weapon points")
+	mode.editor.call("_tool_key", KEY_W)
+	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "W again shows the player spawns")
 
 
 func _finish() -> void:
