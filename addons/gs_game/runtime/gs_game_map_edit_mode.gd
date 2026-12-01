@@ -16,6 +16,8 @@ signal edited(id: String)
 var workbench: GSGameWorkbench = null
 ## The node the gizmos live under (a Node3D of the world).
 var world: Node = null
+## Callable() -> Node: the world when it changes between maps; read at each start, over [member world].
+var world_fn: Callable = Callable()
 ## Callable() -> Camera3D the player looks through.
 var camera_fn: Callable = Callable()
 ## Callable(from: Vector3, dir: Vector3) -> {position, normal} or {}: the game's physics ray.
@@ -92,6 +94,8 @@ func start() -> GSResult:
 		return GSResult.success(true)
 	if not available():
 		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
+	if world_fn.is_valid():
+		world = world_fn.call() as Node
 	if workbench == null or workbench.api == null or world == null or not camera_fn.is_valid() or not map_id_fn.is_valid():
 		return GSResult.fail(GSError.CODE_STATE, "the map editor is not wired")
 	if not may_edit():
