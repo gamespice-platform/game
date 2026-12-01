@@ -14,6 +14,7 @@ extends SceneTree
 
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
+const OPEN_VIEW := 3.0
 const NAVY_SHARE := 0.08
 const STRETCH_RATIO := 4.0
 const STRETCH_AREA := 0.25
@@ -174,7 +175,7 @@ func _roam(id: String) -> bool:
 			for k in _spin:
 				yaws.append(float(stop.yaw) + TAU * k / maxf(1.0, _spin))
 		for yaw in yaws:
-			var pos: Vector3 = (stop.pos as Vector3) + Vector3(0, _eye, 0)
+			var pos := _eye_pos(stop.pos)
 			_cam.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)), pos)
 			await process_frame
 			await RenderingServer.frame_post_draw
@@ -276,11 +277,39 @@ func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) ->
 		if tour.size() + spun <= _max_frames or step > 60.0:
 			break
 		step *= 1.25
+	var heading := Vector3.FORWARD
 	for i in tour.size():
-		var nxt: Vector3 = tour[i + 1] if i + 1 < tour.size() else tour[i] + Vector3.FORWARD
-		var d := nxt - tour[i]
-		stops.append({"pos": tour[i], "yaw": atan2(-d.x, -d.z), "spin": false, "kind": "walk"})
+		# Face the next stop; the last keeps the heading it arrived on (a fixed -Z looked out of the map).
+		if i + 1 < tour.size():
+			var d := tour[i + 1] - tour[i]
+			d.y = 0.0
+			if d.length() > 0.1:
+				heading = d.normalized()
+		stops.append({"pos": tour[i], "yaw": _open_yaw(tour[i], atan2(-heading.x, -heading.z)), "spin": false, "kind": "walk"})
 	return stops
+
+
+## The yaw nearest the wanted one with at least OPEN_VIEW metres of clear air at eye height ahead: the next stop of a
+## greedy tour can lie behind a wall, and a camera facing a wall (or the void past the map) shows the judge nothing.
+## When no direction is open the wanted yaw is kept.
+func _open_yaw(at: Vector3, want: float) -> float:
+	var eye := at + Vector3(0, _eye, 0)
+	for off in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, PI]:
+		var yaw: float = want + off
+		var dir := Vector3(-sin(yaw), 0, -cos(yaw))
+		var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + dir * OPEN_VIEW))
+		if hit.is_empty():
+			return yaw
+	return want
+
+
+## Eye height above a floor point, lowered under a low ceiling so the camera never sits inside the brush above.
+func _eye_pos(floor_at: Vector3) -> Vector3:
+	var top := floor_at + Vector3(0, _eye + 0.3, 0)
+	var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(floor_at + Vector3(0, 0.2, 0), top))
+	if hit.is_empty():
+		return floor_at + Vector3(0, _eye, 0)
+	return Vector3(floor_at.x, maxf(floor_at.y + 0.5, (hit.position as Vector3).y - 0.3), floor_at.z)
 
 
 func _snap(p: Vector3, nav: Variant) -> Vector3:
@@ -374,6 +403,9 @@ func _coverage_png(id: String, samples: PackedVector3Array, spawns: Array[Vector
 # --- material and prop sweep -----------------------------------------------------------------------------------------
 
 func _collect_meshes(node: Node) -> void:
+	# Shadow proxies (shadow_*) exist only to cast shadows: their flat white no-material surfaces are not content.
+	if str(node.name).begins_with("shadow_"):
+		return
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
 		_meshes.append(node)
 	for c in node.get_children():
