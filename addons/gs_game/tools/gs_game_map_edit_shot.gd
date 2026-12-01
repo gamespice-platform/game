@@ -122,6 +122,9 @@ func _run() -> void:
 func _tool_sequence(flat: bool) -> void:
 	var ed := _mode.editor
 	var before := (ed.get("points") as Dictionary).size()
+	if not flat:
+		# A player has clicked to play, so the pointer is the view's; a first click that only captures it would place nothing.
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_press(KEY_1)
 	await _settle(2)
 	await _look_down(flat)
