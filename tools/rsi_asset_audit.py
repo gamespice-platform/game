@@ -605,11 +605,9 @@ def tex_flags(rec, B, tier, add):
     if gone:   # the model names an image file that is not on disk: a broken link, not a flat-colour design
         add("TEX_FILE_MISSING", "error", "%d image file(s) referenced by the model are missing: %s" % (len(gone), ", ".join(gone[:4])))
     if not tx:
-        if need is not None or B.get("require_normal") or B.get("require_orm"):
-            if rec["model"].get("flat_colour"):   # palette model by design, not a gap
-                add("FLAT_COLOUR", "info", "flat-colour materials by design (no texture referenced)")
-            else:
-                add("NO_TEXTURES", "error", "no textures: the model should carry images and has none")
+        if any(v is not None for v in (B.get("min_tex") or {}).values()) or B.get("require_normal") or B.get("require_orm"):
+            # a kind whose budget asks for textures has no flat-colour exemption (lib/assets-checks.mjs needsTextures)
+            add("NO_TEXTURES", "error", "no textures: the model should carry images and has none")
         return
     big = max(max(t["w"], t["h"]) for t in tx)
     if need is not None and big < need:

@@ -66,6 +66,23 @@ def glb_one_triangle():
     return gltf, uv + idx
 
 
+class FlatColour(unittest.TestCase):
+    """A kind whose budget asks for textures is an error with none, flat-colour model or not; other kinds stay quiet."""
+    def run_flags(self, budget, flat):
+        out = []
+        A.tex_flags({"textures": [], "model": {"flat_colour": flat}}, budget, "high", lambda c, s, m: out.append((c, s)))
+        return out
+
+    def test_textured_kind_flat_colour_is_no_textures_error(self):
+        for budget in ({"min_tex": {"high": 1024}}, {"min_tex": {"low": 256, "high": None}}, {"require_normal": True}, {"require_orm": True}):
+            for flat in (False, True):
+                self.assertEqual(self.run_flags(budget, flat), [("NO_TEXTURES", "error")], (budget, flat))
+
+    def test_kind_without_texture_budget_has_no_flag(self):
+        self.assertEqual(self.run_flags({}, True), [])
+        self.assertEqual(self.run_flags({"min_tex": {"high": None}}, False), [])
+
+
 class TextureBlotch(unittest.TestCase):
     def test_blotchy_flags_crisp_and_flat_pass(self):
         lim = A.THRESHOLDS["tex_blotch"]
