@@ -37,6 +37,24 @@ Severity: `blocker` means it cannot ship, `major` means a player notices, `minor
 
 One clean verdict is not production ready. The tool runs **at least 3 consecutive fresh judges** (`--passes`, `VISUAL_JUDGE_PASSES`, never below 3), each on a new variant: other phase stills, other motion bursts, a close-up of another camera, and with `--capture` a recapture under `SHOT_VQA_VARIANT` (the outside cameras move and the scene's lights turn and dim or brighten). The run is production ready only when every pass is clean; the first defect ends the round and the streak starts again after the fix. Each judge's stream-json transcript is kept: `evidence.json` records its session id, the images it Read with their sha256, and the sha256 of the verdict it wrote. `gs_game_visual_verdict.py` (the post gate, `--audit` to check a run) refuses a verdict whose judge did not read every image, whose images or verdict changed afterwards, whose passes reuse a variant or a judge session, or whose streak is short. Authors never write or edit `verdict.json`, `evidence.json` or `judge.jsonl`.
 
+## The real match is the default
+
+A weapon, avatar or map is judged where a player sees it: the shipped client on a real map with bots, not a lab scene. A game that ships `tools/real_match.sh` (FC first: the real `fc.tscn` offline with bots, first person with the HUD as shipped, behind-right and a map overview per weapon, a check that the HUD's weapon name matches the drawn model, then this judge per weapon) gets it as the default capture:
+
+| Call | What runs |
+| --- | --- |
+| `gs_game_visual_judge.sh` (no `--clips`), `--anims w,w` or `--only w,w` to pick weapons, `--review KEY` to post each verdict | `tools/real_match.sh` |
+| `gs_game_visual_judge.sh --clips DIR --capture 'lab cmd'` | the same: the lab `--capture` is ignored with a note |
+| `gs_game_visual_judge.sh --lab --clips DIR [--capture ...]` | the lab scene, as before: the fallback for a clip the real match cannot show |
+| `gs_game_visual_judge.sh --clips DIR` (no `--capture`) | judges those clips (what `real_match.sh` itself calls per weapon) |
+| `gs_game_visual_qa_post.sh KEY` (no `--out`) | posts `screenshots/real_match`: each `<item>/<weapon>.mp4` with its own `<item>/<weapon>/judge/verdict.json` (no `report.md`); `--lab` or `--out` keeps the lab layout |
+
+A real-match verdict is the same bar: 3 consecutive fresh passes with no defects. A lab pass does not stand in for it.
+
+### The verdict feeds the asset score
+
+`verdict.json` carries `asset` (`pack/weapon_id`, for example `fc-weapons/rifle`) or `assets` (a list) and `at`. Set it with `--asset PACK/ID`, or `--asset-pack PACK` (one `PACK/<clip>` per judged clip: right when the clip is named for the weapon, as in the real match). Nightly ingests `<dir>/verdict.json` (`lib/assets-verdict.mjs`, `syncDirVerdict`): production ready with no defects makes the asset row `good`, anything else `wrong` (score 0, fail), and an asset never judged stays `unverified` and capped below pass. The post tool also runs `nightly assets verdict ASSET --file verdict.json` for every asset a posted verdict names (not for `--variant before`).
+
 ## verdict.json
 
 ```json
@@ -55,4 +73,4 @@ One clean verdict is not production ready. The tool runs **at least 3 consecutiv
 }
 ```
 
-`looked_at` lists every image in the order read; `frames` has one entry per image with at least a sentence of findings per camera. `nightly` is filled by the loop when it files an item for an unresolved defect (any severity, with `--give-up`). The post tools read `production_ready`, `justification` and `defects`.
+`looked_at` lists every image in the order read; `frames` has one entry per image with at least a sentence of findings per camera. `nightly` is filled by the loop when it files an item for an unresolved defect (any severity, with `--give-up`). The post tools read `production_ready`, `justification` and `defects`; Nightly reads `production_ready`, `defects`, `asset`/`assets` and `at`.

@@ -182,5 +182,27 @@ assert not any("." in f.split("_f")[0] for f in imgs if f.startswith("still_")),
 PY
 grep -q 'peak[0-9]*\.[0-9]' "$pk" && ok "the table keeps the dotted label while files carry the undotted name" || bad "no dotted label in the table"
 
+# 11. the real match is the default capture (rsi-real-match-default-1), lab scenes the fallback.
+expect 0 "--asset-pack names every clip's asset and dates the verdict" "PRODUCTION READY" -- run --out "$t/as1" --only rifle --anims fire --asset-pack fc-weapons
+python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["assets"]==["fc-weapons/fire"] and j["at"] and j["production_ready"] is True' "$t/as1/verdict.json" && ok "verdict.json carries assets and at (Nightly ingests it)" || bad "verdict.json lacks assets/at"
+expect 0 "--asset PACK/ID is written as asset" "" -- run --out "$t/as2" --only rifle --anims fire --asset fc-weapons/rifle
+python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["asset"]=="fc-weapons/rifle" and "assets" not in j' "$t/as2/verdict.json" && ok "--asset wins over --asset-pack" || bad "no asset in verdict.json"
+rmg=$t/rmgame; mkdir -p "$rmg/addons/gs_game/tools" "$rmg/tools"
+cp "$repo/addons/gs_game/tools/"gs_game_visual_{judge.sh,verdict.py} "$rmg/addons/gs_game/tools/"
+printf '#!/usr/bin/env bash\necho "REAL_MATCH_RAN $* active=${GS_REAL_MATCH_ACTIVE:-} passes=${VISUAL_JUDGE_PASSES:-}"\nexit 0\n' > "$rmg/tools/real_match.sh"
+rmj() { bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" "$@"; }
+expect 0 "a game with tools/real_match.sh: no --clips runs the real match" "REAL_MATCH_RAN --weapons rifle,pistol --review k1 active=1 passes=3" -- rmj --anims rifle,pistol --review k1
+expect 0 "a lab --capture is replaced by the real match" "ignoring --capture" -- rmj --clips "$c" --capture 'false' --only rifle
+expect 2 "--lab keeps the lab contract (--clips required)" "--clips DIR is required" -- rmj --lab
+expect 1 "real_match.sh's nested judge call (GS_REAL_MATCH_ACTIVE, --clips) judges the clips" "packs only" -- env GS_REAL_MATCH_ACTIVE=1 bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" --clips "$c" --no-judge --only rifle
+o=$(rmj --clips "$c" --no-judge --only rifle 2>&1); grep -q REAL_MATCH_RAN <<< "$o" && bad "--clips without --capture was redirected" "$o" || ok "--clips alone judges those clips as before"
+# the post tool: real-match layout needs no report.md, takes the verdict beside each weapon, refuses a missing one.
+cp "$repo/addons/gs_game/tools/gs_game_visual_qa_post.sh" "$rmg/addons/gs_game/tools/"
+mkdir -p "$rmg/screenshots/real_match/map1"; cp "$c/rifle/fire.mp4" "$rmg/screenshots/real_match/map1/rifle.mp4"
+expect 1 "post (real match): no report.md needed, a weapon without its own verdict is refused" "refusing map1 rifle: no judge verdict .*map1/rifle/judge/verdict.json" -- bash "$rmg/addons/gs_game/tools/gs_game_visual_qa_post.sh" k1
+mkdir -p "$rmg/screenshots/real_match/map1/rifle"; cp -r "$t/o1" "$rmg/screenshots/real_match/map1/rifle/judge"
+expect 1 "post (real match): a verdict without its judge packs is still refused" "refusing map1 rifle: verdict .*not backed by fresh judges" -- bash "$rmg/addons/gs_game/tools/gs_game_visual_qa_post.sh" k1
+expect 2 "post --lab wants report.md again" "no screenshots/visual_qa/report.md" -- bash "$rmg/addons/gs_game/tools/gs_game_visual_qa_post.sh" k1 --lab
+
 echo "$((n - fails))/$n passed"
 ((fails == 0))

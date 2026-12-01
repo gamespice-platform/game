@@ -5,7 +5,11 @@
 # game checkout or a ~/wt worktree:
 #   bash addons/gs_game/tools/gs_game_visual_judge.sh --clips DIR [--capture 'CMD'] [--only a,b] [--anims a,b]
 #        [--out DIR] [--subject TEXT] [--model opus] [--max-rounds N] [--fix-cmd 'CMD'] [--give-up] [--repos a,b]
-#        [--cameras N] [--peaks N] [--strip N] [--passes N] [--no-judge]
+#        [--cameras N] [--peaks N] [--strip N] [--passes N] [--no-judge] [--lab] [--asset PACK/ID | --asset-pack PACK]
+# The real match is the default capture: in a game that ships tools/real_match.sh, no --clips (or a lab --capture) runs it
+#   (--only/--anims name weapons, --review KEY posts each verdict); --lab keeps the lab scene and its --clips/--capture.
+# --asset PACK/ID (or --asset-pack PACK: one PACK/<clip> per clip) is written into verdict.json with `at`, so Nightly's
+#   asset score ingests the verdict (lib/assets-verdict.mjs syncDirVerdict).
 # --passes (env VISUAL_JUDGE_PASSES, default 3, never below 3): production_ready needs this many CONSECUTIVE fresh
 #   judge passes, each with zero defects of any severity. Pass k is a new judge on variant k-1: shifted phase stills,
 #   different motion bursts (consecutive frames around the peaks), a close-up of one camera, and with --capture a
@@ -34,7 +38,8 @@
 set -uo pipefail
 self=$(readlink -f "$0")
 cd "$(dirname "$0")/../../.." || exit 2
-clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1
+clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1 lab=0 asset= review=
+asset_pack=${VISUAL_JUDGE_ASSET_PACK:-}
 model=${VISUAL_JUDGE_MODEL:-opus}
 max_rounds=${VISUAL_JUDGE_MAX_ROUNDS:-0}
 cameras=${VISUAL_JUDGE_CAMERAS:-3}
@@ -61,11 +66,31 @@ while (($#)); do
     --passes) passes=$2; shift 2 ;;
     --timeout) judge_timeout=$2; shift 2 ;;
     --no-judge) judge=0; shift ;;
+    --lab) lab=1; shift ;;
+    --asset) asset=$2; shift 2 ;;
+    --asset-pack) asset_pack=$2; shift 2 ;;
+    --review) review=$2; shift 2 ;;
     *) echo "gs_game_visual_judge.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 die() { echo "gs_game_visual_judge.sh: $*" >&2; exit "${code:-2}"; }
-[[ -n $clips ]] || die "--clips DIR is required"
+# The real match is the default capture (docs/visual-judge-rubric.md "The real match is the default"): a game that ships
+# tools/real_match.sh (the shipped client on real maps with bots) is captured by it when no --clips are given, or when a
+# lab --capture is. --lab keeps the lab scene. real_match.sh's own judge calls pass --clips and no --capture, so they
+# are never redirected; GS_REAL_MATCH_ACTIVE guards anything else that nests.
+if ((!lab)) && [[ -f tools/real_match.sh ]] && [[ -z ${GS_REAL_MATCH_ACTIVE:-} ]] && { [[ -z $clips ]] || [[ -n $capture ]]; }; then
+  rm_args=()
+  [[ -z $capture ]] || echo "gs_game_visual_judge.sh: the real match is the default capture; ignoring --capture (pass --lab to keep the lab scene)" >&2
+  w=${anims:-$only}; w=${w#,}; w=${w%,}
+  [[ -z $w ]] || rm_args+=(--weapons "$w")
+  ((judge)) || rm_args+=(--no-judge)
+  [[ -z $review ]] || rm_args+=(--review "$review")
+  export GS_REAL_MATCH_ACTIVE=1 VISUAL_JUDGE_MODEL=$model VISUAL_JUDGE_MAX_ROUNDS=$max_rounds VISUAL_JUDGE_CAMERAS=$cameras \
+    VISUAL_JUDGE_PEAKS=$peaks VISUAL_JUDGE_STRIP=$strip VISUAL_JUDGE_PASSES=$passes VISUAL_JUDGE_TIMEOUT=$judge_timeout
+  echo "gs_game_visual_judge.sh: capturing the real match: bash tools/real_match.sh ${rm_args[*]}" >&2
+  exec bash tools/real_match.sh "${rm_args[@]}"
+fi
+[[ -n $clips ]] || die "--clips DIR is required (this game ships no tools/real_match.sh, or --lab was given)"
 for n in max_rounds cameras peaks strip passes judge_timeout; do [[ ${!n} =~ ^[0-9]+$ ]] || die "--${n//_/-} must be a whole number (0 = unlimited for --max-rounds), not ${!n}"; done
 ((passes >= 3)) || die "--passes $passes: production_ready needs at least 3 consecutive clean fresh judge passes (VISUAL_JUDGE_PASSES >= 3)"
 [[ $model != *fable* ]] || die "the judge runs on opus, sonnet or haiku, never $model"
@@ -457,9 +482,10 @@ while :; do
   # The run's verdict: the last pass's clips (the failing one, or pass N) with the streak. The streak comes from this
   # round's passes only (pass1..N were cleared at the round start); the gate's audit, which re-derives everything from
   # the packs and the judges' transcripts, decides the exit.
-  python3 - "$out/verdict.json" "$round" "$model" "$out/results.tsv" "$out/passes.tsv" "$passes" "$source" "${capture:+1}" << 'PY'
-import json, os, sys
+  python3 - "$out/verdict.json" "$round" "$model" "$out/results.tsv" "$out/passes.tsv" "$passes" "$source" "${capture:+1}" "$asset" "$asset_pack" << 'PY'
+import datetime, json, os, sys
 out, rnd, model, res, ptsv, need, source, captured = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6]), sys.argv[7], sys.argv[8] == "1"
+asset, asset_pack = sys.argv[9], sys.argv[10]
 def load(d):
     with open(d + "/verdict.json") as f: v = json.load(f)
     with open(d + "/evidence.json") as f: ev = json.load(f)
@@ -487,8 +513,13 @@ for s in streak:
 ready = bool(items) and clean_run >= need
 tmp = out + ".tmp"
 with open(tmp, "w") as f:
+    # Nightly's asset score ingests <dir>/verdict.json: `asset`/`assets` ("pack/weapon_id") name the rows it judges and `at` dates it.
+    named = {}
+    if asset: named["asset"] = asset
+    elif asset_pack: named["assets"] = sorted({"%s/%s" % (asset_pack, v["clip"]) for v in items})
     json.dump({"round": rnd, "judge_model": model, "production_ready": ready, "passes_required": need,
-               "passes_clean": clean_run, "source": source, "streak": streak, "items": items}, f, indent=2)
+               "passes_clean": clean_run, "source": source, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               **named, "streak": streak, "items": items}, f, indent=2)
 os.replace(tmp, out)
 print("streak: %d/%d consecutive clean passes%s" % (clean_run, need, "" if captured else " (no --capture: phase/burst/close-up variants only, no new camera angles or light)"))
 for v in items:

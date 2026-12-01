@@ -3,7 +3,11 @@
 # rate: each <item>/<clip>.mp4 as a clip with its fps, frame count and verdict in --metrics (the viewer reads the file's
 # own frame rate and steps one frame per 1/fps), and its first-person sheet as a filmstrip. Run from the game dir:
 #   bash addons/gs_game/tools/gs_game_visual_qa_post.sh <review-key> [--out DIR] [--by NAME] [--variant before|after]
-#        [--only item,item] [--clips clip,clip] [--fails] [--verdict FILE]
+#        [--only item,item] [--clips clip,clip] [--fails] [--verdict FILE] [--lab]
+# The real match is the default: in a game that ships tools/real_match.sh, without --out or --lab the tool posts
+# screenshots/real_match (by real-match): each <item>/<weapon>.mp4 with its own <item>/<weapon>/judge/verdict.json, no
+# report.md needed, and a verdict that names its asset (`asset`/`assets`, "pack/weapon_id") also goes to Nightly's asset
+# score (nightly assets verdict). --lab (or --out) keeps the lab layout below.
 # Every clip needs a fresh judge verdict (gs_game_visual_judge.sh, default FILE $out/judge/verdict.json): a clip is
 # posted only when the judge says production_ready, or when each blocker/major defect has a filed nightly item
 # (--give-up), or as --variant before. The post's look text is the verdict and its defects, and the item's review
@@ -14,7 +18,7 @@
 set -euo pipefail
 key=${1:?usage: gs_game_visual_qa_post.sh <review-key> [--out DIR] [--by NAME] [--variant before|after] [--only a,b] [--clips a,b] [--fails]}
 shift
-out=screenshots/visual_qa by=visual-qa variant= only= clips= fails=0 verdict=
+out= by= variant= only= clips= fails=0 verdict= lab=0
 while (($#)); do
   case $1 in
     --out) out=$2; shift 2 ;;
@@ -24,13 +28,20 @@ while (($#)); do
     --clips | --anims) clips=,$2,; shift 2 ;;
     --fails) fails=1; shift ;;
     --verdict) verdict=$2; shift 2 ;;
+    --lab) lab=1; shift ;;
     *) echo "gs_game_visual_qa_post.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 cd "$(dirname "$0")/../../.."
-[[ -f $out/report.md ]] || { echo "gs_game_visual_qa_post.sh: no $out/report.md in $PWD; run the capture first" >&2; exit 2; }
+real=0
+[[ -z $out && $lab == 0 && -f tools/real_match.sh ]] && real=1
+out=${out:-screenshots/$([[ $real == 1 ]] && echo real_match || echo visual_qa)}
+by=${by:-$([[ $real == 1 ]] && echo real-match || echo visual-qa)}
+((real)) || [[ -f $out/report.md ]] || { echo "gs_game_visual_qa_post.sh: no $out/report.md in $PWD; run the capture first" >&2; exit 2; }
+((real)) && [[ ! -d $out ]] && { echo "gs_game_visual_qa_post.sh: no $out in $PWD; run tools/real_match.sh first" >&2; exit 2; }
+user_verdict=$verdict
 verdict=${verdict:-$out/judge/verdict.json}
-[[ -f $verdict ]] || { echo "gs_game_visual_qa_post.sh: no judge verdict $verdict: run addons/gs_game/tools/gs_game_visual_judge.sh --clips $out first; a metric PASS is not a verdict" >&2; exit 3; }
+[[ -f $verdict || $real == 1 ]] || { echo "gs_game_visual_qa_post.sh: no judge verdict $verdict: run addons/gs_game/tools/gs_game_visual_judge.sh --clips $out first; a metric PASS is not a verdict" >&2; exit 3; }
 gate=addons/gs_game/tools/gs_game_visual_verdict.py
 declare -A item_good=() item_note=()
 nightly=${NIGHTLY:-/home/core/stack/nightly/bin/nightly}
@@ -39,7 +50,8 @@ run_nightly() { if [[ $(id -un) == core || -n ${NIGHTLY:-} ]]; then "$nightly" "
 stage=$(mktemp -d /tmp/visual-qa-post.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"
-report_fps=$(sed -n 's/^fps: *\([0-9]*\).*/\1/p' "$out/report.md" | head -1)
+report_fps=
+[[ ! -f $out/report.md ]] || report_fps=$(sed -n 's/^fps: *\([0-9]*\).*/\1/p' "$out/report.md" | head -1)
 posted=0 failed=0 refused=0
 # report.md rows: | item | clip | verdict | why | ... |
 while IFS='|' read -r _ item clip metric why _; do
@@ -49,7 +61,11 @@ while IFS='|' read -r _ item clip metric why _; do
   [[ -z $clips || $clips == *",$clip,"* ]] || continue
   mp4=$out/$item/$clip.mp4 sheet=$out/$item/${clip}_fp_sheet.png
   [[ -f $mp4 ]] || { echo "gs_game_visual_qa_post.sh: no $mp4" >&2; failed=$((failed + 1)); continue; }
-  gate_args=("$verdict" "$item" "$clip" --mp4 "$mp4")
+  vfile=$verdict
+  # The real match judges one weapon per run: its verdict sits beside the clip.
+  ((real)) && [[ -z $user_verdict ]] && vfile=$out/$item/$clip/judge/verdict.json
+  [[ -f $vfile ]] || { echo "gs_game_visual_qa_post.sh: refusing $item $clip: no judge verdict $vfile (run tools/real_match.sh without --no-judge)" >&2; refused=$((refused + 1)); continue; }
+  gate_args=("$vfile" "$item" "$clip" --mp4 "$mp4")
   [[ $variant == before ]] && gate_args+=(--before)
   if ! judged=$(env -u VISUAL_JUDGE_TRANSCRIPTS python3 "$gate" "${gate_args[@]}"); then
     echo "gs_game_visual_qa_post.sh: refusing $item $clip: $judged" >&2
@@ -72,9 +88,16 @@ while IFS='|' read -r _ item clip metric why _; do
     run_nightly review media "$key" "$item" "$stage/${item}__${clip}_sheet.png" --slot filmstrip "${args[@]}" > /dev/null || failed=$((failed + 1))
   fi
   posted=$((posted + 1))
+  # Feed Nightly's asset score: a verdict.json that names its asset(s) is the verdict of those rows (lib/assets-verdict.mjs).
+  mapfile -t assets < <(python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print("\n".join([r for r in [j.get("asset"), *(j.get("assets") or [])] if isinstance(r, str) and r]))' "$vfile" 2> /dev/null)
+  for a in "${assets[@]}"; do
+    [[ $variant != before ]] || break
+    cp "$vfile" "$stage/${item}__${clip}_verdict.json"; chmod 644 "$stage/${item}__${clip}_verdict.json"
+    run_nightly assets verdict "$a" --file "$stage/${item}__${clip}_verdict.json" > /dev/null || { echo "gs_game_visual_qa_post.sh: nightly assets verdict $a failed" >&2; failed=$((failed + 1)); }
+  done
   [[ ${item_good[$item]:-good} == wrong ]] || item_good[$item]=$judge_says
   item_note[$item]="${item_note[$item]:-}$clip: ${look:0:600} "
-done < "$out/report.md"
+done < <(if ((real)); then for f in "$out"/*/*.mp4; do [[ -f $f ]] && printf '| %s | %s | PASS | |\n' "$(basename "$(dirname "$f")")" "$(basename "$f" .mp4)"; done; else cat "$out/report.md"; fi)
 # The item's review verdict is the judge's, never the author's: good only when every posted clip is production ready.
 if [[ $variant != before ]]; then
   for item in "${!item_good[@]}"; do

@@ -98,6 +98,8 @@ The metric verdict in `report.md` is a pre-filter: it catches foot slide, pops a
 
 ## The judge loop
 
+A game that ships `tools/real_match.sh` is judged in the real match by default; `--lab` keeps the lab scene ([visual-judge-rubric.md](visual-judge-rubric.md#the-real-match-is-the-default)).
+
 A visual change is done only when **3 or more consecutive fresh judges** each find zero defects, every one on a new variant (see below). The author never judges their own frames: it took a weeks-long run of metric PASSes on a magazine three times the gun's size to learn that ([visual-qa-root-cause.md](visual-qa-root-cause.md)).
 
 ```bash
