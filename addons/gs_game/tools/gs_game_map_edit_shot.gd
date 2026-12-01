@@ -133,6 +133,10 @@ func _tool_sequence(flat: bool) -> void:
 		await _settle(6)
 		await _click(flat)
 		await _settle(6)
+	var cam := ed.get("camera") as Camera3D
+	if cam != null and not flat:
+		var mid := Vector2(_size) / 2.0
+		_log.append("crosshair ray hits: %s" % str((ed.get("ray_fn") as Callable).call(cam.project_ray_origin(mid), cam.project_ray_normal(mid))))
 	var after := (ed.get("points") as Dictionary).size()
 	_log.append("spawn %d -> %d (selected %s)" % [before, after, str(ed.get("selected"))])
 	await _shot("3_spawn")
