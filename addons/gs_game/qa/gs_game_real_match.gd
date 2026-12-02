@@ -3,7 +3,7 @@ extends SceneTree
 
 ## The real-match capture every game shares (docs/real-match.md): the client scene exactly as it ships, offline, its own HUD, playing a real map
 ## with bots, one clip per item (a weapon, or "play" when the game has none). First person is the window's own frame (HUD and all), the second
-## view a camera behind-right of the player, the third a map overview. Frames land where gs_game_visual_qa_shot.sh expects them
+## view a camera behind-right of the player, the third an opponent in front of them. Frames land where gs_game_visual_qa_shot.sh expects them
 ## (<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg), item = <map>_<mode>_<tier>.
 ## A game extends this in tools/real_match.gd and overrides the hooks below; tools/real_match.sh (gs_game_real_match.sh) drives it.
 ## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z|NAME[#N].
@@ -13,16 +13,19 @@ extends SceneTree
 const FRAMES := 30
 const FRAME_GAP := 0.1
 const BEHIND_WAIT := 0.2
-## How far behind the player, and how high, the overview camera hangs (the player and what they do in view, not the whole map).
-const OVERVIEW_BACK := 5.0
-const OVERVIEW_UP := 3.5
+## The opponent camera (the rubric's third view): how far in front of the player it stands and at what height, so the player's face,
+## arms and gun are seen as an opponent sees them.
+const OPPONENT_OUT := 3.5
+const OPPONENT_UP := 1.6
+## Its yaw offsets from straight in front (degrees), tried in order when the map, a tree or another player is in the way; then the same
+## yaws raised to OPPONENT_HIGH; then above-behind (OPPONENT_LAST) so a boxed-in player is still filmed.
+const OPPONENT_YAWS: Array[float] = [0.0, 25.0, -25.0, 50.0, -50.0]
+const OPPONENT_HIGH := 2.6
+const OPPONENT_LAST: Array[Vector3] = [Vector3(0.0, 3.5, 5.0), Vector3(0.0, 2.1, 5.0)]
 const LIVE_WAIT := 60.0
 ## Behind-right's spots in the player's frame (+Z is behind): behind-right, behind-left, above-behind, then the two in front, which are
 ## only a last resort (a camera facing the player is not "behind-right").
 const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(0.0, 2.2, 1.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0)]
-## The overview's yaw offsets from straight behind (degrees), tried in order when the map or a tree is in the way, and its heights (times OVERVIEW_UP).
-const OVERVIEW_YAWS: Array[float] = [0.0, 40.0, -40.0, 90.0, -90.0, 180.0]
-const OVERVIEW_HEIGHTS: Array[float] = [1.0, 0.6]
 ## Look-action deflection per degree of turn still to make: a 90-degree turn is a full stick, a few degrees a light touch.
 const FULL_TURN := 90.0
 const Route := preload("gs_game_real_match_route.gd")
@@ -37,16 +40,17 @@ var bots := 4
 var map_count := 2
 ## A folder of staged map packs (<id>/<id>.json, .bin, worlds/<id>/), mounted as delivered packs instead of fetched.
 var local_packs := ""
-## --poi x,y,z or --poi NAME[#N]: the overview view is a close-up of this world point instead. A NAME is a stand-in id (lib/dm_carsedan) or
+## --poi x,y,z or --poi NAME[#N]: the opponent view is a close-up of this world point instead. A NAME is a stand-in id (lib/dm_carsedan) or
 ## model name; the point is the Nth (default first) matching node's position in the loaded world (a prop record's "at" is in the map file's frame).
 var poi := Vector3.INF
 var poi_name := ""
 var errors := 0
 var client: Node = null
 var behind_camera: Camera3D = null
-var overview_camera: Camera3D = null
+var opponent_camera: Camera3D = null
 var _behind_view: SubViewport = null
-var _overview_view: SubViewport = null
+var _opponent_view: SubViewport = null
+var _front := 0
 var _spot := 0
 var _route: RefCounted = Route.new()
 
@@ -338,8 +342,8 @@ func _boot(tier: String) -> void:
 	root.add_child(client)
 	_behind_view = _view()
 	behind_camera = _behind_view.get_child(0) as Camera3D
-	_overview_view = _view()
-	overview_camera = _overview_view.get_child(0) as Camera3D
+	_opponent_view = _view()
+	opponent_camera = _opponent_view.get_child(0) as Camera3D
 	var gate: Object = client.get("gate")
 	var waited := 0.0
 	while (gate == null or not gate.is_open()) and waited < LIVE_WAIT:
@@ -408,14 +412,14 @@ func _clip(item: String, clip: String) -> void:
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)
-		# Behind-right and the overview show the player as everyone else sees them: the first-person body has no head or arms on purpose,
+		# Behind-right and the opponent show the player as everyone else sees them: the first-person body has no head or arms on purpose,
 		# and its viewmodel would float in their view.
 		_third_person(true)
 		await _seconds(BEHIND_WAIT)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "t", i, _behind_view)
-		_save(dir, "o", i, _overview_view)
+		_save(dir, "o", i, _opponent_view)
 		_third_person(false)
 		_clear_toast()
 		await _seconds(FRAME_GAP)
@@ -443,7 +447,7 @@ func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
 		printerr("%s: cannot save %s" % [_tag(), path])
 
 
-## How big the player's body is next to a person: the behind-right and overview cameras stand this many times further out. A game
+## How big the player's body is next to a person: the behind-right and opponent cameras stand this many times further out. A game
 ## whose player is a truck or a plane returns its size (about 4.0) so the cameras sit outside it.
 func _body_scale() -> float:
 	return 1.0
@@ -466,20 +470,29 @@ func _place_outside(me: Node) -> void:
 	if order[int(pick.index)] < 2:
 		_spot = order[int(pick.index)]
 	_aim(behind_camera, pick.at, target)
-	# The overview follows the player from above-behind, swung aside or lowered when the map or a tree's crown is in the way.
-	var high: Array[Vector3] = []
-	for h in OVERVIEW_HEIGHTS:
-		for yaw in OVERVIEW_YAWS:
-			var back := turn * Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0.0, 0.0, OVERVIEW_BACK * sc)
-			high.append(feet + Vector3(0.0, OVERVIEW_UP * sc * h, 0.0) + back)
-	var over: Dictionary = Placement.choose(body, target, high, 2.5 * sc)
-	_aim(overview_camera, over.at, target)
-	overview_camera.far = 400.0
+	# The opponent stands in front at head height looking back at the player, swung aside, then raised, then (boxed in) above-behind;
+	# last frame's yaw first so it does not hop between sides.
+	var front: Array[Vector3] = []
+	var yaws: Array[float] = [OPPONENT_YAWS[_front]]
+	for y in OPPONENT_YAWS:
+		if y != OPPONENT_YAWS[_front]:
+			yaws.append(y)
+	for h in [OPPONENT_UP, OPPONENT_HIGH]:
+		for y in yaws:
+			front.append(feet + Vector3(0.0, float(h) * sc, 0.0) + turn * Basis(Vector3.UP, deg_to_rad(y)) * Vector3(0.0, 0.0, -OPPONENT_OUT * sc))
+	for v in OPPONENT_LAST:
+		front.append(feet + turn * (v * sc))
+	var opp: Dictionary = Placement.choose(body, target, front, 2.0 * sc)
+	var k := int(opp.index)
+	if k < 2 * yaws.size():
+		_front = OPPONENT_YAWS.find(yaws[k % yaws.size()])
+	_aim(opponent_camera, opp.at, target)
+	opponent_camera.far = 400.0
 	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
 	if at != Vector3.INF:
-		overview_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
-		overview_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
-		overview_camera.far = 400.0
+		opponent_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
+		opponent_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
+		opponent_camera.far = 400.0
 
 
 ## The way the player looks, as a yaw about +Y: the window's camera, since many controllers turn a head pivot and leave the body's own yaw
