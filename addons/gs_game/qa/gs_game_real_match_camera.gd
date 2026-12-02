@@ -122,7 +122,7 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 
 ## The camera's spot for this frame: [param want] (from [method choose]) reached from last frame's offset [param prev_off] (the camera's
 ## position minus the target's) in half steps, so a side change or a pulled-in arm glides instead of teleporting. The halfway spot is used only
-## when it is itself good (a whole arm, ground below, room around it, nothing drawn in the way); otherwise [param want] cuts at once. A first
+## when it is itself usable (a whole arm, ground below, half of ROOM around it, nothing drawn in the way: a step beside a cliff may be tighter than the goal); otherwise [param want] cuts at once. A first
 ## frame (prev_off INF) and a small change take [param want].
 static func glide(me: Node3D, target: Vector3, prev_off: Vector3, want: Vector3, scale: float = 1.0) -> Vector3:
 	var want_off := want - target
@@ -131,7 +131,7 @@ static func glide(me: Node3D, target: Vector3, prev_off: Vector3, want: Vector3,
 	var at := target + prev_off.lerp(want_off, 0.5)
 	var space := me.get_world_3d().direct_space_state
 	var exclude := body_rids(me)
-	if arm(space, target, at, exclude).distance_to(at) > 0.01 or not over_ground(space, at, exclude) or room(space, at, exclude) < ROOM:
+	if arm(space, target, at, exclude).distance_to(at) > 0.01 or not over_ground(space, at, exclude) or room(space, at, exclude) < ROOM * 0.5:
 		return want
 	var boxes := drawn_boxes(me.get_world_3d(), target, at, me)
 	if occupied(at, boxes) or segment_hits(at, target, boxes):
