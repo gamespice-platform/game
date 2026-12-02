@@ -2,7 +2,7 @@ extends Node
 
 ## The world-doc editor of GSGameMapEditMode (Shift+F9): opens a converted map's world json, picks spawns, control points, volumes and entities from a ray, places, moves, turns, re-teams, resizes and tags them with modes, undoes and redoes, runs the check overlay, exports the edits file (merged with the one already there, or replacing it), reopens with the edits applied, refuses a file that no longer applies, and draws the 1080p panel. Skips when GameSpice Spawn is not linked.
 
-const CHECKS := 71
+const CHECKS := 72
 const ROOT := "user://map_world_edit_test"
 const EditWorld := preload("res://addons/gs_game/runtime/gs_game_map_edit_world.gd")
 const EditPanel := preload("res://addons/gs_game/runtime/gs_game_map_edit_world_panel.gd")
@@ -222,10 +222,15 @@ func _panel(ed: Node3D) -> void:
 	_check(panel.label("tags").text.replace(" ", " ").contains("1 ffa [on]"), "the panel shows the spawn's tags with their keys")
 	_check(panel.label("selected").text.contains("spawn 3 ("), "the panel describes the selection")
 	_check(panel.label("history").text.begins_with("undo steps ") and not panel.label("history").text.contains("%"), "the history line is formatted")
+	ed.help_shown = true
+	ed.changed.emit()
+	await _frames(3)
+	var check_off: int = panel.fitted_font_size()
 	ed.set_check(true)
 	ed.changed.emit()
 	await _frames(3)
 	var folded: int = panel.fitted_font_size()
+	_check(check_off == folded, "turning the check on (V) keeps the text size (%d, %d)" % [check_off, folded])
 	ed.help_shown = true
 	ed.changed.emit()
 	await _frames(3)

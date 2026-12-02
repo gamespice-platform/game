@@ -21,6 +21,8 @@ const KEYS := [
 ]
 const NBSP := " "
 const BULLET := "\u2022 "
+## The marker of a note row among the findings ("not checked ...", "... 3 more"), so it never reads as a wrap.
+const NOTE := "\u2013"
 const BG := Color(0.06, 0.07, 0.09, 1.0)
 const TITLE := Color(1.0, 0.85, 0.35)
 const DIM := Color(0.72, 0.75, 0.8)
@@ -31,7 +33,8 @@ const BAD := Color(1.0, 0.42, 0.35)
 @export var font_size := 19
 ## Panel width in px at a 1080-line window.
 @export var width := 540.0
-## Check findings listed by message; 0 lists every one (the panel scrolls).
+## Check findings listed by message; 0 lists every one (the panel scrolls). The fit always leaves room
+## for this many rows, a note and a two-line check summary, so turning the check on (V) keeps the text size.
 @export var finding_lines := 8
 ## The smallest body text size the panel shrinks to so everything fits the window's height; below
 ## that it scrolls. Equal to [member font_size] = never shrink.
@@ -198,7 +201,8 @@ func _queue_fit() -> void:
 ## The height is worked out from the font, not read back from the containers: a wrapping label's
 ## minimum size follows its last laid-out width, and a grid that was hidden or just rebuilt has none,
 ## so reading it back made the size depend on whether H had been pressed (14 px one way, 16 the other).
-## It is always measured with the key table shown, so hiding it (H) frees room but keeps the text size.
+## It is always measured with the key table shown and with room for [member finding_lines] findings,
+## so neither H nor V changes the text size.
 func _fit() -> void:
 	_fit_queued = false
 	if _card == null or size.y <= 0.0:
@@ -215,12 +219,23 @@ func _fit() -> void:
 func _needed_height(px: int) -> float:
 	var font := get_theme_font(&"font", &"Label")
 	var w := width - 28.0
+	var reserve := _open and finding_lines > 0
+	var line := font.get_height(px) + get_theme_constant(&"line_spacing", &"Label")
 	var blocks := PackedFloat32Array()
 	for id: String in _labels:
 		var l := _labels[id] as Label
-		if id != "keys" and l.visible and not l.text.is_empty():
-			blocks.append(_text_height(font, l.text, w, px + (4 if id == "title" else 0)))
-	blocks.append_array(_grid_heights(font, _findings, w, px, 6.0))
+		var shown := l.visible and not l.text.is_empty()
+		if id == "keys" or not (shown or (reserve and id == "check")):
+			continue
+		var th := _text_height(font, l.text, w, px + (4 if id == "title" else 0))
+		# the check line with findings: a count and a line of rule chips that may wrap to three lines
+		blocks.append(maxf(th, 4.0 * line - get_theme_constant(&"line_spacing", &"Label")) if reserve and id == "check" else th)
+	var found := _grid_heights(font, _findings, w, px, 6.0)
+	if reserve:
+		# room for finding_lines findings and a note, a quarter of them wrapping, whether V is on or not
+		var room := (finding_lines + 1) * 1.25 * (font.get_height(px) + 2.0)
+		found = PackedFloat32Array([maxf(room, found[0] if not found.is_empty() else 0.0)])
+	blocks.append_array(found)
 	if _open:
 		blocks.append_array(_grid_heights(font, _key_grid, w, px, 14.0))
 	var h := 28.0
@@ -344,7 +359,7 @@ func _check_text(s: Dictionary) -> void:
 	_set_findings(lines)
 
 
-## One row per line: a bullet and the wrapping text; a line starting with a tab gets no bullet.
+## One row per line: a bullet and the wrapping text; a line starting with a tab is a note, marked with a dash.
 func _set_findings(lines: PackedStringArray) -> void:
 	for c in _findings.get_children():
 		_findings.remove_child(c)
@@ -352,7 +367,7 @@ func _set_findings(lines: PackedStringArray) -> void:
 	var px := _fitted if _fitted > 0 else font_size
 	for line in lines:
 		var plain := line.begins_with("\t")
-		var b := _key_label("" if plain else BULLET.strip_edges(), DIM)
+		var b := _key_label(NOTE if plain else BULLET.strip_edges(), DIM)
 		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		b.add_theme_font_size_override(&"font_size", px)
 		var t := _key_label(line.trim_prefix("\t"), DIM)
