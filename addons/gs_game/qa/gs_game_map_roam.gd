@@ -551,7 +551,12 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 			var ti := _texture_info(tex)
 			if ti.size() > 0:
 				info["navy_share"] = ti.navy
-				if ti.navy >= NAVY_SHARE and not is_prop:
+				# The map layer's own "stand_in" material is the intentional dark-neutral prototype grid for a missing PBR set; its slate reads as
+				# navy to the hue test but is not a bad pick (the missing set is reported elsewhere), so it is not a navy wall.
+				var intentional: bool = info["material"] == "stand_in"
+				if intentional:
+					info["stand_in_kind"] = true
+				elif ti.navy >= NAVY_SHARE and not is_prop:
 					_flag("navy-wall", "navy patches cover %d%% of the texture" % roundi(100.0 * float(ti.navy)), info)
 				elif ti.navy >= NAVY_SHARE and is_vehicle:
 					_flag("navy-wall", "navy cast on a vehicle texture", info)
