@@ -9,8 +9,13 @@ extends SceneTree
 ## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z|NAME[#N].
 ## Tool-only: no API level.
 
-const FRAMES := 12
-const FRAME_GAP := 0.2
+## Frames per clip and the game-time gap between them (about 0.3 s each with the behind-view wait): ~9 s of play, encoded at --encode-fps 4.
+const FRAMES := 30
+const FRAME_GAP := 0.1
+const BEHIND_WAIT := 0.2
+## How far behind the player, and how high, the overview camera hangs (the player and what they do in view, not the whole map).
+const OVERVIEW_BACK := 5.0
+const OVERVIEW_UP := 3.5
 const LIVE_WAIT := 60.0
 const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0), Vector3(0.0, 2.2, 1.2)]
 
@@ -34,8 +39,6 @@ var overview_camera: Camera3D = null
 var _behind_view: SubViewport = null
 var _overview_view: SubViewport = null
 var _spot := 0
-var _box := AABB()
-var _box_for := 0
 
 
 # Hooks a game overrides
@@ -121,9 +124,47 @@ func _armed(me: Node, _clip: String) -> bool:
 	return me != null and is_instance_valid(me) and _alive(me) and me == client.get("player")
 
 
+## Drives the player for frame [param i] of a clip so the clip shows play, not a standing still: called once per frame, before the shot.
+## Default: [method _drive_inputs] with the family's gs_fps_* actions plus any "*fire" action (a game with other controls overrides this).
+func _drive(_me: Node, i: int) -> void:
+	_drive_inputs(i)
+
+
 ## Whether a player node is alive: its is_alive() when it has one, else it is simply in the tree (a game without a death state).
 func _alive(p: Object) -> bool:
 	return bool(p.call(&"is_alive")) if p.has_method(&"is_alive") else true
+
+
+## Holds forward, sweeps the strafe and look, taps jump now and then and holds fire in bursts, by whichever of the actions the InputMap has.
+func _drive_inputs(i: int) -> void:
+	_hold(&"gs_fps_forward", true)
+	_hold(&"gs_fps_sprint", false)
+	var phase := (i / 5) % 4
+	_hold(&"gs_fps_right", phase == 1)
+	_hold(&"gs_fps_left", phase == 3)
+	_hold(&"gs_fps_look_right", (i / 4) % 6 == 0)
+	_hold(&"gs_fps_look_left", (i / 4) % 6 == 3)
+	_hold(&"gs_fps_jump", i % 9 == 8)
+	for action in InputMap.get_actions():
+		if String(action).ends_with("fire"):
+			_hold(action, (i / 3) % 3 != 2)
+
+
+func _hold(action: StringName, on: bool) -> void:
+	if not InputMap.has_action(action):
+		return
+	if on:
+		Input.action_press(action)
+	else:
+		Input.action_release(action)
+
+
+## Lets go of everything [method _drive_inputs] holds.
+func _release_inputs() -> void:
+	for action in InputMap.get_actions():
+		var n := String(action)
+		if n.begins_with("gs_fps_") or n.ends_with("fire"):
+			Input.action_release(action)
 
 
 ## Switches the client's third person on or off (the behind-right view needs the body drawn).
@@ -294,18 +335,20 @@ func _clip(item: String, clip: String) -> void:
 			if me == null:
 				errors += 1
 				return
+		_drive(me, i)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)
 		_save(dir, "o", i, _overview_view)
 		# Behind-right shows the player as everyone else sees them: the first-person body has no head or arms on purpose.
 		_third_person(true)
-		await _seconds(0.5)
+		await _seconds(BEHIND_WAIT)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "t", i, _behind_view)
 		_third_person(false)
 		await _seconds(FRAME_GAP)
+	_release_inputs()
 	_check_hud(item, clip, me)
 
 
@@ -333,12 +376,16 @@ func _place_outside(me: Node) -> void:
 			break
 	behind_camera.global_position = spot
 	behind_camera.look_at(target)
-	var box := _map_box(feet)
-	var centre := box.get_center()
-	var reach := maxf(box.size.length() * 0.55, 20.0)
-	overview_camera.global_position = centre + Vector3(0.0, 0.8, 0.55).normalized() * reach
-	overview_camera.look_at(centre)
-	overview_camera.far = reach * 3.0
+	# The overview follows the player from above-behind, pulled in where the map's own geometry is in the way.
+	var back := turn * Vector3(0.0, 0.0, OVERVIEW_BACK)
+	var high := feet + Vector3(0.0, OVERVIEW_UP, 0.0)
+	var from := high + back
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(target, from))
+	if not hit.is_empty():
+		from = target.lerp(hit.position as Vector3, 0.85)
+	overview_camera.global_position = from
+	overview_camera.look_at(target)
+	overview_camera.far = 400.0
 	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
 	if at != Vector3.INF:
 		overview_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
@@ -389,22 +436,3 @@ func _node_bounds(n: Node3D) -> AABB:
 		first = false
 	return box
 
-
-## The level's bounds, found once per map: every large mesh drawn in the world layer.
-func _map_box(feet: Vector3) -> AABB:
-	var game: Object = client.get("game")
-	var map: Object = game.get("map") if game != null else null
-	var id: int = map.get_instance_id() if map != null else 0
-	if id == _box_for and _box.size != Vector3.ZERO:
-		return _box
-	var box := AABB(feet - Vector3.ONE * 10.0, Vector3.ONE * 20.0)
-	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		if mesh.layers & 1 == 0 or mesh.mesh == null or not mesh.is_visible_in_tree():
-			continue
-		var bounds := mesh.global_transform * mesh.get_aabb()
-		if bounds.size.length() > 6.0:
-			box = box.merge(bounds)
-	_box = box
-	_box_for = id
-	return box

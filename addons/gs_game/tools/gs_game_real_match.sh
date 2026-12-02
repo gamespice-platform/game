@@ -16,7 +16,8 @@ set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/real_match.conf ]] && source tools/real_match.conf
 out=screenshots/real_match
-cap=() capture=1 judge=1 review= clips=${REAL_MATCH_CLIPS:-play}
+# Clips play at 4 fps (30 frames of ~0.3 s game time each = about 7 s of play), 1280x720 so the HUD text is legible after the judge's downscale.
+cap=(--encode-fps 4 --size 1280x720) capture=1 judge=1 review= clips=${REAL_MATCH_CLIPS:-play}
 name=${REAL_MATCH_NAME:-the game client}
 while (($#)); do
   case $1 in

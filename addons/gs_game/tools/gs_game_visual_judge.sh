@@ -203,6 +203,15 @@ PY
       ffmpeg -v error -y -i "$s" -vf "crop=$cw:$h:$((cam * cw)):0,scale=iw*2:-2:flags=lanczos" -q:v 2 "$dir/focus_cam${cam}_$(basename "$s")"
     done
   fi
+  # The side-by-side stills are downscaled when read, which makes HUD text unreadable: the first-person view alone, at its own
+  # size, of the mid still and the first peak, on every pass.
+  if ((cameras > 1)); then
+    local fw=$((w / cameras)) fs
+    for fs in "$dir"/still_02_*.jpg "$dir"/still_05_*.jpg; do
+      [[ -f $fs ]] || continue
+      ffmpeg -v error -y -i "$fs" -vf "crop=$fw:$h:0:0" -q:v 2 "$dir/fp_$(basename "$fs")"
+    done
+  fi
   # The delta strip: every k-th difference frame, boosted so motion is bright, in a grid read left to right.
   local k=$(((n + strip - 1) / (strip > 0 ? strip : n)))
   ((k >= 1)) || k=1
@@ -216,6 +225,7 @@ PY
     echo "delta_strip.jpg: every ${k}th frame's difference to the one before, 8 per row, frame 1 top left; bright = motion"
     echo "burst_N_fA-B.jpg: frames A..B consecutive, top to bottom, half size: judge motion between neighbouring frames"
     ((variant > 0)) && echo "focus_camC_*.jpg: camera C (0 first person, 1 behind-right, 2 opponent) of that still, cropped and doubled"
+    echo "fp_*.jpg: the first-person view alone at full size (HUD text readable), of two of the stills"
     echo "pass variant: $variant${SHOT_VQA_VARIANT:+ (capture variant $SHOT_VQA_VARIANT: other camera angles and light)}"
   } > "$dir/pack.txt"
   rm -f "$dir/delta.txt"
