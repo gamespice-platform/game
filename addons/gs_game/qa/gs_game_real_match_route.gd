@@ -19,6 +19,10 @@ const PROBE_LEN := 12.0
 const MAX_AGE := 30
 ## Turns larger than this (degrees) stop the walk until the view faces the waypoint: walking while turning hard grazes the walls.
 const STOP_TURN := 60.0
+## Ledges: how far ahead of the feet the walk looks for floor, and how far below the feet floor may be and still count (a stair, a
+## kerb); more is a drop the walk would fall off (a platform's edge in smash-copter, a roof).
+const LEDGE_AHEAD := 1.2
+const LEDGE_DROP := 1.5
 ## How many visited spots are remembered, and how close a goal may come to one before it scores lower.
 const MEMORY := 12
 const NEAR_VISITED := 6.0
@@ -98,7 +102,24 @@ func step(me: Node3D, forward: Vector3, scale: float = 1.0) -> Dictionary:
 		return {"turn": 0.0, "forward": true, "back": false}
 	var turn := turn_angle(forward, path[next] - at)
 	_walked = absf(turn) < STOP_TURN
+	if _walked and source == "probe" and not floor_ahead(me, at, forward, LEDGE_AHEAD * scale, scale):
+		# A ledge in front: stop and plan away from it rather than walk off (the ray ring is at chest height and sees no edge).
+		_remember(at + _flat(forward).normalized() * LEDGE_AHEAD * scale)
+		_plan(me, at, forward, scale, true)
+		_walked = false
+		return {"turn": 0.0, "forward": false, "back": false}
 	return {"turn": turn, "forward": _walked, "back": false}
+
+
+## Whether there is floor [param ahead] metres from [param at] along [param dir], no further than LEDGE_DROP below the feet.
+static func floor_ahead(me: Node3D, at: Vector3, dir: Vector3, ahead: float, scale: float = 1.0) -> bool:
+	var f := _flat(dir)
+	if f.length_squared() < 1e-6:
+		return true
+	var p := at + f.normalized() * ahead
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.0 * scale, p - Vector3.UP * LEDGE_DROP * scale)
+	q.exclude = Camera.body_rids(me)
+	return not me.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 # Pure helpers (examples/headless_real_match_route.gd tests them)
@@ -254,6 +275,16 @@ func _plan_probe(me: Node3D, at: Vector3, forward: Vector3, scale: float, away: 
 		q.exclude = exclude
 		var hit := space.intersect_ray(q)
 		clear[k] = PROBE_LEN * scale if hit.is_empty() else chest.distance_to(hit.position as Vector3)
+		# A heading is only as open as its floor: the first ledge along it ends it.
+		var d := 1.0 * scale
+		while d < clear[k]:
+			var p := at + dir * d
+			var down := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.0 * scale, p - Vector3.UP * LEDGE_DROP * scale)
+			down.exclude = exclude
+			if space.intersect_ray(down).is_empty():
+				clear[k] = maxf(0.0, d - 1.0 * scale)
+				break
+			d += 1.0 * scale
 		penalty[k] = 0.0
 		for v in _visited:
 			var off := _flat(v - at)

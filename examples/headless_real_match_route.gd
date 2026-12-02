@@ -23,6 +23,7 @@ func _check(ok: bool, what: String) -> void:
 func _ready() -> void:
 	_pure()
 	await _corridor()
+	await _ledge()
 	await _navmesh()
 	await _cameras()
 	print("%d passed, %d failed" % [_passed, _failed])
@@ -105,6 +106,27 @@ func _corridor() -> void:
 	me.free()
 	for w in walls:
 		w.free()
+
+
+## A 6 x 6 m platform over nothing (smash-copter's decks): no wall anywhere, but the walk must stay on it.
+func _ledge() -> void:
+	var deck := _box(Vector3(0, -0.25, 0), Vector3(6, 0.5, 6))
+	var me := Node3D.new()
+	add_child(me)
+	await _frames(3)
+	_check(Route.floor_ahead(me, Vector3.ZERO, Vector3(0, 0, -1), 1.2), "floor 1.2 m ahead on the deck")
+	_check(not Route.floor_ahead(me, Vector3.ZERO, Vector3(0, 0, -1), 4.0), "no floor past the deck's edge")
+	var r: RefCounted = Route.new(5)
+	r.step(me, Vector3(0, 0, -1))
+	_check(r.path.size() == 1 and absf(r.path[0].x) < 3.0 and absf(r.path[0].z) < 3.0, "the waypoint stays on the deck (%s)" % [r.path])
+	me.position = Vector3(0, 0, -2.5)
+	r.reset()
+	r.path = PackedVector3Array([Vector3(0, 0, -9)])
+	r.source = "probe"
+	var s: Dictionary = r.step(me, Vector3(0, 0, -1))
+	_check(not bool(s.forward), "at the edge with a waypoint beyond it, no step off")
+	me.free()
+	deck.free()
 
 
 ## A 30 x 30 m nav mesh on its own map: the driver plans a route on it at least MIN_LEG long that ends on the mesh.
