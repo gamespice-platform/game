@@ -66,7 +66,13 @@ func _client_playing() -> bool:
 	if p != null:
 		return not p.has_method(&"is_alive") or p.is_alive()
 	var platform := _client.get("platform") as GSGameClient
-	return platform != null and platform.spawned_fn.is_valid() and bool(platform.spawned_fn.call())
+	return platform != null and platform.spawned_fn.is_valid() and bool(platform.spawned_fn.call()) and _uncovered(platform)
+
+
+## False while the platform's load gate still covers the screen: work done under the cover (a staged world, the gate's warm-up)
+## is not a hitch the player sees, so playing, and the measured window, begin once it lifts.
+static func _uncovered(platform: GSGameClient) -> bool:
+	return platform.gate == null or not is_instance_valid(platform.gate) or platform.gate.is_open()
 
 
 ## A server config bound to loopback on the bench port with nothing optional running.

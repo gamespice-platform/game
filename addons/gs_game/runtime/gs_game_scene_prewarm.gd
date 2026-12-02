@@ -149,7 +149,8 @@ func _finish() -> void:
 func _request(path: String) -> void:
 	if kept.has(path) or _pending.has(path) or not ResourceLoader.exists(path):
 		return
-	if ResourceLoader.load_threaded_request(path, "PackedScene", true) == OK:
+	# No sub-threads: sub-threaded loads left 2-3 RefCounted alive at exit (ObjectDB leak report); load time is unchanged.
+	if ResourceLoader.load_threaded_request(path, "PackedScene", false) == OK:
 		_pending.append(path)
 	else:
 		GSLog.warn(CHANNEL, "threaded load refused", {"path": path})
