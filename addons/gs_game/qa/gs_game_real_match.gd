@@ -131,7 +131,7 @@ func _drive(me: Node, i: int) -> void:
 	_unstick(me)
 
 
-## A player pressed into a wall or a corner shows a wall: when it has barely moved for two frames, back off and turn for the next three.
+## A player pressed into a wall or a corner shows a wall: when it has barely moved for two frames, back off and turn for the next five.
 func _unstick(me: Node) -> void:
 	if not me is Node3D:
 		return
@@ -139,13 +139,14 @@ func _unstick(me: Node) -> void:
 	if _turn_frames > 0:
 		_turn_frames -= 1
 		_hold(&"gs_fps_forward", false)
-		_hold(&"gs_fps_back", _turn_frames == 2)
+		_hold(&"gs_fps_back", _turn_frames == 4)
+		_hold(&"gs_fps_look_left", false)
 		_hold(&"gs_fps_look_right", true)
 		_still = 0
 	elif _last_at.distance_to(at) < 0.25:
 		_still += 1
 		if _still >= 2:
-			_turn_frames = 3
+			_turn_frames = 5
 	else:
 		_still = 0
 	_last_at = at
@@ -168,9 +169,11 @@ func _drive_inputs(i: int) -> void:
 	var phase := (i / 5) % 4
 	_hold(&"gs_fps_right", phase == 1)
 	_hold(&"gs_fps_left", phase == 3)
-	# A short nudge now and then; a long sweep swings the view tens of degrees and reads as a camera defect.
-	_hold(&"gs_fps_look_right", i % 12 == 4)
-	_hold(&"gs_fps_look_left", i % 12 == 10)
+	# A gentle arc, right for 12 frames then left for 12 (a nudge every other frame): the player wanders the room instead of
+	# walking into the first wall, and the view never swings tens of degrees at once.
+	var arc_right := (i / 12) % 2 == 0
+	_hold(&"gs_fps_look_right", arc_right and i % 2 == 0)
+	_hold(&"gs_fps_look_left", not arc_right and i % 2 == 0)
 	_hold(&"gs_fps_jump", i % 9 == 8)
 	for action in InputMap.get_actions():
 		if String(action).ends_with("fire"):
