@@ -39,7 +39,7 @@ One clean verdict is not production ready. The tool runs **at least 3 consecutiv
 
 ## The real match is the default
 
-A weapon, avatar or map is judged where a player sees it: the shipped client on a real map with bots, not a lab scene. A game that ships `tools/real_match.sh` (FC first: the real `fc.tscn` offline with bots, first person with the HUD as shipped, behind-right and a map overview per weapon, a check that the HUD's weapon name matches the drawn model, then this judge per weapon) gets it as the default capture:
+A weapon, avatar or map is judged where a player sees it: the shipped client on a real map with bots, not a lab scene. A game that ships `tools/real_match.sh` (FC first: the real `fc.tscn` offline with bots, first person with the HUD as shipped, behind-right and an opponent view from in front per weapon, a check that the HUD's weapon name matches the drawn model, then this judge per weapon) gets it as the default capture:
 
 | Call | What runs |
 | --- | --- |

@@ -56,7 +56,7 @@ for dir in "$out"/*/; do
     w=$(basename "$mp4" .mp4)
     [[ ,$clips, == *,"$w",* ]] || continue
     bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims "$w" --out "$dir$w/judge" \
-      --subject "$name playing $item ($w): first person (HUD as shipped), behind-right, map overview" "${extra[@]}"
+      --subject "$name playing $item ($w): first person (HUD as shipped), behind-right, an opponent standing in front looking back at the player" "${extra[@]}"
     j=$?
     verdict=wrong
     ((j == 0)) && verdict=good

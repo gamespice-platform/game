@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Where real-match's behind and overview cameras stand (docs/real-match.md): a spring arm from the player toward each candidate spot that
+## Where real-match's behind-right and opponent cameras stand (docs/real-match.md): a spring arm from the player toward each candidate spot that
 ## stops short of the map's colliders and other bodies, then a sight check against what is drawn but not solid to physics (another
 ## player's head, a tree's crown). The first candidate that is clear both ways wins; with none fully clear, the first the spring arm keeps
 ## long enough. Preloaded by path, no class_name. Tool-only: no API level.
