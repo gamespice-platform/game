@@ -569,7 +569,7 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 					_flag("navy-wall", "navy cast on a vehicle texture", info)
 			if _matches(BAD_PICK, tex.resource_path) and not is_prop:
 				_flag("bad-pick-texture", "known-bad wall pick %s" % tex.resource_path.get_file(), info)
-	if not triplanar and info["material"] != "stand_in":
+	if not triplanar:
 		var st := _stretch(mi.mesh, s, mi.global_transform)
 		if st.ratio > STRETCH_RATIO and st.share > STRETCH_AREA:
 			info["stretch_ratio"] = snappedf(st.ratio, 0.1)
@@ -634,9 +634,10 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 			var d2 := uv[i2] - uv[i0]
 			var det := d1.x * d2.y - d1.y * d2.x
 			if absf(det) < 1e-9:
-				# Collapsed UVs: the triangle samples one texel, the palette-swatch layout of colormap props (one colour per face). That is
-				# deliberate, not a stretched texture, so it counts toward the area but is never bad.
+				# Collapsed UVs: the whole triangle samples one texel.
 				total += area
+				bad += area
+				ratio_sum += area * 50.0
 				continue
 			# Metres per UV unit along u and v, from the surface-space edge frame.
 			var l1 := e1.length()
