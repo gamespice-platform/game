@@ -526,7 +526,12 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 		triplanar = (mat as StandardMaterial3D).uv1_triplanar
 	elif mat is ShaderMaterial:
 		var sm := mat as ShaderMaterial
-		procedural = sm.shader != null and not sm.shader.get_shader_uniform_list().any(func(u: Dictionary) -> bool: return u.name == "albedo_tex")
+		var uniforms: Array[Dictionary] = []
+		if sm.shader != null:
+			uniforms.assign(sm.shader.get_shader_uniform_list())
+		procedural = sm.shader != null and not uniforms.any(func(u: Dictionary) -> bool: return u.name == "albedo_tex")
+		# gs-map's lightmapped shader samples its textures in world space (`metres`), so the mesh UVs are not what a player sees.
+		triplanar = uniforms.any(func(u: Dictionary) -> bool: return u.name == "metres")
 		tex = sm.get_shader_parameter("albedo_tex") as Texture2D
 		var t: Variant = sm.get_shader_parameter("tint")
 		if t is Color:
@@ -621,6 +626,8 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 		var total := 0.0
 		var bad := 0.0
 		var ratio_sum := 0.0
+		var collapsed := 0
+		var counted := 0
 		for t in range(0, tris, stride):
 			var i0 := idx[t * 3] if idx.size() > 0 else t * 3
 			var i1 := idx[t * 3 + 1] if idx.size() > 0 else t * 3 + 1
@@ -632,12 +639,14 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 				continue
 			var d1 := uv[i1] - uv[i0]
 			var d2 := uv[i2] - uv[i0]
+			counted += 1
 			var det := d1.x * d2.y - d1.y * d2.x
 			if absf(det) < 1e-9:
 				# Collapsed UVs: the whole triangle samples one texel.
 				total += area
 				bad += area
 				ratio_sum += area * 50.0
+				collapsed += 1
 				continue
 			# Metres per UV unit along u and v, from the surface-space edge frame.
 			var l1 := e1.length()
@@ -653,7 +662,12 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 			if r > STRETCH_RATIO:
 				bad += area
 				ratio_sum += area * r
-		if total > 0.0 and bad > 0.0:
+		var longest := mesh.get_aabb().get_longest_axis_size() * maxf(xf.basis.get_scale().x, maxf(xf.basis.get_scale().y, xf.basis.get_scale().z))
+		if counted > 0 and collapsed == counted and longest < 12.0:
+			# Every triangle of a prop is one point of the texture: the Kenney palette layout (one colour per face, e.g. tree-tall's 254
+			# of 254 triangles), which is how the source asset is authored. Any partial collapse, or a collapsed world surface, still reports.
+			out = {"ratio": 1.0, "share": 0.0, "palette": true}
+		elif total > 0.0 and bad > 0.0:
 			out = {"ratio": ratio_sum / bad, "share": bad / total}
 		elif total > 0.0:
 			out = {"ratio": 1.0, "share": 0.0}
