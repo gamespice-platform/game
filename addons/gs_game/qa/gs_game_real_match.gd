@@ -466,7 +466,11 @@ func _place_outside(me: Node) -> void:
 	var spots: Array[Vector3] = []
 	for k in order:
 		spots.append(feet + turn * (BEHIND_SPOTS[k] * sc))
-	var pick: Dictionary = Placement.choose(body, target, spots, 1.2 * sc)
+	# A behind side the arm only pulls in (a doorway, a corridor) is kept, as a game's own spring arm does: hopping to above-behind for the
+	# frame the player passes a door frame reads as a camera pop.
+	var pick: Dictionary = Placement.choose(body, target, spots.slice(0, 2), 1.2 * sc)
+	if not bool(pick.clear):
+		pick = Placement.choose(body, target, spots, 1.2 * sc)
 	if order[int(pick.index)] < 2:
 		_spot = order[int(pick.index)]
 	_aim(behind_camera, pick.at, target)
