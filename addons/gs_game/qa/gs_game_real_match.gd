@@ -17,7 +17,9 @@ const BEHIND_WAIT := 0.2
 const OVERVIEW_BACK := 5.0
 const OVERVIEW_UP := 3.5
 const LIVE_WAIT := 60.0
-const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0), Vector3(0.0, 2.2, 1.2)]
+## Behind-right's spots in the player's frame (+Z is behind): behind-right, behind-left, above-behind, then the two in front, which are
+## only a last resort (a camera facing the player is not "behind-right").
+const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(0.0, 2.2, 1.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0)]
 ## The overview's yaw offsets from straight behind (degrees), tried in order when the map or a tree is in the way, and its heights (times OVERVIEW_UP).
 const OVERVIEW_YAWS: Array[float] = [0.0, 40.0, -40.0, 90.0, -90.0, 180.0]
 const OVERVIEW_HEIGHTS: Array[float] = [1.0, 0.6]
@@ -453,12 +455,16 @@ func _place_outside(me: Node) -> void:
 	var feet := body.global_position
 	var turn := Basis(Vector3.UP, _view_yaw(body))
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
-	# Behind-right on a spring arm, last frame's side first: the next side when the map, another player or a tree is in the way.
+	# Behind-right on a spring arm, last frame's behind side first (no swapping sides every frame), then the other side, then above and
+	# in front when the map, another player or a tree is in the way. Only a behind side is remembered: a front spot used once past a tree
+	# must not hold the camera in front for the rest of the clip.
+	var order: Array[int] = [_spot, 1 - _spot, 2, 3, 4]
 	var spots: Array[Vector3] = []
-	for k in BEHIND_SPOTS.size():
-		spots.append(feet + turn * (BEHIND_SPOTS[(_spot + k) % BEHIND_SPOTS.size()] * sc))
+	for k in order:
+		spots.append(feet + turn * (BEHIND_SPOTS[k] * sc))
 	var pick: Dictionary = Placement.choose(body, target, spots, 1.2 * sc)
-	_spot = (_spot + int(pick.index)) % BEHIND_SPOTS.size()
+	if order[int(pick.index)] < 2:
+		_spot = order[int(pick.index)]
 	_aim(behind_camera, pick.at, target)
 	# The overview follows the player from above-behind, swung aside or lowered when the map or a tree's crown is in the way.
 	var high: Array[Vector3] = []
