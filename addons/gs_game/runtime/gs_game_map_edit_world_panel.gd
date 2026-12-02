@@ -202,7 +202,7 @@ func _queue_fit() -> void:
 ## minimum size follows its last laid-out width, and a grid that was hidden or just rebuilt has none,
 ## so reading it back made the size depend on whether H had been pressed (14 px one way, 16 the other).
 ## It is always measured with the key table shown and with room for [member finding_lines] findings,
-## so neither H nor V changes the text size.
+## and with a three-line selection, so neither H, V nor selecting changes the text size.
 func _fit() -> void:
 	_fit_queued = false
 	if _card == null or size.y <= 0.0:
@@ -228,8 +228,12 @@ func _needed_height(px: int) -> float:
 		if id == "keys" or not (shown or (reserve and id == "check")):
 			continue
 		var th := _text_height(font, l.text, w, px + (4 if id == "title" else 0))
-		# the check line with findings: a count and a line of rule chips that may wrap to three lines
-		blocks.append(maxf(th, 4.0 * line - get_theme_constant(&"line_spacing", &"Label")) if reserve and id == "check" else th)
+		var least := 0
+		if reserve and id == "check":
+			least = 4 # the check line with findings: a count and rule chips that may wrap to three lines
+		elif _open and id == "selected":
+			least = 3 # a selection's name, position and team: "nothing selected" must not grow the text
+		blocks.append(maxf(th, least * line - get_theme_constant(&"line_spacing", &"Label")) if least > 0 else th)
 	var found := _grid_heights(font, _findings, w, px, 6.0)
 	if reserve:
 		# room for finding_lines findings and a note, a quarter of them wrapping, whether V is on or not

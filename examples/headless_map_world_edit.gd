@@ -2,7 +2,7 @@ extends Node
 
 ## The world-doc editor of GSGameMapEditMode (Shift+F9): opens a converted map's world json, picks spawns, control points, volumes and entities from a ray, places, moves, turns, re-teams, resizes and tags them with modes, undoes and redoes, runs the check overlay, exports the edits file (merged with the one already there, or replacing it), reopens with the edits applied, refuses a file that no longer applies, and draws the 1080p panel. Skips when GameSpice Spawn is not linked.
 
-const CHECKS := 72
+const CHECKS := 73
 const ROOT := "user://map_world_edit_test"
 const EditWorld := preload("res://addons/gs_game/runtime/gs_game_map_edit_world.gd")
 const EditPanel := preload("res://addons/gs_game/runtime/gs_game_map_edit_world_panel.gd")
@@ -226,6 +226,11 @@ func _panel(ed: Node3D) -> void:
 	ed.changed.emit()
 	await _frames(3)
 	var check_off: int = panel.fitted_font_size()
+	ed.select("spawns", "")
+	await _frames(3)
+	_check(panel.fitted_font_size() == check_off, "selecting nothing keeps the text size (%d, %d)" % [check_off, panel.fitted_font_size()])
+	ed.select("spawns", "spawns#2")
+	await _frames(3)
 	ed.set_check(true)
 	ed.changed.emit()
 	await _frames(3)
