@@ -127,6 +127,8 @@ func _run() -> void:
 			_maps = _default_maps()
 			if _maps.size() > _map_count:
 				_maps = _maps.slice(0, _map_count)
+	# The shipped client runs 16x anisotropic (GSFxRenderQuality); the engine default of 2x smears and bands a floor seen at a grazing angle, which the judge then reads as a map defect.
+	root.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
 	var failed := 0
 	for id in _maps:
 		var ok: bool = await _roam(id)
