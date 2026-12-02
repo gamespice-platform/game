@@ -11,6 +11,9 @@
 # Each case is run RUNS times; the median of each metric is compared with tests/perf_budget.json: a metric fails past baseline * (1 + tolerance)
 # (and its slack) or past its absolute cap. --update records the medians as the new baseline. A baseline taken on another
 # GPU is refused (exit 3), never compared. --post sends the result to the nightly panel's /qa page (kind perf) through dev01.
+# The result carries "box_load" (addons/gs_game/tools/gs_game_box_load.sh: loadavg, godot/heavy procs and GPU % on the box, sampled
+# before the import and after the last case, plus the binary and a noisy flag when load1 > cores/2); the summary prints it.
+# The box is GPU_BOX (default staging, gpu.sh's own default).
 # Exit 0 pass, 1 regression, 2 a run failed, 3 GPU mismatch, 75 skipped. Result JSON: --out, default .godot/perf/<timestamp>.json.
 # A case that prints no PERF line (the GPU box stayed busy past gpu.sh's GPU_TIMEOUT, the usual cause, not a defect of the map)
 # is retried PERF_RETRIES times (default 2, 0 = no retry), PERF_RETRY_WAIT seconds apart (default 600). Still nothing: it is
@@ -43,6 +46,9 @@ stamp=$(date +%Y%m%d-%H%M%S)
 work=${from:-.godot/perf/$stamp.runs}
 out=${out:-.godot/perf/$stamp.json}
 mkdir -p "$work" "$(dirname "$out")"
+# shellcheck source=../addons/gs_game/tools/gs_game_box_load.sh
+. "$(dirname "$(readlink -f "$0")")/../addons/gs_game/tools/gs_game_box_load.sh"
+load_box=${GPU_BOX:-staging}
 
 # perf_retry WHAT CMD...: runs CMD until it succeeds, retrying (waiting between) up to $retries times; CMD's last status when it gives up.
 perf_retry() {
@@ -65,6 +71,7 @@ perf_import_custom() { perf_prepare >"$work/import.log" 2>&1; }
 perf_one() { perf_run_case "$1" "$2" >"$work/$1.$3.log" 2>&1; grep -m1 '^PERF ' "$work/$1.$3.log" | cut -c6- >"$work/$1.$3.json"; [ -s "$work/$1.$3.json" ]; }
 
 if [ -z "$from" ]; then
+    rm -f "$work/box_load.log"; load_before=$(box_load_sample "$load_box")
     # The box keeps its own class cache; a stale one fails every script with "not declared".
     if declare -F perf_prepare >/dev/null; then imp=perf_import_custom; else imp=perf_import_default; fi
     perf_retry "the import" "$imp" || { echo "perf: import on the GPU box failed after $retries retries, see $work/import.log" >&2; exit 2; }
@@ -84,6 +91,7 @@ if [ -z "$from" ]; then
     done
     [ ${#kept[@]} -gt 0 ] || { echo "perf: SKIPPED every case (no PERF line after $retries retries): ${skipped[*]}" >&2; exit 75; }
     maps=$(IFS=,; echo "${kept[*]}")
+    box_load_record "$work/box_load.log" "$load_before" "$(box_load_sample "$load_box")" "$load_box" release
 fi
 
 commit=$(git rev-parse HEAD 2>/dev/null || true)
@@ -134,6 +142,12 @@ for m in maps.split(","):
 if len(gpus) != 1:
     sys.exit(f"perf: the runs span several GPUs: {sorted(gpus)}")
 result["gpu"] = gpus.pop()
+# The load sample of the box (--from-runs reuses the one the runs' directory holds; none = an older directory).
+result["box_load"] = None
+if os.path.exists(f"{work}/box_load.log"):
+    for line in open(f"{work}/box_load.log"):
+        if line.startswith("PERF_BENCH_LOAD "):
+            result["box_load"] = json.loads(line[len("PERF_BENCH_LOAD "):])
 result["resolution"] = next(iter(result["maps"].values()))["runs"][0].get("resolution", "")
 
 caps = dict(base.get("caps", {}))
@@ -187,6 +201,12 @@ for m, r in result["maps"].items():
 for m, r in result["maps"].items():
     if r["info"]:
         print(f"  {m:<14}" + "  (GPU memory, not budgeted) " + "  ".join(f"{k} {v:.1f}" for k, v in r["info"].items()))
+bl = result["box_load"]
+if bl:
+    one = lambda x: "unknown" if not isinstance(x, dict) else f"{x['load1']:.2f}"
+    ref = next((x for x in (bl["after"], bl["before"]) if isinstance(x, dict)), None)
+    print(f"  box load ({bl['box']}): load1 {one(bl['before'])} -> {one(bl['after'])}" + (f" of {ref['cores']} cores, godot procs {ref['godot_procs']}, gpu {ref['gpu_util']}%" if ref else "")
+          + f", binary {bl['binary']}" + ("  NOISY (load1 > cores/2: timings suspect)" if bl["noisy"] else ""))
 for f in result["failures"]:
     print("  FAIL", f["name"], "-", "; ".join(f["reasons"]))
 if mismatch:
@@ -208,7 +228,7 @@ clips = [{"name": os.path.basename(f), "data": base64.b64encode(open(f, "rb").re
 metrics = {m: {k: {x: v[x] for x in ("value", "baseline", "budget", "cap", "noise_pct", "status") if x in v} for k, v in d["metrics"].items()} for m, d in r["maps"].items()}
 print(json.dumps({"ok": r["ok"], "timestamp": r["time"], "failures": r["failures"] + ([{"name": "GPU mismatch", "reasons": [f"baseline on {r['baseline_gpu']}, run on {r['gpu']}"]}] if r["gpu_mismatch"] else []),
     "summary": {"total": r["total"], "failed": len(r["failures"]) + int(r["gpu_mismatch"]), "gpu": r["gpu"], "tolerance": r["tolerance"],
-                "resolution": r["resolution"], "dirty": r["dirty"], "metrics": metrics}, "attachments": clips}))
+                "resolution": r["resolution"], "dirty": r["dirty"], "metrics": metrics, "box_load": r.get("box_load")}, "attachments": clips}))
 PY
 fi
 exit $rc

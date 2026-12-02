@@ -54,42 +54,10 @@ export GPU_RELEASE=$release
 # Present through a headless Xorg, not Xvfb (gpu.sh ensure_xorg): about 10 ms/frame less on the NVIDIA driver. GPU_XORG=0 for Xvfb.
 export GPU_XORG=${GPU_XORG:-1}
 
-# Box load, sampled over ssh (gpu.sh's key and hosts) before and after a run: "load1 cores godot_procs heavy_procs gpu_util%",
-# or "unknown" when the box does not answer. The report line PERF_BENCH_LOAD in the log carries both samples, the debug/release
-# flag and the box; gs_game_perf_bench_compare.py prints it, flags a run noisy (load1 > cores/2) and warns on an A/B load skew.
-box_host() {
-	case $1 in
-		staging) echo gamedev@staging.deacon.internal ;;
-		staging02) echo gamedev@staging02.deacon.internal ;;
-		ph) echo gamedev@ph-tmc-dev.deacon.internal ;;
-		*) echo "${GPU_HOST:-}" ;;
-	esac
-}
-load_sample() {
-	local host out
-	host=$(box_host "$box")
-	[[ -n $host ]] || { echo unknown; return; }
-	# shellcheck disable=SC2016  # expanded on the box
-	out=$(timeout -k 3 15 ssh -i "${GPU_KEY:-$HOME/.ssh/gpu-laptop}" -o BatchMode=yes -o ConnectTimeout=8 "$host" \
-		'g=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1)
-		echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(ps -eo comm= | grep -c "^godot") $(ps -eo comm= | grep -c "^heavy") ${g:--1}"' 2>/dev/null) || out=""
-	[[ $out =~ ^[0-9.]+\ [0-9]+\ [0-9]+\ [0-9]+\ -?[0-9]+$ ]] && echo "$out" || echo unknown
-}
-# Appends PERF_BENCH_LOAD {json} to log $1 from the samples $2 (before) and $3 (after).
-record_load() {
-	python3 - "$1" "$2" "$3" "$box" "$release" "$debug" <<'PY'
-import json, sys
-log, before, after, box, release, debug = sys.argv[1:7]
-def parse(s):
-	if s == "unknown":
-		return "unknown"
-	l1, cores, godot, heavy, gpu = s.split()
-	return {"load1": float(l1), "cores": int(cores), "godot_procs": int(godot), "heavy_procs": int(heavy), "gpu_util": int(gpu)}
-rec = {"box": box, "before": parse(before), "after": parse(after), "binary": "release" if release == "1" else ("editor-debug" if debug == "1" else "editor")}
-with open(log, "a") as f:
-	f.write("PERF_BENCH_LOAD " + json.dumps(rec) + "\n")
-PY
-}
+# Box load before and after a run (PERF_BENCH_LOAD line in the log): box_load_sample / box_load_record, shared with gs_game_perf.sh
+# and tools/perf_budget.sh. gs_game_perf_bench_compare.py prints it, flags a run noisy and warns on an A/B load skew.
+# shellcheck source=gs_game_box_load.sh
+. "$self/gs_game_box_load.sh"
 
 # One run of the checkout $1 (extra bench args after ::) on $box; prints the log path.
 run_one() {
@@ -106,12 +74,12 @@ run_one() {
 	echo "perf_bench: $label on $box: $(basename "$dir") ${extra[*]:-} -> $log" >&2
 	# gpu.sh takes a project under GODOT_ROOT by name: the checkout's parent and its own name.
 	local lb la
-	lb=$(load_sample)
+	lb=$(box_load_sample "$box")
 	GODOT_ROOT=$(dirname "$dir") GPU_BOX=$box GPU_TIMEOUT=${GPU_TIMEOUT:-900} \
 		"$gpu" run "$(basename "$dir")" "${hl[@]}" "${PERF_BENCH_SCENE:-res://tools/perf_bench.tscn}" -- --tag "$label" "$@" "${extra[@]}" \
 		> "$log" 2>&1 || echo "perf_bench: run exited $? (see $log)" >&2
-	la=$(load_sample)
-	record_load "$log" "$lb" "$la"
+	la=$(box_load_sample "$box")
+	box_load_record "$log" "$lb" "$la" "$box" "$([[ $release == 1 ]] && echo release || { [[ $debug == 1 ]] && echo editor-debug || echo editor; })"
 	grep -q '^PERF_BENCH_REPORT ' "$log" || { echo "perf_bench: no report in $log" >&2; tail -20 "$log" >&2; return 1; }
 	# A dead world (nobody fought) gives timings that read as a speedup: say so at once, per run (the table below
 	# then exits 3 / INVALID, and --ab will not rank it).

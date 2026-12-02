@@ -15,6 +15,8 @@
 # web: gs_game_perf_web.mjs on the game's PERF_WEB_URL, or the game's own PERF_WEB_CMD (writes a perf report v1 to $PERF_OUT), run through
 #   gpu.sh cdp-run so Chrome has real WebGL on the GPU box; PERF_WEB_UP/PERF_WEB_DOWN start and stop the server and page host around it,
 #   PERF_WEB_SERVE is the port tunnelled to the box. A game with none of them exits 3 ("web capture not wired"), never a fake report.
+# The report carries "box_load" (gs_game_box_load.sh: loadavg before/after, godot/heavy procs, GPU %, binary, noisy flag) so runs on a
+# busy box are not compared as if the box were idle; the client bench's own sample is used, server and web runs are sampled here.
 # Exit: 0 report written, 2 bad arguments, 3 not supported, 4 software renderer, 1 run failed. The report path is the last stdout line.
 # Environment: PERF_GAME (game_id), PERF_BENCH (default tools/perf_bench.sh), PERF_TIMEOUT (default 900 s), PERF_WARMUP (default 8 s),
 # PERF_BOX (default staging02), PERF_BENCH_ARGS (extra bench args), PERF_BUDGET_MS (server spike threshold, default 16.7).
@@ -43,6 +45,8 @@ warm=${PERF_WARMUP:-8}
 tmo=${PERF_TIMEOUT:-900}
 [[ -n $out ]] || out="$here/.godot/perf-report-$game-$platform-$role.json"
 mkdir -p "$(dirname "$out")"
+# shellcheck source=gs_game_box_load.sh
+. "$(dirname "$0")/gs_game_box_load.sh"
 log="${out%.json}.log"
 : > "$log"
 
@@ -62,6 +66,26 @@ if not rep.get("game_id"):
 rep["platform"] = platform
 rep["role"] = role
 json.dump(rep, open(out, "w"), indent=1)
+PY
+}
+
+# The box the run loads: the GPU box for a client or web run, this machine for the headless server.
+load_box=$box; [[ $platform == native && $role == server ]] && load_box=local
+load_before=$(box_load_sample "$load_box")
+# Records the after-sample unless the bench already logged one, then copies the log's PERF_BENCH_LOAD into report $1 as box_load.
+stamp_load() {
+	grep -q '^PERF_BENCH_LOAD ' "$log" || box_load_record "$log" "$load_before" "$(box_load_sample "$load_box")" "$load_box" \
+		"$([[ $platform == web ]] && echo web || echo editor)"
+	python3 -I - "$log" "$1" <<'PY'
+import json, sys
+rec = None
+for line in open(sys.argv[1], errors="replace"):
+    if line.startswith("PERF_BENCH_LOAD "):
+        rec = json.loads(line[len("PERF_BENCH_LOAD "):])
+rep = json.load(open(sys.argv[2]))
+if rec:
+    rep["box_load"] = rec
+    json.dump(rep, open(sys.argv[2], "w"), indent=1)
 PY
 }
 
@@ -102,13 +126,14 @@ case "$platform/$role" in
 		serve=(); [[ -z ${PERF_WEB_SERVE:-} ]] || serve=(--serve "$PERF_WEB_SERVE")
 		GPU_TIMEOUT=$tmo GPU_BOX=$box bash "${GPU_SH:-/home/gamedev/godot/gs-bootstrap/tools/gpu.sh}" cdp-run "${serve[@]}" -- bash -c "$webcmd" >> "$log" 2>&1; wrc=$?
 		[[ -z ${PERF_WEB_DOWN:-} ]] || (cd "$here" && bash -c "$PERF_WEB_DOWN") >> "$log" 2>&1 || true
-		[[ -s $out ]] && { echo "$out"; exit 0; }
+		[[ -s $out ]] && { stamp_load "$out"; echo "$out"; exit 0; }
 		(( wrc == 4 )) && { echo "perf: refusing a software renderer in the web capture" >&2; exit 4; }
 		echo "perf: web capture wrote no report (exit $wrc)" >&2; tail -15 "$log" >&2; exit 1
 		;;
 esac
 
 extract || { echo "perf: no PERF_REPORT_V1 in $log" >&2; tail -15 "$log" >&2; exit 1; }
+stamp_load "$out"
 if [[ $platform == native && $role == client ]]; then
 	gpu=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("gpu",""))' "$out")
 	if [[ -z $gpu ]] || echo "$gpu" | grep -qiE 'llvmpipe|swiftshader|software|softpipe'; then
