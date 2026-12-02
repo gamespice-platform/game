@@ -87,17 +87,33 @@ def inert_note(head):
     return ""
 
 
+# Engine stderr that can land inside the one long report line (stdout and stderr share the log, unbuffered).
+STDERR_MARKERS = ("PERF_", "ERROR:", "WARNING:", "USER ERROR:", "USER WARNING:", "SCRIPT ERROR:", "   at:", "gpu")
+
+
+def strip_spliced_stderr(line):
+    """The line up to the first stderr message written into it without a newline before it (an exit-time
+    `ERROR: Pages in use exist at exit in PagedAllocator: ...` lands mid-line, its `at:` line and the rest of the
+    report follow on later lines); the line as is when nothing was spliced in."""
+    cut = len(line)
+    for marker in STDERR_MARKERS[1:6]:
+        at = line.find(marker)
+        if 0 < at < cut:
+            cut = at
+    return line[:cut]
+
+
 def parse_report(first, after):
-    """The report JSON; when the engine's stderr (a leaked-texture ERROR and its `at:` line, other PERF_ lines) landed in the middle of the one long line, the rest of it is a later stray line: join the stray lines on until it parses."""
+    """The report JSON; when the engine's stderr (a leaked-texture ERROR and its `at:` line, other PERF_ lines) landed in the middle of the one long line, the rest of it is a later stray line: drop the stderr text spliced into the line and join the stray lines on until it parses."""
     try:
         return json.loads(first)
     except json.JSONDecodeError:
         pass
-    joined = first
+    joined = strip_spliced_stderr(first)
     for line in after:
-        if line.startswith(("PERF_", "ERROR:", "WARNING:", "   at:", "gpu")):
+        if line.startswith(STDERR_MARKERS):
             continue
-        joined += line
+        joined += strip_spliced_stderr(line)
         try:
             return json.loads(joined)
         except json.JSONDecodeError:

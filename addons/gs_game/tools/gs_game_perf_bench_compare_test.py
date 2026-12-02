@@ -65,6 +65,28 @@ class CutReport(unittest.TestCase):
             rows = compare.load(path)[3]
         self.assertIn("fc.bot_brain", rows)
 
+    def test_stderr_spliced_without_a_newline_is_dropped(self):
+        # The exit-time PagedAllocator ERROR is written into the sidecar line with no newline before it;
+        # its `at:` line and the rest of the JSON follow on their own lines (staging02 release logs, 2026-12-02).
+        whole = json.dumps(_report("fc."))
+        side = json.dumps({"nodes_added": 100, "nodes_added_per_tick": 1.0, "movers": 9, "window": [11.0, 52.0, 648.0]})
+        cut = side.index("52.0")
+        log = ("PERF_BENCH_REPORT " + whole + "\n"
+               "PERF_BENCH_SIDECAR " + side[:cut] + "ERROR: Pages in use exist at exit in PagedAllocator: 25Versatile\n"
+               "   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)\n" + side[cut:] + "\n")
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "r.log")
+            with open(path, "w") as f:
+                f.write(log)
+            got = compare.load(path)
+        self.assertIn("fc.bot_brain", got[3])
+        self.assertEqual(got[2]["nodes_added"], 100)
+        self.assertEqual(got[2]["movers"], 9)
+
+    def test_strip_spliced_stderr_keeps_a_clean_line(self):
+        self.assertEqual(compare.strip_spliced_stderr('{"a":1}'), '{"a":1}')
+        self.assertEqual(compare.strip_spliced_stderr('{"a":[1,WARNING: x'), '{"a":[1,')
+
 
 def _log(d, load1, cores, binary="release"):
     rec = {"box": "staging02", "binary": binary,
