@@ -406,13 +406,14 @@ func _clip(item: String, clip: String) -> void:
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)
-		_save(dir, "o", i, _overview_view)
-		# Behind-right shows the player as everyone else sees them: the first-person body has no head or arms on purpose.
+		# Behind-right and the overview show the player as everyone else sees them: the first-person body has no head or arms on purpose,
+		# and its viewmodel would float in their view.
 		_third_person(true)
 		await _seconds(BEHIND_WAIT)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "t", i, _behind_view)
+		_save(dir, "o", i, _overview_view)
 		_third_person(false)
 		_clear_toast()
 		await _seconds(FRAME_GAP)
