@@ -185,6 +185,8 @@ func _cameras() -> void:
 	var cut_only: Array[Vector3] = [Vector3(0, 1.5, 3.0)]
 	pick = Placement.choose(me, target, cut_only, 1.2)
 	_check(int(pick.index) == 0 and bool(pick.clear), "with no whole arm the cut one is still used (%s)" % pick)
+	var wide: Dictionary = Placement.widest(me, target, 3.0, 0.4)
+	_check(int(wide.index) != 0 and float(wide.length) > 2.9, "the widest heading is not the one into the wall (%s)" % wide)
 	wall.free()
 	var head := MeshInstance3D.new()
 	var bm := BoxMesh.new()

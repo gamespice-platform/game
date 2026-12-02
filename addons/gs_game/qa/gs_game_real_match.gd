@@ -13,6 +13,9 @@ extends SceneTree
 const FRAMES := 30
 const FRAME_GAP := 0.1
 const BEHIND_WAIT := 0.2
+## An outside camera kept closer than this (metres, times _body_scale) to the chest is inside the player's own head: every planned spot was cut
+## (a cabin, a corridor), so it looks along the most open heading instead (Placement.widest).
+const INSIDE := 0.9
 ## The opponent camera (the rubric's third view): how far in front of the player it stands and at what height, so the player's face,
 ## arms and gun are seen as an opponent sees them.
 const OPPONENT_OUT := 3.5
@@ -471,7 +474,9 @@ func _place_outside(me: Node) -> void:
 	var pick: Dictionary = Placement.choose(body, target, spots.slice(0, 2), 1.2 * sc)
 	if not bool(pick.clear):
 		pick = Placement.choose(body, target, spots, 1.2 * sc)
-	if order[int(pick.index)] < 2:
+	if float(pick.length) < INSIDE * sc:
+		pick = Placement.widest(body, target, 3.0 * sc, 0.4 * sc)
+	elif order[int(pick.index)] < 2:
 		_spot = order[int(pick.index)]
 	_aim(behind_camera, pick.at, target)
 	# The opponent stands in front at head height looking back at the player, swung aside, then raised, then (boxed in) above-behind;
@@ -488,7 +493,9 @@ func _place_outside(me: Node) -> void:
 		front.append(feet + turn * (v * sc))
 	var opp: Dictionary = Placement.choose(body, target, front, 2.0 * sc)
 	var k := int(opp.index)
-	if k < 2 * yaws.size():
+	if float(opp.length) < INSIDE * sc:
+		opp = Placement.widest(body, target, OPPONENT_OUT * sc, 0.4 * sc)
+	elif k < 2 * yaws.size():
 		_front = OPPONENT_YAWS.find(yaws[k % yaws.size()])
 	_aim(opponent_camera, opp.at, target)
 	opponent_camera.far = 400.0

@@ -111,6 +111,22 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 	return fallback if not fallback.is_empty() else longest
 
 
+## The longest spring arm from [param target] out along [param count] headings round it, [param out] metres away and [param up] above:
+## {"at", "index", "clear": false, "length"}. The last resort when every planned spot is cut to inside the player's own head (a cabin,
+## a corridor): the open way along the room still shows the player.
+static func widest(me: Node3D, target: Vector3, out: float, up: float, count: int = 8) -> Dictionary:
+	var space := me.get_world_3d().direct_space_state
+	var exclude := body_rids(me)
+	var best := {}
+	for i in count:
+		var a := TAU * float(i) / float(count)
+		var at := arm(space, target, target + Vector3(sin(a) * out, up, cos(a) * out), exclude)
+		var length := at.distance_to(target)
+		if best.is_empty() or length > float(best.length):
+			best = {"at": at, "index": i, "clear": false, "length": length}
+	return best
+
+
 ## Whether a collider lies within DROP below [param at].
 static func over_ground(space: PhysicsDirectSpaceState3D, at: Vector3, exclude: Array[RID]) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * DROP)
