@@ -2,7 +2,7 @@ extends Node
 
 ## The world-doc editor of GSGameMapEditMode (Shift+F9): opens a converted map's world json, picks spawns, control points, volumes and entities from a ray, places, moves, turns, re-teams, resizes and tags them with modes, undoes and redoes, runs the check overlay, exports the edits file (merged with the one already there, or replacing it), reopens with the edits applied, refuses a file that no longer applies, and draws the 1080p panel. Skips when GameSpice Spawn is not linked.
 
-const CHECKS := 65
+const CHECKS := 66
 const ROOT := "user://map_world_edit_test"
 const EditWorld := preload("res://addons/gs_game/runtime/gs_game_map_edit_world.gd")
 const EditPanel := preload("res://addons/gs_game/runtime/gs_game_map_edit_world_panel.gd")
@@ -118,6 +118,7 @@ func _edits(ed: Node3D) -> void:
 	var it: Dictionary = ed.selected_item()
 	var r := deg_to_rad(float(it.get("yaw", 0.0)))
 	_check(key == "spawns+1" and ed.sel_key == key, "a placed spawn is added and selected")
+	_check(str(ed.summary()["status"]).begins_with("added new spawn 1 (") and not str(ed.summary()["status"]).contains("+"), "the status names the new spawn, not its raw key: " + str(ed.summary()["status"]))
 	_check(ed.marker != null and ed.marker.visible and ed.marker.position.is_equal_approx(Vector3(3, 0, 3)), "the selection marker stands on the placed spawn")
 	_check(Vector3(-sin(r), 0.0, -cos(r)).is_equal_approx(Vector3(1, 0, 0)), "a placed spawn faces the way the player looked")
 	ed.toggle_tag(0)
@@ -216,9 +217,9 @@ func _panel(ed: Node3D) -> void:
 	ed.select("spawns", "spawns#2")
 	_check(panel.label("title").text.begins_with("WORLD EDIT  t1") and panel.label("title").text.ends_with("*"), "the panel names the map and marks unsaved changes")
 	_check(panel.label("tags").text.replace(" ", " ").contains("1 ffa [on]"), "the panel shows the spawn's tags with their keys")
-	_check(panel.label("selected").text.contains("spawns#2"), "the panel describes the selection")
+	_check(panel.label("selected").text.contains("spawn 3 ("), "the panel describes the selection")
 	_check(panel.label("title").get_theme_font_size(&"font_size") >= 20, "titles are readable at 1080p")
-	_check(panel.label("history").text.begins_with("undo ") and not panel.label("history").text.contains("%"), "the history line is formatted")
+	_check(panel.label("history").text.begins_with("undo steps ") and not panel.label("history").text.contains("%"), "the history line is formatted")
 	layer.queue_free()
 
 

@@ -71,7 +71,7 @@ The same node also edits a converted map's world json (`worlds/<id>/<id>.json`, 
 | File | What it holds |
 | --- | --- |
 | `runtime/gs_game_map_edit_world.gd` | The editor: it opens the doc after applying an existing `edits.json`, and drives GameSpice Spawn's check view as gizmos. It holds the edit verbs, mode tags, the check overlay (V, with `,` and `.` to change mode), undo and redo (no cap by default), the export and the key map. |
-| `runtime/gs_game_map_edit_world_panel.gd` | The right-edge panel. Body text is 19 px at 1080p; it redraws on `changed` and scrolls with no line cap. |
+| `runtime/gs_game_map_edit_world_panel.gd` | The right-edge panel. Body text is 19 px at 1080p; it redraws on `changed` and scrolls with no line cap. Items are named by `name_of(list, key)` (GameSpice Spawn's `GSSpawnCheckView.label_of`: "spawn 3 (red)", "new spawn 1 (any team)", "point A", "regen 1"), never by raw doc keys, and the history line reads "undo steps, redo steps, records edited". |
 | `runtime/gs_game_map_edit_world_pick.gd` | Ray picking of points and volume boxes. |
 | `runtime/gs_game_map_edit_world_export.gd` | Where `edits.json` goes and what is written to it. It is written beside the world, or under `user://world_edits/<id>/` in an exported build. The file's earlier ops are kept before this session's; Ctrl+Shift+S replaces them instead. A patch that does not apply cleanly to the world as read is refused. |
 

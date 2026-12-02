@@ -135,7 +135,7 @@ func is_open() -> bool:
 func select(list: String, key: String) -> void:
 	sel_list = list
 	sel_key = key
-	_after_edit("selected %s %s" % [LIST_NAMES.get(list, list), key] if not key.is_empty() else "nothing selected", false)
+	_after_edit("selected %s" % name_of(list, key) if not key.is_empty() else "nothing selected", false)
 
 
 func selected_item() -> Dictionary:
@@ -200,7 +200,7 @@ func place(kind: String, at: Vector3, facing: Vector3 = Vector3.FORWARD) -> Stri
 	var key := str(doc.call(&"add", list, it))
 	sel_list = list
 	sel_key = key
-	_after_edit("added %s %s" % [LIST_NAMES[list], key])
+	_after_edit("added %s" % name_of(list, key))
 	return key
 
 
@@ -322,11 +322,12 @@ func remove_selected() -> bool:
 	if doc == null or sel_key.is_empty():
 		return _refuse("select something to remove")
 	var key := sel_key
+	var what := name_of(sel_list, key)
 	if not bool(doc.call(&"remove", sel_list, key)):
-		return _refuse("cannot remove %s" % key)
+		return _refuse("cannot remove %s" % what)
 	sel_list = ""
 	sel_key = ""
-	_after_edit("removed %s" % key)
+	_after_edit("removed %s" % what)
 	return true
 
 
@@ -445,14 +446,21 @@ func summary() -> Dictionary:
 	return out
 
 
+## A readable name for an item ("spawn 3 (red)", "new spawn 1 (any team)", "point A", "regen 1"), from
+## GameSpice Spawn's [code]GSSpawnCheckView.label_of[/code]; the list and raw key on an older addon.
+func name_of(list: String, key: String) -> String:
+	if doc != null and view != null and view.has_method(&"label_of") and int(doc.call(&"index_of", list, key)) >= 0:
+		return str(view.call(&"label_of", list, key, doc.call(&"item", list, key)))
+	return "%s %s" % [LIST_NAMES.get(list, list), key]
+
+
 func _describe_selected() -> PackedStringArray:
 	var lines := PackedStringArray()
 	var it := selected_item()
 	if it.is_empty():
 		return lines
 	var p: Vector3 = _doc_script.call(&"position_of", sel_list, it)
-	# a key with "+" is one placed this session (GameSpice Spawn's new-item ids)
-	lines.append("%s  %s%s  %s" % [LIST_NAMES[sel_list], sel_key, " (new)" if sel_key.contains("+") else "", str(it.get("classname", ""))])
+	lines.append("%s  %s" % [name_of(sel_list, sel_key), str(it.get("classname", ""))])
 	lines.append("at  %.2f  %.2f  %.2f" % [p.x, p.y, p.z])
 	match sel_list:
 		"spawns":
@@ -579,7 +587,7 @@ func _apply(fields: Dictionary, what: String) -> bool:
 		return _refuse("select something first")
 	if not bool(doc.call(&"edit", sel_list, sel_key, fields)):
 		return _refuse("%s: no change" % what)
-	_after_edit("%s %s" % [what, sel_key])
+	_after_edit("%s: %s" % [name_of(sel_list, sel_key), what])
 	return true
 
 

@@ -124,7 +124,7 @@ func redraw() -> void:
 	_text("title", "WORLD EDIT  %s%s" % [str(s["map"]), "  *" if int(s.get("edits", 0)) > 0 else ""])
 	var c: Dictionary = s.get("counts", {})
 	_text("counts", "spawns %d   points %d   volumes %d   entities %d" % [int(c.get("spawns", 0)), int(c.get("control_points", 0)), int(c.get("volumes", 0)), int(c.get("entities", 0))])
-	_text("history", ("undo %d   redo %d   changes %d   placing" + NBSP + "%s") % [int(s.get("undo", 0)), int(s.get("redo", 0)), int(s.get("edits", 0)), str(s.get("entity_class", ""))])
+	_text("history", ("undo steps %d   redo steps %d   records edited %d   placing:" + NBSP + "%s") % [int(s.get("undo", 0)), int(s.get("redo", 0)), int(s.get("edits", 0)), str(s.get("entity_class", ""))])
 	var sel: PackedStringArray = s.get("selected", PackedStringArray())
 	var bad: PackedStringArray = s.get("bad_selected", PackedStringArray())
 	var sel_text := "nothing selected" if sel.is_empty() else "\n".join(sel)
