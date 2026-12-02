@@ -1,15 +1,17 @@
 extends SceneTree
 
 ## Frames of GSGameMapEditMode's world-doc editor (Shift+F9) on the suite's fixture world, for the visual judge.
-## A floor, a sun and a camera; the mode is driven by real input events pushed into the viewport (Shift+F9, a left click, P, 1, 3, V, H).
+## A floor, a sun and a camera; the mode is driven by real input events pushed into the viewport (Shift+F9, a left click, P, Q, 1, 3, V, H).
 ##   tools/map_world_edit_shot.sh                     1920x1080 into screenshots/map_world_edit/
 ##   heavy -- timeout 600 tools/map_world_edit_shot.sh   (heavy routes tools/*_shot.sh to a GPU box)
-## Files: 1_open, 2_select, 3_place_tags, 4_check, 5_keys_hidden. Exit 0 with every shot written, 2 without GameSpice Spawn, 4 for a flat frame (a null renderer), 5 when Shift+F9 did not start the editor.
+## Files: 1_open, 2_select, 3_place_tags, 4_check, 5_keys_back. Exit 0 with every shot written, 2 without GameSpice Spawn, 4 for a flat frame (a null renderer), 5 when Shift+F9 did not start the editor.
 
 const Suite := preload("res://examples/headless_map_world_edit.gd")
 
 const ROOT := "user://map_world_edit_shot"
 const OUT := "res://screenshots/map_world_edit"
+## The overview camera: from here no two gizmos of the fixture line up on screen.
+const OVERVIEW := Vector3(-4.0, 13.0, 26.0)
 
 var _camera: Camera3D = null
 var _mode: GSGameMapEditMode = null
@@ -40,7 +42,7 @@ func _run() -> void:
 	_mode.world_permit_fn = func() -> bool: return true
 	root.add_child(_mode)
 	await _settle(10)
-	_look(Vector3(-14.0, 11.0, 24.0), Vector3(1.0, 0.0, 0.0))
+	_look(OVERVIEW, Vector3(-1.0, 0.0, 0.0))
 	_press(KEY_F9, true)
 	await _settle(20)
 	if not _mode.is_world_active():
@@ -58,19 +60,22 @@ func _run() -> void:
 	await _settle(10)
 	bad = not await _shot("2_select") or bad
 	# place a spawn on the floor ahead, tag it ffa and gungame
-	_look(Vector3(-14.0, 11.0, 24.0), Vector3(-8.0, 0.0, 12.0))
+	_look(OVERVIEW, Vector3(-8.0, 0.0, 12.0))
 	_press(KEY_P)
+	# a quarter turn, so its facing arrow lies across the view rather than along its post
+	for i in 6:
+		_press(KEY_Q)
 	_press(KEY_1)
 	_press(KEY_3)
 	await _settle(10)
 	bad = not await _shot("3_place_tags") or bad
-	_look(Vector3(-14.0, 11.0, 24.0), Vector3(1.0, 0.0, 0.0))
+	_look(OVERVIEW, Vector3(-1.0, 0.0, 0.0))
 	_press(KEY_V)
 	await _settle(10)
 	bad = not await _shot("4_check") or bad
 	_press(KEY_H)
 	await _settle(10)
-	bad = not await _shot("5_keys_hidden") or bad
+	bad = not await _shot("5_keys_back") or bad
 	quit(4 if bad else 0)
 
 

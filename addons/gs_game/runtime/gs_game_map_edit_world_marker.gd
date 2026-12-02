@@ -2,8 +2,8 @@ extends Node3D
 
 ## The world-doc editor's selection marker: a solid ring on the ground and a beam up through the selected item, drawn over the level (no depth test) in [member color], so the selection reads at 1080p and through walls. GameSpice Spawn's check view draws the item itself in thin lines; this only says which one is selected. Moved by [method show_at] on each edit, never per frame.
 
-## Ring and beam colour.
-@export var color := Color(1.0, 0.82, 0.2, 0.9)
+## Ring and beam colour: white like the selected label, apart from every team, state and point colour.
+@export var color := Color(1.0, 1.0, 1.0, 0.9)
 ## Ring radius in metres (outer edge).
 @export var ring_radius := 0.7
 ## Beam height in metres.

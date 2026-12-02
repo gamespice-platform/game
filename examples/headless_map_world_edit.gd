@@ -2,7 +2,7 @@ extends Node
 
 ## The world-doc editor of GSGameMapEditMode (Shift+F9): opens a converted map's world json, picks spawns, control points, volumes and entities from a ray, places, moves, turns, re-teams, resizes and tags them with modes, undoes and redoes, runs the check overlay, exports the edits file (merged with the one already there, or replacing it), reopens with the edits applied, refuses a file that no longer applies, and draws the 1080p panel. Skips when GameSpice Spawn is not linked.
 
-const CHECKS := 66
+const CHECKS := 71
 const ROOT := "user://map_world_edit_test"
 const EditWorld := preload("res://addons/gs_game/runtime/gs_game_map_edit_world.gd")
 const EditPanel := preload("res://addons/gs_game/runtime/gs_game_map_edit_world_panel.gd")
@@ -77,7 +77,7 @@ func _run() -> void:
 	_history(ed)
 	_keys(ed)
 	_check_overlay(ed)
-	_panel(ed)
+	await _panel(ed)
 	_export(ed)
 	ed.queue_free()
 	await get_tree().process_frame
@@ -118,7 +118,7 @@ func _edits(ed: Node3D) -> void:
 	var it: Dictionary = ed.selected_item()
 	var r := deg_to_rad(float(it.get("yaw", 0.0)))
 	_check(key == "spawns+1" and ed.sel_key == key, "a placed spawn is added and selected")
-	_check(str(ed.summary()["status"]).begins_with("added new spawn 1 (") and not str(ed.summary()["status"]).contains("+"), "the status names the new spawn, not its raw key: " + str(ed.summary()["status"]))
+	_check(str(ed.summary()["status"]).begins_with("added spawn ") and str(ed.summary()["status"]).ends_with(", new)") and not str(ed.summary()["status"]).contains("+"), "the status names the new spawn, not its raw key: " + str(ed.summary()["status"]))
 	_check(ed.marker != null and ed.marker.visible and ed.marker.position.is_equal_approx(Vector3(3, 0, 3)), "the selection marker stands on the placed spawn")
 	_check(Vector3(-sin(r), 0.0, -cos(r)).is_equal_approx(Vector3(1, 0, 0)), "a placed spawn faces the way the player looked")
 	ed.toggle_tag(0)
@@ -214,13 +214,37 @@ func _panel(ed: Node3D) -> void:
 	var panel := EditPanel.new()
 	layer.add_child(panel)
 	panel.attach(ed)
+	# the headless window is tiny: give the panel its 1080p height
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(panel.width, 1048.0)
 	ed.select("spawns", "spawns#2")
 	_check(panel.label("title").text.begins_with("WORLD EDIT  t1") and panel.label("title").text.ends_with("*"), "the panel names the map and marks unsaved changes")
 	_check(panel.label("tags").text.replace(" ", " ").contains("1 ffa [on]"), "the panel shows the spawn's tags with their keys")
 	_check(panel.label("selected").text.contains("spawn 3 ("), "the panel describes the selection")
-	_check(panel.label("title").get_theme_font_size(&"font_size") >= 20, "titles are readable at 1080p")
 	_check(panel.label("history").text.begins_with("undo steps ") and not panel.label("history").text.contains("%"), "the history line is formatted")
+	ed.set_check(true)
+	ed.changed.emit()
+	await _frames(3)
+	var folded: int = panel.fitted_font_size()
+	ed.help_shown = true
+	ed.changed.emit()
+	await _frames(3)
+	var unfolded: int = panel.fitted_font_size()
+	print("panel fit: keys folded %d px, keys shown %d px, panel %s, card %s" % [folded, unfolded, panel.size, panel._card.get_combined_minimum_size()])
+	_check(panel.font_size + 4 >= 20 and panel.label("title").get_theme_font_size(&"font_size") == panel.fitted_font_size() + 4, "titles are readable at 1080p and 4 px over the fitted body")
+	_check(folded == unfolded, "hiding the keys (H) keeps the text size (%d, %d)" % [folded, unfolded])
+	var rows: String = panel.findings_text()
+	_check(not rows.is_empty() and rows.split("\n")[0].begins_with("\u2022 "), "each finding is its own bulleted row (%s)" % rows.get_slice("\n", 0))
+	var ex: Variant = ed.view.get(&"_exclude") if ed.view != null else null
+	_check(not ed.view.has_method(&"set_screen_exclude") or (ex is Array and (ex as Array).size() == 1), "the panel tells the view where it is, so no label is drawn under it")
+	_check(panel._card.get_combined_minimum_size().y <= panel.size.y or unfolded == panel.min_font_size, "the card fits the panel unless it is at min_font_size")
+	_check(panel.fitted_font_size() >= panel.min_font_size and panel.fitted_font_size() <= panel.font_size, "the panel fits its text between min_font_size and font_size")
 	layer.queue_free()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
 
 
 func _export(ed: Node3D) -> void:

@@ -309,7 +309,7 @@ func toggle_tag(index: int) -> bool:
 		modes.append(tag)
 	else:
 		modes.remove_at(modes.find(tag))
-	return _apply({"modes": Array(modes) if not modes.is_empty() else null}, "mode %s %s on" % [tag, "added" if on else "removed"])
+	return _apply({"modes": Array(modes) if not modes.is_empty() else null}, "%s %s" % [tag, "on" if on else "off"])
 
 
 func clear_tags() -> bool:
@@ -446,11 +446,15 @@ func summary() -> Dictionary:
 	return out
 
 
-## A readable name for an item ("spawn 3 (red)", "new spawn 1 (any team)", "point A", "regen 1"), from
-## GameSpice Spawn's [code]GSSpawnCheckView.label_of[/code]; the list and raw key on an older addon.
+## A readable name for an item ("spawn 3 (red)", "spawn 4 (any team, new)", "point A", "regen 1"), from
+## GameSpice Spawn's [code]GSSpawnCheckView.label_of[/code] (given the doc, so new items number after
+## the loaded ones); the list and raw key on an older addon.
 func name_of(list: String, key: String) -> String:
 	if doc != null and view != null and view.has_method(&"label_of") and int(doc.call(&"index_of", list, key)) >= 0:
-		return str(view.call(&"label_of", list, key, doc.call(&"item", list, key)))
+		var it: Variant = doc.call(&"item", list, key)
+		if view.get_method_argument_count(&"label_of") >= 4:
+			return str(view.call(&"label_of", list, key, it, doc))
+		return str(view.call(&"label_of", list, key, it))
 	return "%s %s" % [LIST_NAMES.get(list, list), key]
 
 
