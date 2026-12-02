@@ -20,7 +20,7 @@ const KEYS := [
 	["H", "hide these keys"],
 ]
 const NBSP := " "
-const BG := Color(0.06, 0.07, 0.09, 0.95)
+const BG := Color(0.06, 0.07, 0.09, 1.0)
 const TITLE := Color(1.0, 0.85, 0.35)
 const DIM := Color(0.72, 0.75, 0.8)
 const ON := Color(0.35, 0.9, 0.45)
@@ -142,6 +142,12 @@ func redraw() -> void:
 	_key_grid.visible = help
 
 
+## An item's readable name from its doc key ("spawns#1" -> "spawn 2 (blue)"), through the editor's [code]name_of[/code].
+func _name(key: String) -> String:
+	var list := key.get_slice("#", 0).get_slice("+", 0)
+	return str(editor.call(&"name_of", list, key)) if editor.has_method(&"name_of") else key
+
+
 func _tags_text(s: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for t: Variant in s.get("tags", []) as Array:
@@ -179,7 +185,11 @@ func _check_text(s: Dictionary) -> void:
 			break
 		var fd := f as Dictionary
 		var fkey := str(fd.get("key", ""))
-		lines.append(str(fd.get("message", "")) if fkey.is_empty() else "%s  %s" % [fkey, str(fd.get("message", ""))])
+		var msg := str(fd.get("message", ""))
+		var other := str(fd.get("other", ""))
+		if not other.is_empty():
+			msg = msg.replace(other, _name(other))
+		lines.append(msg if fkey.is_empty() else "%s  %s" % [_name(fkey), msg])
 	var skipped: PackedStringArray = s.get("skipped", PackedStringArray())
 	if not skipped.is_empty():
 		lines.append("skipped: " + ", ".join(skipped))
