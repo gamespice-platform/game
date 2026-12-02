@@ -195,6 +195,16 @@ func _cameras() -> void:
 	_check(half.is_equal_approx(target + Vector3(0.0, 0.95, 0.0)), "a side change glides through the halfway offset (%s)" % half)
 	var wide: Dictionary = Placement.widest(me, target, 3.0, 0.4)
 	_check(int(wide.index) != 0 and float(wide.length) > 2.9, "the widest heading is not the one into the wall (%s)" % wide)
+	# Hysteresis: the previous spot (3 m behind) stays while it is as good as the best; a wall in its way, or a turn past
+	# KEEP_ANGLE, sends the camera to a fresh spot.
+	var fresh: Array[Vector3] = [Vector3(3, 1.5, 0), Vector3(-3, 1.5, 0)]
+	pick = Placement.choose(me, target, fresh, 1.2, Vector3(0, 0.4, -3))
+	_check(bool(pick.get("kept", false)), "the previous spot is kept over a fresh best (%s)" % pick)
+	pick = Placement.choose(me, target, fresh, 1.2, Vector3(0, 0.4, 3.0))
+	_check(not bool(pick.get("kept", false)), "a previous spot the wall pulls in is not kept (%s)" % pick)
+	pick = Placement.choose(me, target, [Vector3(3, 1.5, 0)] as Array[Vector3], 1.2, Vector3(-3, 0.4, 0))
+	_check(not bool(pick.get("kept", false)), "a previous spot on the far side of a turn is not kept (%s)" % pick)
+	_check(Placement.heading_angle(Vector3(1, 0, 0), Vector3(0, 5, 1)) > 1.5, "heading_angle looks from above")
 	wall.free()
 	var head := MeshInstance3D.new()
 	var bm := BoxMesh.new()

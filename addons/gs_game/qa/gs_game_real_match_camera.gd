@@ -18,6 +18,8 @@ const DROP := 8.0
 const ROOM := 0.8
 ## A glide from last frame's offset to the chosen one is skipped under this distance (metres, times the body scale): nothing to smooth.
 const GLIDE_MIN := 0.8
+## How far (radians seen from above) the previous camera spot may lie from the first planned spot and still be kept by choose().
+const KEEP_ANGLE := 1.9
 
 
 ## Whether [param point] lies in any of [param boxes].
@@ -89,13 +91,33 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 ## with an arm the map cuts short but at least [param min_len] long; 2 whole but pressed against terrain; 3 cut and pressed; then ("clear" false)
 ## the first the arm keeps long enough, else the longest arm. A whole arm wins over a cut one (a camera stopped half a metre from a cliff shows the
 ## cliff magnified across half the frame), and one with room around it wins over one pressed into a slope or a wall.
-static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float) -> Dictionary:
+##
+## [param prev_off] (the camera's offset from the target last frame, INF for none) gives hysteresis: a road that hugs a cliff leaves every fresh
+## heading in a different tier from one frame to the next, and taking the best each frame pops the camera from side to side. The previous
+## spot stays when it is still clear and no more than one tier worse than the best, within KEEP_ANGLE of the first spot's heading (so a turn
+## of the player still brings the camera round); its "index" is the spot nearest its heading and "kept" is true.
+static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float, prev_off: Vector3 = Vector3.INF) -> Dictionary:
 	var space := me.get_world_3d().direct_space_state
 	var world := me.get_world_3d()
 	var exclude := body_rids(me)
 	var tiers: Array[Dictionary] = [{}, {}, {}, {}]
 	var fallback := {}
 	var longest := {}
+	var prev_tier := -1
+	var prev_pick := {}
+	if prev_off != Vector3.INF and not spots.is_empty() and heading_angle(prev_off, spots[0] - target) <= KEEP_ANGLE:
+		var prev_at := arm(space, target, target + prev_off, exclude)
+		var prev_len := prev_at.distance_to(target)
+		var prev_boxes := drawn_boxes(world, target, prev_at, me)
+		if prev_len >= min_len and over_ground(space, prev_at, exclude) and not occupied(prev_at, prev_boxes) and not segment_hits(prev_at, target, prev_boxes):
+			var whole := prev_len >= WHOLE * prev_off.length()
+			var roomy := room(space, prev_at, exclude) >= ROOM
+			prev_tier = (0 if whole else 1) if roomy else (2 if whole else 3)
+			var near := 0
+			for j in spots.size():
+				if heading_angle(prev_off, spots[j] - target) < heading_angle(prev_off, spots[near] - target):
+					near = j
+			prev_pick = {"at": prev_at, "index": near, "clear": true, "length": prev_len, "kept": true}
 	for i in spots.size():
 		var at := arm(space, target, spots[i], exclude)
 		var length := at.distance_to(target)
@@ -110,14 +132,29 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 			var tier := (0 if whole else 1) if roomy else (2 if whole else 3)
 			if tiers[tier].is_empty():
 				tiers[tier] = {"at": at, "index": i, "clear": true, "length": length}
-			if tier == 0:
-				return tiers[0]
+			if tier == 0 and prev_tier != 0:
+				break
 		elif fallback.is_empty():
 			fallback = {"at": at, "index": i, "clear": false, "length": length}
-	for t in tiers:
-		if not t.is_empty():
-			return t
+	var best_tier := -1
+	for t in 4:
+		if not tiers[t].is_empty():
+			best_tier = t
+			break
+	if prev_tier >= 0 and (best_tier < 0 or prev_tier <= best_tier + 1):
+		return prev_pick
+	if best_tier >= 0:
+		return tiers[best_tier]
 	return fallback if not fallback.is_empty() else longest
+
+
+## The angle (radians) between two offsets seen from above; 0 when either has no horizontal part.
+static func heading_angle(a: Vector3, b: Vector3) -> float:
+	var h1 := Vector2(a.x, a.z)
+	var h2 := Vector2(b.x, b.z)
+	if h1.length_squared() < 1e-6 or h2.length_squared() < 1e-6:
+		return 0.0
+	return absf(h1.angle_to(h2))
 
 
 ## The camera's spot for this frame: [param want] (from [method choose]) reached from last frame's offset [param prev_off] (the camera's
