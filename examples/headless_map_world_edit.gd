@@ -2,7 +2,7 @@ extends Node
 
 ## The world-doc editor of GSGameMapEditMode (Shift+F9): opens a converted map's world json, picks spawns, control points, volumes and entities from a ray, places, moves, turns, re-teams, resizes and tags them with modes, undoes and redoes, runs the check overlay, exports the edits file (merged with the one already there, or replacing it), reopens with the edits applied, refuses a file that no longer applies, and draws the 1080p panel. Skips when GameSpice Spawn is not linked.
 
-const CHECKS := 63
+const CHECKS := 65
 const ROOT := "user://map_world_edit_test"
 const EditWorld := preload("res://addons/gs_game/runtime/gs_game_map_edit_world.gd")
 const EditPanel := preload("res://addons/gs_game/runtime/gs_game_map_edit_world_panel.gd")
@@ -118,6 +118,7 @@ func _edits(ed: Node3D) -> void:
 	var it: Dictionary = ed.selected_item()
 	var r := deg_to_rad(float(it.get("yaw", 0.0)))
 	_check(key == "spawns+1" and ed.sel_key == key, "a placed spawn is added and selected")
+	_check(ed.marker != null and ed.marker.visible and ed.marker.position.is_equal_approx(Vector3(3, 0, 3)), "the selection marker stands on the placed spawn")
 	_check(Vector3(-sin(r), 0.0, -cos(r)).is_equal_approx(Vector3(1, 0, 0)), "a placed spawn faces the way the player looked")
 	ed.toggle_tag(0)
 	ed.toggle_tag(2)
@@ -191,7 +192,9 @@ func _keys(ed: Node3D) -> void:
 
 func _check_overlay(ed: Node3D) -> void:
 	ed.check_ray_fn = func(_a: Vector3, _b: Vector3) -> bool: return false
+	ed.help_shown = true
 	ed.handle_key(_key(KEY_V))
+	_check(not ed.help_shown, "V folds the key list away so the findings fit")
 	var findings: Array = ed.check.get("findings", [])
 	_check(ed.check_on and not findings.is_empty(), "V turns the check on; a 4-spawn map has findings")
 	var rules: Dictionary = ed.summary()["rules"]

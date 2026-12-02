@@ -20,7 +20,7 @@ const KEYS := [
 	["H", "hide these keys"],
 ]
 const NBSP := " "
-const BG :=Color(0.06, 0.07, 0.09, 0.86)
+const BG := Color(0.06, 0.07, 0.09, 0.95)
 const TITLE := Color(1.0, 0.85, 0.35)
 const DIM := Color(0.72, 0.75, 0.8)
 const ON := Color(0.35, 0.9, 0.45)
@@ -157,7 +157,7 @@ func _check_text(s: Dictionary) -> void:
 	var mode := str(s.get("check_mode", ""))
 	var mode_name := mode if not mode.is_empty() else "every mode"
 	if not bool(s.get("check_on", false)):
-		_text("check", "check off (V)   mode %s" % mode_name)
+		_text("check", "check overlay off (V)   checks: %s" % mode_name)
 		_color("check", DIM)
 		_text("findings", "")
 		return
@@ -178,7 +178,8 @@ func _check_text(s: Dictionary) -> void:
 			lines.append("... %d more" % (findings.size() - finding_lines))
 			break
 		var fd := f as Dictionary
-		lines.append("%s  %s" % [str(fd.get("key", "")), str(fd.get("message", ""))])
+		var fkey := str(fd.get("key", ""))
+		lines.append(str(fd.get("message", "")) if fkey.is_empty() else "%s  %s" % [fkey, str(fd.get("message", ""))])
 	var skipped: PackedStringArray = s.get("skipped", PackedStringArray())
 	if not skipped.is_empty():
 		lines.append("skipped: " + ", ".join(skipped))

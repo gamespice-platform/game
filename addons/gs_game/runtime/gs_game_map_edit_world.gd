@@ -9,6 +9,7 @@ const CHECK_SCRIPT := SPAWN_EDIT + "gs_spawn_world_check.gd"
 const VIEW_SCRIPT := SPAWN_EDIT + "gs_spawn_check_view.gd"
 const Pick := preload("gs_game_map_edit_world_pick.gd")
 const Export := preload("gs_game_map_edit_world_export.gd")
+const Marker := preload("gs_game_map_edit_world_marker.gd")
 const LISTS: PackedStringArray = ["spawns", "control_points", "volumes", "entities"]
 const LIST_NAMES := {"spawns": "spawn", "control_points": "control point", "volumes": "volume", "entities": "entity"}
 const TEAMS: PackedStringArray = ["any", "red", "blue"]
@@ -52,6 +53,8 @@ var nav_fn: Callable = Callable()
 ## The open GSSpawnWorldDoc (duck-typed), or null.
 var doc: RefCounted = null
 var view: Node3D = null
+## The selection marker (gs_game_map_edit_world_marker.gd), made with the view.
+var marker: Node3D = null
 var world_path := ""
 var map_id := ""
 var sel_list := ""
@@ -114,6 +117,9 @@ func open(path: String, id: String = "") -> String:
 		view = (load(VIEW_SCRIPT) as Script).new()
 		view.name = "WorldEditView"
 		add_child(view)
+	if marker == null:
+		marker = Marker.new()
+		add_child(marker)
 	sel_list = ""
 	sel_key = ""
 	_after_edit("opened %s%s" % [path.get_file(), note])
@@ -298,11 +304,12 @@ func toggle_tag(index: int) -> bool:
 		return _refuse("no mode tag %d" % (index + 1))
 	var modes: PackedStringArray = _doc_script.call(&"modes_of", selected_item())
 	var tag := mode_tags[index]
-	if modes.has(tag):
-		modes.remove_at(modes.find(tag))
-	else:
+	var on := not modes.has(tag)
+	if on:
 		modes.append(tag)
-	return _apply({"modes": Array(modes) if not modes.is_empty() else null}, "modes")
+	else:
+		modes.remove_at(modes.find(tag))
+	return _apply({"modes": Array(modes) if not modes.is_empty() else null}, "mode %s %s on" % [tag, "added" if on else "removed"])
 
 
 func clear_tags() -> bool:
@@ -348,7 +355,10 @@ func cycle_entity_class(step: int = 1) -> void:
 
 # --- validation overlay ---
 
+## Turning the overlay on also folds the key table away (the findings need the room at 1080p); H brings it back.
 func set_check(on: bool) -> void:
+	if on and not check_on:
+		help_shown = false
 	check_on = on
 	if not on:
 		check = {}
@@ -441,7 +451,8 @@ func _describe_selected() -> PackedStringArray:
 	if it.is_empty():
 		return lines
 	var p: Vector3 = _doc_script.call(&"position_of", sel_list, it)
-	lines.append("%s  %s  %s" % [LIST_NAMES[sel_list], sel_key, str(it.get("classname", ""))])
+	# a key with "+" is one placed this session (GameSpice Spawn's new-item ids)
+	lines.append("%s  %s%s  %s" % [LIST_NAMES[sel_list], sel_key, " (new)" if sel_key.contains("+") else "", str(it.get("classname", ""))])
 	lines.append("at  %.2f  %.2f  %.2f" % [p.x, p.y, p.z])
 	match sel_list:
 		"spawns":
@@ -591,4 +602,7 @@ func _after_edit(what: String, recheck: bool = true) -> void:
 	if view != null:
 		view.set(&"selected", sel_key)
 		view.call(&"rebuild", doc, check if check_on else {})
+	if marker != null:
+		var it := selected_item()
+		marker.call(&"show_at", _doc_script.call(&"position_of", sel_list, it) if not it.is_empty() else Vector3.ZERO, not it.is_empty())
 	changed.emit()

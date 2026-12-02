@@ -48,8 +48,8 @@ func _run() -> void:
 		quit(5)
 		return
 	var bad := not await _shot("1_open")
-	# aim at the blue spawn's post and click
-	_look(Vector3(-14.0, 11.0, 24.0), Vector3(10.0, 0.9, 0.0))
+	# aim at the blue spawn's post from the side away from the control point, and click
+	_look(Vector3(2.0, 9.0, -14.0), Vector3(10.0, 0.9, 0.0))
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
@@ -58,7 +58,7 @@ func _run() -> void:
 	await _settle(10)
 	bad = not await _shot("2_select") or bad
 	# place a spawn on the floor ahead, tag it ffa and gungame
-	_look(Vector3(-14.0, 11.0, 24.0), Vector3(-6.0, 0.0, 8.0))
+	_look(Vector3(-14.0, 11.0, 24.0), Vector3(-8.0, 0.0, 12.0))
 	_press(KEY_P)
 	_press(KEY_1)
 	_press(KEY_3)
@@ -74,7 +74,7 @@ func _run() -> void:
 	quit(4 if bad else 0)
 
 
-## A floor with a grid-like checker, a sun and an environment, so the gizmos sit on something.
+## A floor with a sharp checker and a collision plane (for the check overlay's floor rays), a sun and an environment, so the gizmos sit on something.
 func _stage() -> Node3D:
 	var world := Node3D.new()
 	world.name = "World"
@@ -95,11 +95,19 @@ func _stage() -> Node3D:
 	plane.size = Vector2(80.0, 80.0)
 	floor_mesh.mesh = plane
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.42, 0.42, 0.4)
+	# 2 m squares, sharp edges, darker than the gizmos so thin lines stand out
 	mat.uv1_scale = Vector3(20.0, 20.0, 1.0)
 	mat.albedo_texture = _checker()
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC
+	mat.roughness = 1.0
 	floor_mesh.material_override = mat
 	world.add_child(floor_mesh)
+	# the check overlay rays the physics space for floors; give it one
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = WorldBoundaryShape3D.new()
+	body.add_child(shape)
+	world.add_child(body)
 	_camera = Camera3D.new()
 	_camera.fov = 70.0
 	world.add_child(_camera)
@@ -118,10 +126,10 @@ func _stage() -> Node3D:
 
 func _checker() -> ImageTexture:
 	var img := Image.create(2, 2, false, Image.FORMAT_RGB8)
-	img.set_pixel(0, 0, Color(0.9, 0.9, 0.9))
-	img.set_pixel(1, 1, Color(0.9, 0.9, 0.9))
-	img.set_pixel(1, 0, Color(0.75, 0.75, 0.75))
-	img.set_pixel(0, 1, Color(0.75, 0.75, 0.75))
+	img.set_pixel(0, 0, Color(0.36, 0.37, 0.39))
+	img.set_pixel(1, 1, Color(0.36, 0.37, 0.39))
+	img.set_pixel(1, 0, Color(0.24, 0.25, 0.27))
+	img.set_pixel(0, 1, Color(0.24, 0.25, 0.27))
 	var tex := ImageTexture.create_from_image(img)
 	return tex
 
