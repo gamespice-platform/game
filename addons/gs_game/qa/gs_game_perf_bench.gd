@@ -43,6 +43,14 @@ var _usec0 := 0
 var _steps1 := 0
 var _usec1 := 0
 var _frame_ms := PackedFloat32Array()
+## Frames by the physics ticks they ran (the profiler's frame records while recording): {ticks: {frames, ms[], physics, script,
+## render, wait, prev_ms, prev_over, systems{name: ms}}}; ticks 3 holds 3 and more. The sidecar's `ticks_hist` says whether slow
+## frames are catch-up frames (two or more ticks after a long one) or one tick that cost too much, and which spans filled them.
+const HIST_TICKS := 3
+const HIST_OVER_MS := 1000.0 / 60.0
+var _hist := {}
+var _hist_steps := -1
+var _hist_prev_ms := 0.0
 
 
 ## Sets `client_scene` and the game's defaults (map, mode, bots) before the flags are read.
@@ -334,6 +342,9 @@ func _run() -> void:
 		profiler.set_perf_option("map", map)
 		profiler.set_perf_option("bots", bots)
 		profiler.set_perf_option("tags", {"mode": mode, "tag": tag, "seed": str(seed_value)})
+		if profiler.has_signal(&"frame_recorded"):
+			_hist_steps = -1
+			profiler.connect(&"frame_recorded", _on_profiler_frame)
 		var started: GSResult = profiler.start_recording(seconds)
 		if not started.ok:
 			say("recording did not start: %s" % started.error.message)
@@ -354,8 +365,72 @@ func _run() -> void:
 	_steps1 = Engine.get_physics_frames()
 	await get_tree().process_frame
 	_record_end()
+	if profiler != null and profiler.is_connected(&"frame_recorded", _on_profiler_frame):
+		profiler.disconnect(&"frame_recorded", _on_profiler_frame)
 	_write_out(game, players0, recording)
 	get_tree().quit(0)
+
+
+## One profiler frame record into the ticks histogram: the window ran the physics steps counted since the last record.
+func _on_profiler_frame(rec: Dictionary) -> void:
+	var steps := Engine.get_physics_frames()
+	var ms := float(rec.get("ms", 0.0))
+	if _hist_steps < 0:
+		_hist_steps = steps
+		_hist_prev_ms = ms
+		return
+	var k := mini(steps - _hist_steps, HIST_TICKS)
+	_hist_steps = steps
+	var b: Dictionary = _hist.get(k, {})
+	if b.is_empty():
+		b = {"frames": 0, "ms": PackedFloat32Array(), "physics": 0.0, "script": 0.0, "render": 0.0, "wait": 0.0,
+			"prev_ms": 0.0, "prev_over": 0, "over": 0, "systems": {}}
+		_hist[k] = b
+	b.frames += 1
+	var list: PackedFloat32Array = b.ms
+	list.append(ms)
+	b.ms = list
+	b.physics += float(rec.get("physics", 0.0))
+	b.script += float(rec.get("script", 0.0))
+	b.render += float(rec.get("render", 0.0))
+	b.wait += float(rec.get("wait", 0.0))
+	b.prev_ms += _hist_prev_ms
+	if _hist_prev_ms > HIST_OVER_MS:
+		b.prev_over += 1
+	if ms > HIST_OVER_MS:
+		b.over += 1
+	var sums: Dictionary = b.systems
+	var systems: Dictionary = rec.get("systems", {})
+	for name: Variant in systems:
+		var row: Variant = systems[name]
+		sums[name] = float(sums.get(name, 0.0)) + (float((row as Dictionary).get("ms", 0.0)) if row is Dictionary else float(row))
+	_hist_prev_ms = ms
+
+
+## The sidecar's `ticks_hist`: per tick count, frames, share, frame p50/p95, mean phase ms, mean previous frame, the share of
+## frames over one tick (16.7 ms) and of frames after one, and the top spans per frame.
+func _ticks_hist() -> Dictionary:
+	var total := 0
+	for k: int in _hist:
+		total += int(_hist[k].frames)
+	var out := {}
+	for k: int in _hist:
+		var b: Dictionary = _hist[k]
+		var n := maxf(float(b.frames), 1.0)
+		var st := frame_stats(b.ms)
+		var sums: Dictionary = b.systems
+		var names := sums.keys()
+		names.sort_custom(func(x: Variant, y: Variant) -> bool: return float(sums[x]) > float(sums[y]))
+		var top := {}
+		for name: Variant in names.slice(0, 14):
+			top[str(name)] = snappedf(float(sums[name]) / n, 0.01)
+		out[str(k)] = {"frames": b.frames, "share": snappedf(float(b.frames) / maxf(total, 1), 0.001),
+			"p50_ms": st.p50, "p95_ms": st.p95, "max_ms": st.max,
+			"physics": snappedf(b.physics / n, 0.01), "physics_per_tick": snappedf(b.physics / n / maxf(k, 1), 0.01),
+			"script": snappedf(b.script / n, 0.01), "render": snappedf(b.render / n, 0.01), "wait": snappedf(b.wait / n, 0.01),
+			"prev_ms": snappedf(b.prev_ms / n, 0.01), "prev_over": snappedf(float(b.prev_over) / n, 0.001),
+			"over": snappedf(float(b.over) / n, 0.001), "systems": top}
+	return out
 
 
 ## False (after saying why) when --profiler disagrees with what the client has.
@@ -503,6 +578,7 @@ func _sidecar(game: Object, players0: int) -> Dictionary:
 		"first_use": _first_use_rows,
 		"nodes_added": _nodes_added, "nodes_added_per_tick": snappedf(float(_nodes_added) / maxf(ticks, 1.0), 0.001),
 		"movers": _movers,
+		"ticks_hist": _ticks_hist(),
 	}
 	if game != null and game.get("mode") != null:
 		side["mode"] = String(game.get("mode").id)

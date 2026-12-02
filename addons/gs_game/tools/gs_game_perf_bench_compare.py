@@ -177,8 +177,32 @@ def load(path):
         "box": (side or {}).get("adapter") or (side or {}).get("display", "") or "owner",
         # `--first-use 1` rows: [{name, base_ms, worst_ms, over_ms, at, compiles}].
         "first_use": (side or {}).get("first_use", []),
+        # Frames by the physics ticks they ran: {"0".."3": {frames, share, p50_ms, p95_ms, physics, script, render, prev_ms, over, systems}}.
+        "ticks_hist": (side or {}).get("ticks_hist", {}),
     }
     return label, path, head, rows
+
+
+def ticks_hist_table(groups):
+    """Frames by physics ticks run, per label (means over its runs): share, frame p50/p95, phase ms, the frame before, top spans."""
+    if not any(h["ticks_hist"] for _, heads in groups for h in heads):
+        return
+    print()
+    print("frames by physics ticks: share, frame p50/p95 ms, physics (per tick), script, render, prev frame ms, share over 16.7 ms, share after one")
+    for label, heads in groups:
+        hists = [h["ticks_hist"] for h in heads if h["ticks_hist"]]
+        for k in sorted({k for hh in hists for k in hh}, key=int):
+            rows = [hh[k] for hh in hists if k in hh]
+            m = lambda f: statistics.mean(r[f] for r in rows)
+            print("%-6s %s%s ticks  %5.1f%%  p50 %5.1f p95 %5.1f  phys %5.2f (%5.2f/tick) script %5.2f render %5.2f  prev %5.1f  over %5.1f%%  after-over %5.1f%%" % (
+                label, k, "+" if k == "3" else " ", 100 * m("share"), m("p50_ms"), m("p95_ms"), m("physics"), m("physics_per_tick"),
+                m("script"), m("render"), m("prev_ms"), 100 * m("over"), 100 * m("prev_over")))
+            spans = {}
+            for r in rows:
+                for n, v in r.get("systems", {}).items():
+                    spans[n] = spans.get(n, 0.0) + v / len(rows)
+            top = sorted(spans.items(), key=lambda kv: -kv[1])[:10]
+            print("%-6s          spans/frame: %s" % ("", "  ".join("%s %.2f" % kv for kv in top)))
 
 
 def game_prefix(rows):
@@ -299,6 +323,7 @@ def check(files):
         print("%s: %s" % (f, load_stats(head["load"])[2]))
         if head["first_use"]:
             first_use_table([("run", [head])])
+        ticks_hist_table([("run", [head])])
     return code
 
 
@@ -312,6 +337,7 @@ def ab(files, top):
     dead = groups.pop("_inert", [])
     if len(groups) == 2:
         first_use_table([(l, [h for h, _ in g]) for l, g in groups.items()])
+        ticks_hist_table([(l, [h for h, _ in g]) for l, g in groups.items()])
     if dead:
         print("WARN INERT RUN(S): the world did not play (nodes_added below %.2f per tick), so their timings say nothing about the code:" % INERT_NODES_PER_TICK)
         for d in dead:
