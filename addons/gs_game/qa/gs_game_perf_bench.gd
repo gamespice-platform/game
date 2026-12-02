@@ -506,5 +506,6 @@ func _sidecar(game: Object, players0: int) -> Dictionary:
 	}
 	if game != null and game.get("mode") != null:
 		side["mode"] = String(game.get("mode").id)
+	GSGameGpuMem.merge_into(side)
 	side.merge(_sidecar_extra(game), true)
 	return side

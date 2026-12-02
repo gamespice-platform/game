@@ -6,6 +6,8 @@
 # what to run: PERF_CASES (default cases), perf_run_case CASE SECONDS (prints one `PERF {json}` line with p50_ms, p95_ms,
 # p99_ms, stall_ms, load_s, rss_mb, gpu, resolution plus the game's own metrics), PERF_METRICS ("name:slack:cap ..."),
 # PERF_PACK_DIRS ("dir/{case} ...", summed into pack_mb, optional), perf_prepare (optional, the GPU box's import).
+# A PERF line that also carries texture_mb, buffer_mb and video_mb (GSGameGpuMem.merge_into) has their medians printed and stored
+# under each map's "info" in the result; they are never budgeted.
 # Each case is run RUNS times; the median of each metric is compared with tests/perf_budget.json: a metric fails past baseline * (1 + tolerance)
 # (and its slack) or past its absolute cap. --update records the medians as the new baseline. A baseline taken on another
 # GPU is refused (exit 3), never compared. --post sends the result to the nightly panel's /qa page (kind perf) through dev01.
@@ -97,6 +99,7 @@ os.makedirs("tests", exist_ok=True)
 # metric: (absolute slack under which a change never counts, default cap); lower is better for all of them.
 METRICS = {k: (float(sl), float(cap)) for k, sl, cap in (x.split(":") for x in os.environ["PERF_METRICS"].split())}
 PACK_DIRS = os.environ["PERF_PACK_DIRS"].split()
+INFO = ("texture_mb", "buffer_mb", "video_mb")
 
 def pack_mb(m):
     total = 0
@@ -118,6 +121,8 @@ for m in maps.split(","):
         sys.exit(f"perf: no runs for {m} in {work}")
     gpus |= {r["gpu"] for r in runs}
     med, noise = {}, {}
+    # Info metrics (GSGameGpuMem: texture_mb, buffer_mb, video_mb): the median is reported when the runs carry it, never compared.
+    info = {k: statistics.median([r[k] for r in runs]) for k in INFO if all(k in r for r in runs)}
     for k in METRICS:
         if k == "pack_mb":
             med[k], noise[k] = pack_mb(m), 0.0
@@ -125,7 +130,7 @@ for m in maps.split(","):
         vals = [r[k] for r in runs]
         med[k] = statistics.median(vals)
         noise[k] = (max(vals) - min(vals)) / med[k] * 100.0 if med[k] else 0.0
-    result["maps"][m] = {"median": med, "noise_pct": noise, "runs": runs}
+    result["maps"][m] = {"median": med, "noise_pct": noise, "info": {k: round(v, 1) for k, v in info.items()}, "runs": runs}
 if len(gpus) != 1:
     sys.exit(f"perf: the runs span several GPUs: {sorted(gpus)}")
 result["gpu"] = gpus.pop()
@@ -179,6 +184,9 @@ print(f"  {'map':<14}" + "".join(f"{k:>10}" for k in METRICS))
 for m, r in result["maps"].items():
     print(f"  {m:<14}" + "".join(f"{r['metrics'][k]['value']:>10.2f}" for k in METRICS))
     print(f"  {'  noise %':<14}" + "".join(f"{r['metrics'][k]['noise_pct']:>10.1f}" for k in METRICS))
+for m, r in result["maps"].items():
+    if r["info"]:
+        print(f"  {m:<14}" + "  (GPU memory, not budgeted) " + "  ".join(f"{k} {v:.1f}" for k, v in r["info"].items()))
 for f in result["failures"]:
     print("  FAIL", f["name"], "-", "; ".join(f["reasons"]))
 if mismatch:
