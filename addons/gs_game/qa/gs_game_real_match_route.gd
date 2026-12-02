@@ -102,8 +102,9 @@ func step(me: Node3D, forward: Vector3, scale: float = 1.0) -> Dictionary:
 		return {"turn": 0.0, "forward": true, "back": false}
 	var turn := turn_angle(forward, path[next] - at)
 	_walked = absf(turn) < STOP_TURN
-	if _walked and source == "probe" and not floor_ahead(me, at, forward, LEDGE_AHEAD * scale, scale):
-		# A ledge in front: stop and plan away from it rather than walk off (the ray ring is at chest height and sees no edge).
+	if _walked and not floor_ahead(me, at, forward, LEDGE_AHEAD * scale, scale):
+		# A ledge in front: stop and plan away from it rather than walk off (the ray ring is at chest height and sees no edge; a nav mesh
+		# baked over the sea or a kill floor leads off the map too: hide-n-seek's judge saw a clip of falls and respawns).
 		_remember(at + _flat(forward).normalized() * LEDGE_AHEAD * scale)
 		_plan(me, at, forward, scale, true)
 		_walked = false

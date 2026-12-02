@@ -125,6 +125,11 @@ func _ledge() -> void:
 	r.source = "probe"
 	var s: Dictionary = r.step(me, Vector3(0, 0, -1))
 	_check(not bool(s.forward), "at the edge with a waypoint beyond it, no step off")
+	r.reset()
+	r.path = PackedVector3Array([Vector3(0, 0, -9)])
+	r.source = "navmesh"
+	s = r.step(me, Vector3(0, 0, -1))
+	_check(not bool(s.forward), "a nav mesh path past the edge does not step off either")
 	me.free()
 	deck.free()
 
