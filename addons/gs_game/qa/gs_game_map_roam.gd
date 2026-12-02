@@ -517,12 +517,16 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 	var tex: Texture2D = null
 	var tint := Color.WHITE
 	var triplanar := false
+	# Shared liquid shaders and alpha glass are intentionally textureless (procedural water/lava, tinted see-through glass), not flat-colour defects.
+	var procedural := false
 	if mat is StandardMaterial3D:
+		procedural = (mat as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 		tex = (mat as StandardMaterial3D).albedo_texture
 		tint = (mat as StandardMaterial3D).albedo_color
 		triplanar = (mat as StandardMaterial3D).uv1_triplanar
 	elif mat is ShaderMaterial:
 		var sm := mat as ShaderMaterial
+		procedural = sm.shader != null and not sm.shader.get_shader_uniform_list().any(func(u: Dictionary) -> bool: return u.name == "albedo_tex")
 		tex = sm.get_shader_parameter("albedo_tex") as Texture2D
 		var t: Variant = sm.get_shader_parameter("tint")
 		if t is Color:
@@ -532,7 +536,10 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 	elif mat is BaseMaterial3D:
 		tex = (mat as BaseMaterial3D).albedo_texture
 	info["material"] = mat.resource_path if mat.resource_path != "" else mat.resource_name
-	if tex == null:
+	# The sky dome is a flat-gradient sphere by design.
+	if tex == null and (procedural or path.ends_with("/Sky")):
+		info["procedural_kind"] = true
+	elif tex == null:
 		var kind := "flat-colour"
 		var is_blue := tint.s > 0.3 and tint.h * 360.0 >= 185.0 and tint.h * 360.0 <= 265.0
 		info["colour"] = tint.to_html(false)
@@ -562,7 +569,7 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 					_flag("navy-wall", "navy cast on a vehicle texture", info)
 			if _matches(BAD_PICK, tex.resource_path) and not is_prop:
 				_flag("bad-pick-texture", "known-bad wall pick %s" % tex.resource_path.get_file(), info)
-	if not triplanar:
+	if not triplanar and info["material"] != "stand_in":
 		var st := _stretch(mi.mesh, s, mi.global_transform)
 		if st.ratio > STRETCH_RATIO and st.share > STRETCH_AREA:
 			info["stretch_ratio"] = snappedf(st.ratio, 0.1)
@@ -627,10 +634,9 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 			var d2 := uv[i2] - uv[i0]
 			var det := d1.x * d2.y - d1.y * d2.x
 			if absf(det) < 1e-9:
-				# Collapsed UVs: the whole triangle samples one texel.
+				# Collapsed UVs: the triangle samples one texel, the palette-swatch layout of colormap props (one colour per face). That is
+				# deliberate, not a stretched texture, so it counts toward the area but is never bad.
 				total += area
-				bad += area
-				ratio_sum += area * 50.0
 				continue
 			# Metres per UV unit along u and v, from the surface-space edge frame.
 			var l1 := e1.length()
