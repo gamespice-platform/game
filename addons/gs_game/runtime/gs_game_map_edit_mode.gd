@@ -5,14 +5,21 @@ extends Node
 
 const EDITOR_SCRIPT := "res://addons/gs_workbench/gs_workbench_spawn_editor.gd"
 const TOGGLE_ACTION := &"gs_map_edit_toggle"
+## Shift+F9 by default: the world-doc editor (the converted map's spawns, control points, regen volumes and entities, exported as an edits file).
+const WORLD_TOGGLE_ACTION := &"gs_map_world_edit_toggle"
+const WorldEditor := preload("gs_game_map_edit_world.gd")
+const WorldPanel := preload("gs_game_map_edit_world_panel.gd")
 const CHANNEL := "game.mapedit"
 const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns   Z: zones ([ ] pick, - = size)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
 
 signal active_changed(on: bool)
 ## A point was written (its id); the game applies the new points to the running match here.
 signal edited(id: String)
+## The world-doc editor wrote its edits file (the path).
+signal world_exported(path: String)
 
 @export var toggle_action: StringName = TOGGLE_ACTION
+@export var world_toggle_action: StringName = WORLD_TOGGLE_ACTION
 var workbench: GSGameWorkbench = null
 ## The node the gizmos live under (a Node3D of the world).
 var world: Node = null
@@ -40,7 +47,21 @@ var zone_shown_fn: Callable = Callable()
 var zone_ids: Array = []
 ## How many teams the mode plays.
 var team_count := 2
+## Callable() -> String: the running map's world json (`worlds/<id>/<id>.json` of its maps pack), "" when it has none. Unset keeps the world editor off.
+var world_doc_fn: Callable = Callable()
+## Callable() -> bool: whether the world editor may open; unset asks [method may_edit] (the workbench permission).
+var world_permit_fn: Callable = Callable()
+## Callable(p: Vector3) -> Vector3: the nearest navigation point, for the check's off-nav rule; unset skips that rule.
+var world_nav_fn: Callable = Callable()
+## The mode tags keys 1..9 toggle on a spawn; empty keeps the editor's own list (ffa, tdm, gungame, cp).
+var world_mode_tags: PackedStringArray = []
+## Entity classes the world editor places; empty keeps its own list.
+var world_entity_classes: PackedStringArray = []
 var editor: Node3D = null
+## The open world-doc editor (gs_game_map_edit_world.gd), or null.
+var world_editor: Node3D = null
+var world_panel: Control = null
+var _world_layer: CanvasLayer = null
 var _plane: GSGameMapEditPlane = null
 var _help: Label = null
 var _layer: CanvasLayer = null
@@ -69,12 +90,29 @@ static func ensure_action(action: StringName = TOGGLE_ACTION) -> void:
 	InputMap.action_add_event(action, key)
 
 
+## Gives [constant WORLD_TOGGLE_ACTION] Shift+F9 unless something already registered it.
+static func ensure_world_action(action: StringName = WORLD_TOGGLE_ACTION) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_F9
+	key.shift_pressed = true
+	InputMap.action_add_event(action, key)
+
+
 static func available() -> bool:
 	return ResourceLoader.exists(EDITOR_SCRIPT)
 
 
+## Whether the world-doc editor can run in this build (GameSpice Spawn's edit scripts are present).
+static func world_available() -> bool:
+	return WorldEditor.available()
+
+
 func _ready() -> void:
 	ensure_action(toggle_action)
+	ensure_world_action(world_toggle_action)
 
 
 ## The actor the edits are made as: the connected admin's remote identity, else the local one.
@@ -98,13 +136,19 @@ func is_active() -> bool:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
+	if not (event is InputEventKey):
+		return
+	var world_key := event.is_action_pressed(world_toggle_action, false, true)
+	if not world_key and not event.is_action_pressed(toggle_action, false, true):
 		return
 	if typing_fn.is_valid() and bool(typing_fn.call()):
 		return
 	if GSGameWorkbench.text_has_focus(get_viewport().gui_get_focus_owner()):
 		return
-	toggle()
+	if world_key:
+		toggle_world()
+	else:
+		toggle()
 	get_viewport().set_input_as_handled()
 
 
@@ -116,6 +160,7 @@ func toggle() -> GSResult:
 func start() -> GSResult:
 	if is_active():
 		return GSResult.success(true)
+	stop_world()
 	if not available():
 		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
 	if world_fn.is_valid():
@@ -226,3 +271,79 @@ func _build_help() -> void:
 	_help.add_theme_constant_override(&"outline_size", 4)
 	_layer.add_child(_help)
 	add_child(_layer)
+
+
+func is_world_active() -> bool:
+	return world_editor != null
+
+
+func toggle_world() -> GSResult:
+	return stop_world() if is_world_active() else start_world()
+
+
+## Opens the world-doc editor on [member world_doc_fn]'s json, closing the spawn editor first. Fails (and changes nothing) without GameSpice Spawn, a world, a camera, a world json or the permission; a world json that does not load (or whose edits file does not apply) fails with the reason.
+func start_world() -> GSResult:
+	if is_world_active():
+		return GSResult.success(true)
+	if not world_available():
+		return GSResult.fail(GSError.CODE_STATE, "gs-spawn is not in this build")
+	if world_fn.is_valid():
+		world = world_fn.call() as Node
+	if world == null or not camera_fn.is_valid() or not world_doc_fn.is_valid():
+		return GSResult.fail(GSError.CODE_STATE, "the world editor is not wired")
+	var permitted := bool(world_permit_fn.call()) if world_permit_fn.is_valid() else may_edit()
+	if not permitted:
+		GSLog.info(CHANNEL, "world editor refused: no permission", {"actor": str(actor())})
+		return GSResult.fail(GSError.CODE_FORBIDDEN, "world editing needs the workbench permission")
+	var path := str(world_doc_fn.call())
+	var cam: Camera3D = camera_fn.call()
+	if cam == null or path.is_empty():
+		return GSResult.fail(GSError.CODE_STATE, "no camera or world json to edit")
+	stop()
+	var ed := WorldEditor.new()
+	ed.name = "MapEditWorld"
+	ed.camera = cam
+	ed.ray_fn = ray_fn
+	ed.typing_fn = typing_fn
+	ed.nav_fn = world_nav_fn
+	if not world_mode_tags.is_empty():
+		ed.mode_tags = world_mode_tags
+	if not world_entity_classes.is_empty():
+		ed.entity_classes = world_entity_classes
+	world.add_child(ed)
+	var map_id := str(map_id_fn.call()) if map_id_fn.is_valid() else ""
+	var err: String = ed.open(path, map_id)
+	if not err.is_empty():
+		ed.queue_free()
+		GSLog.warn(CHANNEL, "world editor did not open", {"path": path, "error": err})
+		return GSResult.fail(GSError.CODE_STATE, err)
+	world_editor = ed
+	ed.exported.connect(_on_world_exported)
+	_world_layer = CanvasLayer.new()
+	_world_layer.layer = 120
+	var panel := WorldPanel.new()
+	world_panel = panel
+	_world_layer.add_child(panel)
+	add_child(_world_layer)
+	panel.attach(ed)
+	GSLog.info(CHANNEL, "world editor on", {"path": path, "actor": str(actor())})
+	active_changed.emit(true)
+	return GSResult.success(true)
+
+
+func stop_world() -> GSResult:
+	if world_editor == null:
+		return GSResult.success(false)
+	world_editor.queue_free()
+	world_editor = null
+	world_panel = null
+	if _world_layer != null:
+		_world_layer.queue_free()
+		_world_layer = null
+	active_changed.emit(false)
+	return GSResult.success(true)
+
+
+func _on_world_exported(path: String) -> void:
+	GSLog.info(CHANNEL, "world edits exported", {"path": path})
+	world_exported.emit(path)

@@ -64,6 +64,27 @@ Test: `examples/headless_workbench_remote.tscn` (the real-api half needs `addons
 
 Test: `examples/headless_map_edit_mode.tscn` (needs `addons/gs_workbench` linked, skips otherwise).
 
+### The world-doc editor (Shift+F9)
+
+The same node also edits a converted map's world json (`worlds/<id>/<id>.json`, GameSpice Spawn's `docs/world-edit.md`): spawns, control points, regen volumes and entities. `gs_map_world_edit_toggle` (Shift+F9) or `toggle_world()` opens it, and `start_world(path, id)` opens a given file. The path comes from `world_doc_fn` (a Callable that returns the json path) and the map id from `map_id_fn`. `world_permit_fn` gates it, and falls back to `may_edit()`. A refusal is `GSError.CODE_FORBIDDEN`.
+
+| File | What it holds |
+| --- | --- |
+| `runtime/gs_game_map_edit_world.gd` | The editor: it opens the doc after applying an existing `edits.json`, and drives GameSpice Spawn's check view as gizmos. It holds the edit verbs, mode tags, the check overlay (V, with `,` and `.` to change mode), undo and redo (no cap by default), the export and the key map. |
+| `runtime/gs_game_map_edit_world_panel.gd` | The right-edge panel. Body text is 19 px at 1080p; it redraws on `changed` and scrolls with no line cap. |
+| `runtime/gs_game_map_edit_world_pick.gd` | Ray picking of points and volume boxes. |
+| `runtime/gs_game_map_edit_world_export.gd` | Where `edits.json` goes and what is written to it. It is written beside the world, or under `user://world_edits/<id>/` in an exported build. The file's earlier ops are kept before this session's; Ctrl+Shift+S replaces them instead. A patch that does not apply cleanly to the world as read is refused. |
+
+GameSpice Spawn's `edit/` scripts are loaded by path, so a build without them gets no editor (`world_available()`). The game's own parts are:
+
+- `world_doc_fn`;
+- optionally, `world_mode_tags`, `world_entity_classes` and `world_nav_fn`;
+- a console command or menu entry that calls `toggle_world()`.
+
+A maps repo bakes the exported file in with gs-map-convert's `apply_world_edits.py`.
+
+Test: `examples/headless_map_world_edit.tscn` (needs `addons/gs_spawn` linked, skips otherwise).
+
 ## The suite base: GSGameWorkbenchSuite
 
 `GSGameWorkbenchSuite` (`qa/`, extends `GSGameCheckSuite`) is the whole body of a game's `examples/headless_workbench.gd`: override `_make_config()` and `_make_binder(config)`. It opens the window, edits one field per profile set (so one per bound group when the binder is grouped) through `api.handle`, and checks the live config changed, the export holds the key in the cfg layout, the written file loads back through a strict binder, and a second actor needs a permit. Checks: 7 plus 3 per set.
