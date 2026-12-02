@@ -57,6 +57,10 @@ func _pure() -> void:
 	_check(Route.pick_heading(clear, 3, pen) != 3, "visited ground ahead turns the walk")
 	_check(is_equal_approx(Route.route_length(Vector3.ZERO, path), 10.0), "route length sums the legs")
 	var boxes: Array[AABB] = [AABB(Vector3(-0.3, 1.4, -0.3), Vector3(0.6, 0.4, 0.6))]
+	_check(not Placement.teleported(Vector3.INF, Vector3.ZERO, 8.0), "no previous frame is no teleport")
+	_check(Placement.teleported(Vector3(0, 20, 0), Vector3(0, -30, 0), 8.0), "a purely vertical fall is a teleport")
+	_check(Placement.teleported(Vector3.ZERO, Vector3(30, 0, 0), 8.0), "a respawn across the map is a teleport")
+	_check(not Placement.teleported(Vector3.ZERO, Vector3(0.3, -0.2, 0.4), 8.0), "a walking step is not")
 	_check(Placement.occupied(Vector3(0, 1.6, 0), boxes), "a point in a head's box is occupied")
 	_check(not Placement.occupied(Vector3(0, 1.6, 2), boxes), "a point beside it is not")
 	_check(Placement.segment_hits(Vector3(0, 1.6, 2), Vector3(0, 1.6, -2), boxes), "a sight line through the head is blocked")

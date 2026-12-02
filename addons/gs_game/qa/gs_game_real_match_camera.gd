@@ -22,6 +22,12 @@ const GLIDE_MIN := 0.8
 const KEEP_ANGLE := 1.9
 
 
+## Whether the player moved from [param last] to [param now] by more than [param limit] in one frame, in any direction (a fall into
+## the kill plane or water is purely vertical, which the route's flat-move check never sees). INF [param last] is no previous frame.
+static func teleported(last: Vector3, now: Vector3, limit: float) -> bool:
+	return last != Vector3.INF and last.distance_to(now) > limit
+
+
 ## Whether [param point] lies in any of [param boxes].
 static func occupied(point: Vector3, boxes: Array[AABB]) -> bool:
 	for b in boxes:

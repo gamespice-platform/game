@@ -471,8 +471,9 @@ func _place_outside(me: Node) -> void:
 	var turn := Basis(Vector3.UP, _view_yaw(body))
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
 	# A teleport (a fall into the kill plane, a respawn) is a cut, not a flight across the map: the cameras start over.
-	if _last_target != Vector3.INF and _last_target.distance_to(target) > TELEPORT * sc:
+	if Placement.teleported(_last_target, target, TELEPORT * sc):
 		_forget_cameras()
+		_forget_route()
 	_last_target = target
 	# Behind-right on a spring arm, last frame's behind side first (no swapping sides every frame), then the other side, then above and
 	# in front when the map, another player or a tree is in the way. Only a behind side is remembered: a front spot used once past a tree
@@ -522,11 +523,20 @@ func _place_outside(me: Node) -> void:
 		opponent_camera.far = 400.0
 
 
-## Forgets last frame's camera offsets: the next frame places both cameras fresh.
+## Forgets last frame's camera offsets and the chosen sides: the next frame places both cameras fresh.
 func _forget_cameras() -> void:
 	_behind_off = Vector3.INF
 	_opponent_off = Vector3.INF
 	_last_target = Vector3.INF
+	_spot = 0
+	_front = 0
+
+
+## After a teleport the route's waypoint and stuck timer belong to the old place: starts a new one and lets go of the held keys so the
+## player does not walk the old heading off the spawn.
+func _forget_route() -> void:
+	_route = Route.new()
+	_release_inputs()
 
 
 ## The way the player looks, as a yaw about +Y: the window's camera, since many controllers turn a head pivot and leave the body's own yaw
