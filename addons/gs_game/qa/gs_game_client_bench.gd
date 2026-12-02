@@ -29,6 +29,8 @@ var _client: Node = null
 var _keepalive: Variant = null
 var _mm_seen := -1
 var _mm_rows: Array = []
+## Seconds since engine start at each load phase (boot, connected, client_built, playing) for the PERF line.
+var _phases: Dictionary = {}
 
 
 ## Override: set [member client_scene] and the pilot's actions.
@@ -47,11 +49,17 @@ func _boot_server(_bots_wanted: int, _data_dir: String) -> GSNetManager:
 	return null
 
 
-## Override: whether the client is playing and may be measured. Default: a live player and a synced clock.
+## Override: whether the client is playing and may be measured. Default: a synced clock and a live player, or, for a
+## client without a `player` (hungario, dangerous-delivery), its [GSGameClient] `platform` reporting the local spawn.
 func _client_playing() -> bool:
-	var p = _client.get("player")
 	var n = _client.get("net")
-	return p != null and (not p.has_method(&"is_alive") or p.is_alive()) and n != null and n.clock.is_synced()
+	if n == null or not n.clock.is_synced():
+		return false
+	var p = _client.get("player")
+	if p != null:
+		return not p.has_method(&"is_alive") or p.is_alive()
+	var platform := _client.get("platform") as GSGameClient
+	return platform != null and platform.spawned_fn.is_valid() and bool(platform.spawned_fn.call())
 
 
 ## A server config bound to loopback on the bench port with nothing optional running.
@@ -173,6 +181,7 @@ class Pilot extends Node:
 
 
 func _run() -> void:
+	_mark(&"boot")
 	var args := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://"),
 		get_tree().current_scene.scene_file_path, "--", "--role", "server", "--port", str(_port),
 		"--bots", str(_bots), "--tick", str(tick_rate)])
@@ -202,6 +211,7 @@ func _run() -> void:
 		t += 0.25
 	if not link.is_playing():
 		return _fail("never connected")
+	_mark(&"connected")
 
 	var burner := Burner.new()
 	burner.ms = _burn_ms
@@ -210,12 +220,16 @@ func _run() -> void:
 	_client = (load(client_scene) as PackedScene).instantiate()
 	_client.set("mouse_capture_override", true)
 	add_child(_client)
+	_mark(&"client_built")
 	t = 0.0
 	while t < 40.0:
 		await get_tree().create_timer(0.05).timeout
 		t += 0.05
 		if _client_playing():
+			_mark(&"playing")
 			break
+	if not _phases.has(&"playing"):
+		printerr("client_bench: the client never reported playing within 40 s; load_s includes that wait")
 	var net = _client.get("net")
 	if "--raw-input" in OS.get_cmdline_user_args() and net != null and "predict_wire_input" in net.config:
 		net.config.predict_wire_input = false
@@ -318,7 +332,8 @@ func _measure() -> void:
 
 
 ## The `PERF` dictionary tools/perf_budget.sh reads: frame percentiles of the measured window (sorted, ms), the worst frame
-## as stall_ms, seconds from engine start to the end of the window as load_s, resident memory and the GPU.
+## as stall_ms, seconds from engine start to the end of the window as load_s, seconds from connect to the client
+## playing as client_load_s (build_s of it instancing the client scene), resident memory and the GPU.
 func _perf_line(sorted: PackedFloat32Array) -> Dictionary:
 	var n := sorted.size()
 	var d := {
@@ -327,11 +342,25 @@ func _perf_line(sorted: PackedFloat32Array) -> Dictionary:
 		"p99_ms": snappedf(sorted[int(n * 0.99)], 0.01),
 		"stall_ms": snappedf(sorted[n - 1], 0.01),
 		"load_s": snappedf(Time.get_ticks_msec() / 1000.0 - _seconds, 0.1),
+		"client_load_s": snappedf(_phase_gap(&"connected", &"playing"), 0.01),
+		"build_s": snappedf(_phase_gap(&"connected", &"client_built"), 0.01),
+		"playing_timeout": not _phases.has(&"playing"),
 		"rss_mb": snappedf(_rss_mb(), 1.0),
 		"gpu": RenderingServer.get_video_adapter_name(),
 		"resolution": "%dx%d" % [get_window().size.x, get_window().size.y],
 	}
 	return GSGameGpuMem.merge_into(d)
+
+
+func _mark(phase: StringName) -> void:
+	_phases[phase] = Time.get_ticks_msec() / 1000.0
+
+
+## Seconds between two marked phases, or -1 when either never happened.
+func _phase_gap(from: StringName, to: StringName) -> float:
+	if not _phases.has(from) or not _phases.has(to):
+		return -1.0
+	return float(_phases[to]) - float(_phases[from])
 
 
 func _rss_mb() -> float:

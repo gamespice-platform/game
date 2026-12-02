@@ -293,3 +293,47 @@ func _test_client_page_guard() -> void:
 	host.queue_free()
 	await get_tree().process_frame
 	_done()
+
+
+class PrewarmDef:
+	extends RefCounted
+	var scene_path := ""
+	func _init(path: String) -> void:
+		scene_path = path
+
+
+func _test_client_prewarm() -> void:
+	_section("prewarm: spawnable scenes loaded threaded and kept, what they draw collected, one line in a client")
+	var mat := StandardMaterial3D.new()
+	var box := BoxMesh.new()
+	box.material = mat
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = box
+	root.add_child(mi)
+	mi.owner = root
+	var packed := PackedScene.new()
+	var _p := packed.pack(root)
+	root.free()
+	var path := "user://gs_game_prewarm_probe.tscn"
+	_check(ResourceSaver.save(packed, path) == OK, "a probe scene is saved")
+	var paths := GSGameScenePrewarm.scene_paths([PrewarmDef.new(path), PrewarmDef.new(""), PrewarmDef.new(path), 3, null])
+	_check(paths.size() == 1 and paths[0] == path, "scene_paths_of keeps each scene_path once and skips the rest")
+	var drawn: Array[Resource] = []
+	GSGameScenePrewarm.collect_scene(packed, drawn)
+	_check(drawn.size() == 2 and drawn.has(box) and drawn.has(mat), "an instance hands over its mesh and material")
+
+	var client := GSGameClient.new()
+	client.use_gate = false
+	add_child(client)
+	var node := GSGameScenePrewarm.start(client, PackedStringArray([path, "res://no/such/scene.tscn"]))
+	var _n: int = await node.finished
+	_check(node.kept.size() == 1 and node.kept.get(path) is PackedScene,
+		"prewarm keeps the loaded scene by path under the client and skips a missing one")
+	var kept: Variant = node.kept[path]
+	_check(GSGameScenePrewarm.start(client, PackedStringArray([path])) == node, "a second start reuses the client's node")
+	_n = await node.finished
+	_check(_n == 0 and node.kept[path] == kept, "and loads nothing it kept")
+	client.queue_free()
+	await get_tree().process_frame
+	_done()
