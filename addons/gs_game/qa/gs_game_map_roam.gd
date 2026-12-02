@@ -67,6 +67,7 @@ func _default_maps() -> PackedStringArray:
 ## Builds the map under holder (scene, lighting, collision) and returns
 ## {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
 ## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake)}. An empty dictionary: no such map.
+## May be a coroutine (a game awaits frames while its world builds); the roam awaits it.
 func _load_map(_id: String, _holder: Node3D) -> Dictionary:
 	return {}
 
@@ -140,7 +141,7 @@ func _roam(id: String) -> bool:
 	_meshes.clear()
 	var holder := Node3D.new()
 	root.add_child(holder)
-	var loaded := _load_map(id, holder)
+	var loaded: Dictionary = await _load_map(id, holder)
 	if loaded.is_empty():
 		push_error("map_roam: no map %s" % id)
 		holder.queue_free()
