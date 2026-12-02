@@ -360,16 +360,23 @@ func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
 		printerr("%s: cannot save %s" % [_tag(), path])
 
 
+## How big the player's body is next to a person: the behind-right and overview cameras stand this many times further out. A game
+## whose player is a truck or a plane returns its size (about 4.0) so the cameras sit outside it.
+func _body_scale() -> float:
+	return 1.0
+
+
 func _place_outside(me: Node) -> void:
+	var sc := _body_scale()
 	var feet: Vector3 = (me as Node3D).global_position
 	var turn := Basis(Vector3.UP, float((me as Node3D).global_rotation.y))
-	var target := feet + Vector3(0.0, 1.1, 0.0)
+	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
 	var space := (me as Node3D).get_world_3d().direct_space_state
 	# Behind-right unless the map's own geometry is in the way: then the next side that is clear, the last frame's side first.
-	var spot := feet + turn * BEHIND_SPOTS[_spot]
+	var spot := feet + turn * (BEHIND_SPOTS[_spot] * sc)
 	for k in BEHIND_SPOTS.size():
 		var i := (_spot + k) % BEHIND_SPOTS.size()
-		var at := feet + turn * BEHIND_SPOTS[i]
+		var at := feet + turn * (BEHIND_SPOTS[i] * sc)
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(target, at)).is_empty():
 			spot = at
 			_spot = i
@@ -377,8 +384,8 @@ func _place_outside(me: Node) -> void:
 	behind_camera.global_position = spot
 	behind_camera.look_at(target)
 	# The overview follows the player from above-behind, pulled in where the map's own geometry is in the way.
-	var back := turn * Vector3(0.0, 0.0, OVERVIEW_BACK)
-	var high := feet + Vector3(0.0, OVERVIEW_UP, 0.0)
+	var back := turn * Vector3(0.0, 0.0, OVERVIEW_BACK * sc)
+	var high := feet + Vector3(0.0, OVERVIEW_UP * sc, 0.0)
 	var from := high + back
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(target, from))
 	if not hit.is_empty():
