@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://examples/headless_real_match_route.gd" id="1_rm"]
+
+[node name="HeadlessRealMatchRoute" type="Node"]
+script = ExtResource("1_rm")

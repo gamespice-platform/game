@@ -18,6 +18,13 @@ const OVERVIEW_BACK := 5.0
 const OVERVIEW_UP := 3.5
 const LIVE_WAIT := 60.0
 const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0), Vector3(0.0, 2.2, 1.2)]
+## The overview's yaw offsets from straight behind (degrees), tried in order when the map or a tree is in the way, and its heights (times OVERVIEW_UP).
+const OVERVIEW_YAWS: Array[float] = [0.0, 40.0, -40.0, 90.0, -90.0, 180.0]
+const OVERVIEW_HEIGHTS: Array[float] = [1.0, 0.6]
+## Look-action deflection per degree of turn still to make: a 90-degree turn is a full stick, a few degrees a light touch.
+const FULL_TURN := 90.0
+const Route := preload("gs_game_real_match_route.gd")
+const Placement := preload("gs_game_real_match_camera.gd")
 
 var out_dir := "screenshots/real_match"
 var maps: PackedStringArray = []
@@ -39,6 +46,7 @@ var overview_camera: Camera3D = null
 var _behind_view: SubViewport = null
 var _overview_view: SubViewport = null
 var _spot := 0
+var _route: RefCounted = Route.new()
 
 
 # Hooks a game overrides
@@ -119,37 +127,55 @@ func _arm(_clip: String) -> Node:
 	return client.get("player")
 
 
+## Whether a frame may be filmed now: the load gate open (no Loading cover) and the match live. A game adds its own phases where the
+## player cannot play yet (a blindfold, a countdown); the clip waits, frames uncounted, until this holds.
+func _ready_to_film() -> bool:
+	var gate: Object = client.get("gate")
+	if gate != null and gate.has_method(&"is_open") and not gate.is_open():
+		return false
+	return _is_live()
+
+
 ## Whether [param me] is still in the state [method _arm] left it (alive, same weapon).
 func _armed(me: Node, _clip: String) -> bool:
 	return me != null and is_instance_valid(me) and _alive(me) and me == client.get("player")
 
 
 ## Drives the player for frame [param i] of a clip so the clip shows play, not a standing still: called once per frame, before the shot.
-## Default: [method _drive_inputs] with the family's gs_fps_* actions plus any "*fire" action (a game with other controls overrides this).
+## Default: [method _drive_inputs] (jump, fire) and [method _steer] (walk a route across the map) with the family's gs_fps_* actions (a game
+## with other controls overrides this).
 func _drive(me: Node, i: int) -> void:
 	_drive_inputs(i)
-	_unstick(me)
+	_steer(me)
 
 
-## A player pressed into a wall or a corner shows a wall: when it has barely moved for two frames, back off and turn for the next five.
-func _unstick(me: Node) -> void:
-	if not me is Node3D:
+## Walks [param me] along the route (gs_game_real_match_route.gd: the nav mesh under the player, else the most open heading): turns the
+## view toward the next waypoint with the analogue look actions, proportionally, and walks while it faces it; backs off when stuck.
+func _steer(me: Node) -> void:
+	if not me is Node3D or not InputMap.has_action(&"gs_fps_forward"):
 		return
-	var at := (me as Node3D).global_position
-	if _turn_frames > 0:
-		_turn_frames -= 1
-		_hold(&"gs_fps_forward", false)
-		_hold(&"gs_fps_back", _turn_frames == 4)
-		_hold(&"gs_fps_look_left", false)
-		_hold(&"gs_fps_look_right", true)
-		_still = 0
-	elif _last_at.distance_to(at) < 0.25:
-		_still += 1
-		if _still >= 2:
-			_turn_frames = 5
+	var cam := root.get_camera_3d()
+	var forward := -cam.global_basis.z if cam != null else -(me as Node3D).global_basis.z
+	var s: Dictionary = _route.step(me as Node3D, forward, _body_scale())
+	_hold(&"gs_fps_forward", bool(s.forward))
+	_hold(&"gs_fps_back", bool(s.back))
+	var turn := float(s.turn)
+	var strength := clampf(absf(turn) / FULL_TURN, 0.0, 1.0) if absf(turn) > 4.0 else 0.0
+	_look(&"gs_fps_look_left", strength if turn > 0.0 else 0.0)
+	_look(&"gs_fps_look_right", strength if turn < 0.0 else 0.0)
+
+
+## Holds a look action at [param strength] (0 releases it), adding the action when the project has none: the controller reads it if
+## present (GSFpsSampler's analogue look) and nothing else binds it.
+func _look(action: StringName, strength: float) -> void:
+	if not InputMap.has_action(action):
+		if strength <= 0.0:
+			return
+		InputMap.add_action(action)
+	if strength > 0.0:
+		Input.action_press(action, strength)
 	else:
-		_still = 0
-	_last_at = at
+		Input.action_release(action)
 
 
 ## Whether a player node is alive: its is_alive() when it has one, else it is simply in the tree (a game without a death state).
@@ -157,23 +183,13 @@ func _alive(p: Object) -> bool:
 	return bool(p.call(&"is_alive")) if p.has_method(&"is_alive") else true
 
 
-var _last_at := Vector3(1e9, 1e9, 1e9)
-var _still := 0
-var _turn_frames := 0
-
-
-## Holds forward, sweeps the strafe and look, taps jump now and then and holds fire in bursts, by whichever of the actions the InputMap has.
+## Holds forward, taps jump now and then and holds fire in bursts, by whichever of the actions the InputMap has. Steering is
+## [method _steer]'s: no strafe or look sweep here (a blind sweep is what pressed the player into walls).
 func _drive_inputs(i: int) -> void:
 	_hold(&"gs_fps_forward", true)
 	_hold(&"gs_fps_sprint", false)
-	var phase := (i / 5) % 4
-	_hold(&"gs_fps_right", phase == 1)
-	_hold(&"gs_fps_left", phase == 3)
-	# A gentle arc, right for 12 frames then left for 12 (a nudge every other frame): the player wanders the room instead of
-	# walking into the first wall, and the view never swings tens of degrees at once.
-	var arc_right := (i / 12) % 2 == 0
-	_hold(&"gs_fps_look_right", arc_right and i % 2 == 0)
-	_hold(&"gs_fps_look_left", not arc_right and i % 2 == 0)
+	_hold(&"gs_fps_left", false)
+	_hold(&"gs_fps_right", false)
 	_hold(&"gs_fps_jump", i % 9 == 8)
 	for action in InputMap.get_actions():
 		if String(action).ends_with("fire"):
@@ -195,8 +211,7 @@ func _release_inputs() -> void:
 		var n := String(action)
 		if n.begins_with("gs_fps_") or n.ends_with("fire"):
 			Input.action_release(action)
-	_still = 0
-	_turn_frames = 0
+	_route.reset()
 
 
 ## The games' view toggle shouts "first person"/"third person" on the HUD; clears it so it is not in the next frame.
@@ -367,6 +382,7 @@ func _clip(item: String, clip: String) -> void:
 		return
 	var dir := "%s/%s/_frames/%s" % [out_dir, item, clip]
 	DirAccess.make_dir_recursive_absolute(dir)
+	_route = Route.new()
 	for i in FRAMES:
 		# A bot's kill sends the player to the kill view and back: ready again, so every frame is the live view.
 		if not _armed(me, clip):
@@ -374,6 +390,18 @@ func _clip(item: String, clip: String) -> void:
 			if me == null:
 				errors += 1
 				return
+		# A Loading cover, a blindfold or a countdown is not play: wait it out with the inputs let go, then film on.
+		if not _ready_to_film():
+			_release_inputs()
+			if not await _until_ready(LIVE_WAIT):
+				errors += 1
+				printerr("%s: %s %s was not ready to film within %.0f s (frame %d)" % [_tag(), item, clip, LIVE_WAIT, i])
+				return
+			if not _armed(me, clip):
+				me = await _arm(clip)
+				if me == null:
+					errors += 1
+					return
 		_drive(me, i)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
@@ -388,8 +416,20 @@ func _clip(item: String, clip: String) -> void:
 		_third_person(false)
 		_clear_toast()
 		await _seconds(FRAME_GAP)
+	print("REALMATCH_ROUTE " + JSON.stringify({"item": item, "clip": clip, "source": _route.source, "travelled": snappedf(_route.travelled, 0.1),
+		"replans": _route.replans, "stuck": _route.stuck}))
 	_release_inputs()
 	_check_hud(item, clip, me)
+
+
+func _until_ready(limit: float) -> bool:
+	var waited := 0.0
+	while waited < limit:
+		if _ready_to_film():
+			return true
+		await _seconds(0.25)
+		waited += 0.25
+	return false
 
 
 func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
@@ -407,37 +447,42 @@ func _body_scale() -> float:
 
 
 func _place_outside(me: Node) -> void:
+	var body := me as Node3D
 	var sc := _body_scale()
-	var feet: Vector3 = (me as Node3D).global_position
-	var turn := Basis(Vector3.UP, float((me as Node3D).global_rotation.y))
+	var feet := body.global_position
+	var turn := Basis(Vector3.UP, float(body.global_rotation.y))
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
-	var space := (me as Node3D).get_world_3d().direct_space_state
-	# Behind-right unless the map's own geometry is in the way: then the next side that is clear, the last frame's side first.
-	var spot := feet + turn * (BEHIND_SPOTS[_spot] * sc)
+	# Behind-right on a spring arm, last frame's side first: the next side when the map, another player or a tree is in the way.
+	var spots: Array[Vector3] = []
 	for k in BEHIND_SPOTS.size():
-		var i := (_spot + k) % BEHIND_SPOTS.size()
-		var at := feet + turn * (BEHIND_SPOTS[i] * sc)
-		if space.intersect_ray(PhysicsRayQueryParameters3D.create(target, at)).is_empty():
-			spot = at
-			_spot = i
-			break
-	behind_camera.global_position = spot
-	behind_camera.look_at(target)
-	# The overview follows the player from above-behind, pulled in where the map's own geometry is in the way.
-	var back := turn * Vector3(0.0, 0.0, OVERVIEW_BACK * sc)
-	var high := feet + Vector3(0.0, OVERVIEW_UP * sc, 0.0)
-	var from := high + back
-	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(target, from))
-	if not hit.is_empty():
-		from = target.lerp(hit.position as Vector3, 0.85)
-	overview_camera.global_position = from
-	overview_camera.look_at(target)
+		spots.append(feet + turn * (BEHIND_SPOTS[(_spot + k) % BEHIND_SPOTS.size()] * sc))
+	var pick: Dictionary = Placement.choose(body, target, spots, 1.2 * sc)
+	_spot = (_spot + int(pick.index)) % BEHIND_SPOTS.size()
+	_aim(behind_camera, pick.at, target)
+	# The overview follows the player from above-behind, swung aside or lowered when the map or a tree's crown is in the way.
+	var high: Array[Vector3] = []
+	for h in OVERVIEW_HEIGHTS:
+		for yaw in OVERVIEW_YAWS:
+			var back := turn * Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0.0, 0.0, OVERVIEW_BACK * sc)
+			high.append(feet + Vector3(0.0, OVERVIEW_UP * sc * h, 0.0) + back)
+	var over: Dictionary = Placement.choose(body, target, high, 2.5 * sc)
+	_aim(overview_camera, over.at, target)
 	overview_camera.far = 400.0
 	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
 	if at != Vector3.INF:
 		overview_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
 		overview_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
 		overview_camera.far = 400.0
+
+
+## Stands [param cam] at [param at] looking at [param target]; a spot pulled all the way in looks from just above-behind instead (look_at
+## refuses a zero or vertical direction).
+func _aim(cam: Camera3D, at: Vector3, target: Vector3) -> void:
+	var dir := target - at
+	if dir.length() < 0.3 or absf(dir.normalized().y) > 0.98:
+		at = target + Vector3(0.0, 0.3, 0.4)
+	cam.global_position = at
+	cam.look_at(target)
 
 
 ## The world position of the prop named [param spec] ("lib/dm_carsedan", "dm_carsedan#2"): the centre of the Nth visible node in the

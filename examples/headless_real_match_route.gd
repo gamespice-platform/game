@@ -1,0 +1,172 @@
+extends Node
+
+## Real-match's route and camera placement (qa/gs_game_real_match_route.gd, gs_game_real_match_camera.gd): the turn sign, waypoint
+## advance and heading pick; a driver in a dead-end corridor picks the open way out; a driver on a nav mesh plans a route on it; the spring
+## arm stops short of a wall; a camera spot inside another body's drawn box is refused for a clear one.
+
+const Route := preload("res://addons/gs_game/qa/gs_game_real_match_route.gd")
+const Placement := preload("res://addons/gs_game/qa/gs_game_real_match_camera.gd")
+
+var _passed := 0
+var _failed := 0
+
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		_passed += 1
+		print("  ok    %s" % what)
+	else:
+		_failed += 1
+		print("  FAIL  %s" % what)
+
+
+func _ready() -> void:
+	_pure()
+	await _corridor()
+	await _navmesh()
+	await _cameras()
+	print("%d passed, %d failed" % [_passed, _failed])
+	get_tree().quit(1 if _failed > 0 else 0)
+
+
+func _pure() -> void:
+	var fwd := Vector3(0, 0, -1)
+	_check(is_equal_approx(Route.turn_angle(fwd, Vector3(-1, 0, 0)), 90.0), "a waypoint to the left is +90 (look_left)")
+	_check(is_equal_approx(Route.turn_angle(fwd, Vector3(1, 0, 0)), -90.0), "a waypoint to the right is -90 (look_right)")
+	_check(absf(Route.turn_angle(fwd, Vector3(0, 5, -3))) < 0.01, "height does not count toward the turn")
+	_check(Route.turn_angle(fwd, Vector3.ZERO) == 0.0, "a waypoint underfoot is no turn")
+	var path := PackedVector3Array([Vector3(0, 0, -1), Vector3(0, 0, -5), Vector3(0, 0, -10)])
+	_check(Route.advance(path, 0, Vector3.ZERO, 1.5) == 1, "a waypoint within reach is passed")
+	_check(Route.advance(path, 2, Vector3(0, 0, -9.5), 1.5) == 3, "the last waypoint reached ends the route")
+	_check(Route.advance(path, 0, Vector3(0, 0, -9.5), 1.5) == 0, "waypoints are passed in order, none skipped")
+	_check(Route.advance(path, 2, Vector3.ZERO, 1.5) == 2, "advance never goes back")
+	for k in 16:
+		if Route.ring_index(Route.ring_dir(k, 16), 16) != k:
+			_check(false, "ring_dir and ring_index agree at %d" % k)
+	_check(Route.ring_dir(0, 16).is_equal_approx(fwd) and Route.ring_dir(4, 16).is_equal_approx(Vector3(-1, 0, 0)), "ring 0 is forward, a quarter is left")
+	var clear := PackedFloat32Array([1, 1, 1, 1, 12, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+	var none := PackedFloat32Array()
+	none.resize(16)
+	_check(Route.pick_heading(clear, 0, none) == 4, "the open heading wins over a wall straight ahead")
+	clear = PackedFloat32Array([12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12])
+	_check(Route.pick_heading(clear, 3, none) == 3, "all open: keep the heading")
+	_check(cos(TAU * Route.pick_heading(clear, 3, none, true) / 16.0 - TAU * 3 / 16.0) <= 0.7, "stuck: turn away from the old heading")
+	var pen := none.duplicate()
+	pen[3] = 20.0
+	_check(Route.pick_heading(clear, 3, pen) != 3, "visited ground ahead turns the walk")
+	_check(is_equal_approx(Route.route_length(Vector3.ZERO, path), 10.0), "route length sums the legs")
+	var boxes: Array[AABB] = [AABB(Vector3(-0.3, 1.4, -0.3), Vector3(0.6, 0.4, 0.6))]
+	_check(Placement.occupied(Vector3(0, 1.6, 0), boxes), "a point in a head's box is occupied")
+	_check(not Placement.occupied(Vector3(0, 1.6, 2), boxes), "a point beside it is not")
+	_check(Placement.segment_hits(Vector3(0, 1.6, 2), Vector3(0, 1.6, -2), boxes), "a sight line through the head is blocked")
+	_check(not Placement.segment_hits(Vector3(2, 1.6, 2), Vector3(2, 1.6, -2), boxes), "a sight line past it is clear")
+
+
+func _box(at: Vector3, size: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = size
+	shape.shape = b
+	body.add_child(shape)
+	body.position = at
+	add_child(body)
+	return body
+
+
+func _frames(n: int) -> void:
+	for _i in n:
+		await get_tree().physics_frame
+
+
+## A corridor running along +X, closed at -X and at both sides: facing the end wall, the driver must head down the open +X way.
+func _corridor() -> void:
+	var walls: Array[Node] = [
+		_box(Vector3(0, 1, -2), Vector3(40, 2, 0.5)),
+		_box(Vector3(0, 1, 2), Vector3(40, 2, 0.5)),
+		_box(Vector3(-2, 1, 0), Vector3(0.5, 2, 4)),
+		_box(Vector3(0, -0.25, 0), Vector3(40, 0.5, 4)),
+	]
+	var me := Node3D.new()
+	add_child(me)
+	await _frames(3)
+	var r: RefCounted = Route.new(7)
+	var s: Dictionary = r.step(me, Vector3(-1, 0, 0))
+	_check(r.source == "probe", "no nav mesh: the ray ring plans (%s)" % r.source)
+	_check(r.path.size() == 1 and r.path[0].x > 3.0, "the waypoint lies down the open corridor (%s)" % [r.path])
+	_check(float(s.turn) > 120.0 or float(s.turn) < -120.0, "facing the dead end, the turn is about-face (%.0f)" % float(s.turn))
+	_check(not bool(s.forward), "no walking while turning that far")
+	s = r.step(me, Vector3(1, 0, 0))
+	_check(bool(s.forward) and absf(float(s.turn)) < 30.0, "facing down the corridor, walk on")
+	# Walked but did not move for two steps: stuck, back off and replan.
+	r.step(me, Vector3(1, 0, 0))
+	s = r.step(me, Vector3(1, 0, 0))
+	_check(bool(s.back) and r.stuck == 1, "pressed against something: back off (stuck %d)" % r.stuck)
+	me.free()
+	for w in walls:
+		w.free()
+
+
+## A 30 x 30 m nav mesh on its own map: the driver plans a route on it at least MIN_LEG long that ends on the mesh.
+func _navmesh() -> void:
+	var map := NavigationServer3D.map_create()
+	NavigationServer3D.map_set_cell_size(map, 0.25)
+	NavigationServer3D.map_set_active(map, true)
+	var nm := NavigationMesh.new()
+	nm.cell_size = 0.25
+	nm.vertices = PackedVector3Array([Vector3(-15, 0, -15), Vector3(15, 0, -15), Vector3(15, 0, 15), Vector3(-15, 0, 15)])
+	nm.add_polygon(PackedInt32Array([0, 1, 2, 3]))
+	var region := NavigationServer3D.region_create()
+	NavigationServer3D.region_set_navigation_mesh(region, nm)
+	NavigationServer3D.region_set_map(region, map)
+	await _frames(4)
+	var me := Node3D.new()
+	add_child(me)
+	var r: RefCounted = Route.new(11)
+	r.step(me, Vector3(0, 0, -1))
+	_check(r.source == "navmesh", "on a nav mesh the route follows it (%s)" % r.source)
+	var end: Vector3 = r.path[r.path.size() - 1] if r.path.size() > 0 else Vector3.INF
+	_check(end != Vector3.INF and absf(end.x) <= 15.01 and absf(end.z) <= 15.01, "the goal is on the mesh (%s)" % end)
+	_check(Route.route_length(Vector3.ZERO, r.path) >= Route.MIN_LEG, "the route is at least MIN_LEG long")
+	me.position = Vector3(500, 0, 500)
+	r.reset()
+	r.step(me, Vector3(0, 0, -1))
+	_check(r.source == "probe", "far from every mesh the ray ring plans instead (%s)" % r.source)
+	me.free()
+	NavigationServer3D.free_rid(region)
+	NavigationServer3D.free_rid(map)
+
+
+## A wall 1 m behind the player: the spring arm stops short of it; a drawn box (another player's head) at the first spot sends the camera
+## to the second.
+func _cameras() -> void:
+	var wall := _box(Vector3(0, 1, 2.0), Vector3(6, 4, 0.2))
+	var me := Node3D.new()
+	add_child(me)
+	await _frames(3)
+	var space := me.get_world_3d().direct_space_state
+	var target := Vector3(0, 1.1, 0)
+	var at := Placement.arm(space, target, Vector3(0, 1.5, 3.0), [])
+	_check(at.z < 2.0 - Placement.RADIUS + 0.01 and at.z > 1.0, "the spring arm stops in front of the wall (z %.2f)" % at.z)
+	_check(Placement.arm(space, target, Vector3(3, 1.5, 0), []).is_equal_approx(Vector3(3, 1.5, 0)), "a clear spot is kept whole")
+	var spots: Array[Vector3] = [Vector3(0, 1.5, 3.0), Vector3(3, 1.5, 0)]
+	var pick: Dictionary = Placement.choose(me, target, spots, 2.5)
+	_check(int(pick.index) == 1 and bool(pick.clear), "a spot the wall pulls in too close is passed over (%s)" % pick)
+	wall.free()
+	var head := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.6, 0.6, 0.6)
+	head.mesh = bm
+	head.position = Vector3(0, 1.5, 3.0)
+	add_child(head)
+	await _frames(2)
+	await get_tree().process_frame
+	var boxes := Placement.drawn_boxes(me.get_world_3d(), target, Vector3(0, 1.5, 3.0), me)
+	if boxes.is_empty() and DisplayServer.get_name() == "headless":
+		print("  skip  drawn-box culling (headless renderer culls nothing)")
+	else:
+		_check(boxes.size() == 1, "the head's box is found at the spot (%d)" % boxes.size())
+		pick = Placement.choose(me, target, spots, 1.2)
+		_check(int(pick.index) == 1, "a spot inside another body is passed over (%s)" % pick)
+	head.free()
+	me.free()
