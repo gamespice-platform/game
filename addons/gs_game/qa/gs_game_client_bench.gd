@@ -335,10 +335,9 @@ func _perf_line(sorted: PackedFloat32Array) -> Dictionary:
 
 
 func _rss_mb() -> float:
-	var f := FileAccess.open("/proc/self/statm", FileAccess.READ)
-	if f == null:
-		return 0.0
-	var parts := f.get_as_text().split(" ")
+	var out := []
+	var rc := OS.execute("cat", ["/proc/%d/statm" % OS.get_process_id()], out)
+	var parts := (out[0] as String).split(" ") if rc == 0 and not out.is_empty() else PackedStringArray()
 	return float(parts[1]) * 4096.0 / 1048576.0 if parts.size() > 1 else 0.0
 
 
