@@ -41,6 +41,8 @@ const SWITCHES: Array[Array] = [
 		"1: how many NPCs stand near each player (the director's threat count, GSNpcSpawner.count_near_each) is counted in gs-sim over one crowd grid (GSSimCrowdGrid.count_within) when its library is installed (the same counts to the bit); 0: in script. Needs gs-npc API 10"],
 	["net_interp_tracks_only", "res://addons/gs_net/snapshot/gs_net_interpolator.gd", "native_tracks_only",
 		"1: a client keeps the others' snapshot samples only in gs-sim's interpolator when its library is installed (the same draws to the bit; no GDScript tracks); 0: the GDScript tracks are kept beside it. Takes effect at the next connect; needs gs-net API 31"],
+	["net_writer_native", "res://addons/gs_net/wire/gs_net_writer.gd", "native_pack",
+		"1: a net writer's bit fields (inputs, commands, snapshots) are packed in one gs-sim call per flush when its library is installed (the same bytes to the bit; far fewer native calls); 0: one script write_bits per field. Takes effect for the next writer; needs gs-net API 32"],
 	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",
 		"1: fast props and players are swept against a map's glass in gs-sim when its library is installed (the same hits to the bit); 0: in script. Without the library it is script either way; needs gs-props API 9"],
 ]
