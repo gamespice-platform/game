@@ -3,8 +3,9 @@ extends Node
 
 ## The first-spawn prewarm, one line in a game's client once its effects exist:
 ## [code]GSGameScenePrewarm.start(platform, paths, fx.break_fx.warm_items())[/code]. Every spawnable scene a game names is loaded on the loader threads
-## (ResourceLoader.load_threaded_request, all at once), kept, instanced once and freed, and each unique mesh, material and particle it
-## draws is handed to the load gate ([method GSLoadGate.warm_up]) so its pipeline compiles under the cover. The first crate in
+## (ResourceLoader.load_threaded_request, all at once) and kept; each unique mesh and material it draws is read from its scene state
+## (no instance, no script runs) and handed to the load gate ([method GSLoadGate.warm_up]) so its pipeline compiles under the cover.
+## A model or scene a prop's script loads at spawn from a res:// path property ([code]model_path[/code]) is followed and loaded too. The first crate in
 ## smash-copter otherwise held a frame 165 ms, the first wood break in buses-from-hell 76 ms (staging02, perf-first-spawn-1).
 ## Launch option `cl_prewarm 0` turns it off; `cl_prewarm_timeout_s` overrides the load wait (0 = unlimited). The node lives under the
 ## client as `ScenePrewarm` and keeps what it loaded, so each first spawn finds its scene in the cache.
@@ -23,6 +24,7 @@ signal finished(scenes: int)
 var kept: Dictionary = {}
 
 var _pending := PackedStringArray()
+var _found := PackedStringArray()
 var _loaded: Array[PackedScene] = []
 var _warm: Array[Resource] = []
 var _gate: GSLoadGate = null
@@ -87,12 +89,7 @@ func run(gate: GSLoadGate, paths: PackedStringArray, items: Array[Resource]) -> 
 			_gate.hold(HOLD, "Preparing props")
 	_warm.append_array(items)
 	for path: String in paths:
-		if kept.has(path) or _pending.has(path) or not ResourceLoader.exists(path):
-			continue
-		if ResourceLoader.load_threaded_request(path, "PackedScene", true) == OK:
-			_pending.append(path)
-		else:
-			GSLog.warn(CHANNEL, "threaded load refused", {"path": path})
+		_request(path)
 	set_process(true)  # polled from the next frame, so finished never fires before the caller can await it
 
 
@@ -114,6 +111,11 @@ func _process(_delta: float) -> void:
 			continue
 		kept[path] = scene
 		_loaded.append(scene)
+		if _running:  # once per scene as it arrives, never per frame
+			GSGameScenePrewarm.collect_scene(scene, _warm, _found)
+	for path: String in _found:  # the models the scenes name, loaded in the same wait
+		_request(path)
+	_found.clear()
 	if not _running:  # past the wait: only collecting the late loads
 		_finish()
 		return
@@ -130,9 +132,6 @@ func _finish() -> void:
 	if not _running:
 		return
 	_running = false
-	if not GSPlatform.is_headless():
-		for scene: PackedScene in _loaded:
-			collect_scene(scene, _warm)
 	if _gate != null and is_instance_valid(_gate):
 		_gate.warm_up(_warm)
 		_gate.release(HOLD)
@@ -146,6 +145,16 @@ func _finish() -> void:
 	finished.emit(count)
 
 
+## Starts the threaded load of [param path] unless it is kept, already loading or missing.
+func _request(path: String) -> void:
+	if kept.has(path) or _pending.has(path) or not ResourceLoader.exists(path):
+		return
+	if ResourceLoader.load_threaded_request(path, "PackedScene", true) == OK:
+		_pending.append(path)
+	else:
+		GSLog.warn(CHANNEL, "threaded load refused", {"path": path})
+
+
 ## Freed mid-load: every request still on the loader threads is collected (it would otherwise outlive the tree) and the gate let go.
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_PREDELETE:
@@ -157,16 +166,50 @@ func _notification(what: int) -> void:
 		_gate.release(HOLD)
 
 
-## Instances [param scene] once outside the tree, collects what it draws into [param into] and frees it.
-static func collect_scene(scene: PackedScene, into: Array[Resource]) -> void:
-	var node := scene.instantiate()
-	if node == null:
-		return
-	var found: Array = GSRenderWarmup.collect(node)  # perf-lint: allow untyped_array GSRenderWarmup.collect's own type, once at load
-	for item: Variant in found:
-		if item is Resource and not into.has(item):
-			into.append(item)
-	node.free()
+## What [param scene] draws, read from its scene state without instancing it (no script runs, nothing to free): each mesh a node
+## sets (with its surface materials) and each material, into [param into] once; instanced sub-scenes and PackedScene values are walked
+## too. A res:// model or scene path in a string property (a prop script's [code]model_path[/code]) goes to [param paths] to be loaded.
+static func collect_scene(scene: PackedScene, into: Array[Resource], paths: PackedStringArray = PackedStringArray()) -> void:
+	var walked := {}
+	var stack: Array[PackedScene] = [scene]
+	while not stack.is_empty():
+		var packed: PackedScene = stack.pop_back()
+		if packed == null or walked.has(packed):
+			continue
+		walked[packed] = true
+		var state := packed.get_state()
+		for n in state.get_node_count():
+			var sub := state.get_node_instance(n)
+			if sub != null:
+				stack.append(sub)
+			for p in state.get_node_property_count(n):
+				var value: Variant = state.get_node_property_value(n, p)
+				if value is PackedScene:
+					stack.append(value as PackedScene)
+				else:
+					_collect_value(value, into, paths)
+
+
+const _MODEL_EXTENSIONS: PackedStringArray = ["glb", "gltf", "tscn", "scn", "fbx", "blend", "obj"]
+
+
+static func _collect_value(value: Variant, into: Array[Resource], paths: PackedStringArray) -> void:
+	if value is Mesh:
+		var mesh := value as Mesh
+		if not into.has(mesh):
+			into.append(mesh)
+		for i in mesh.get_surface_count():
+			_collect_value(mesh.surface_get_material(i), into, paths)
+	elif value is Material:
+		var material := value as Material
+		if not into.has(material):
+			into.append(material)
+		if material.next_pass != null:
+			_collect_value(material.next_pass, into, paths)
+	elif value is String:
+		var text := value as String
+		if text.begins_with("res://") and _MODEL_EXTENSIONS.has(text.get_extension().to_lower()) and not paths.has(text):
+			paths.append(text)
 
 
 ## Draws [param items] once now with a [GSRenderWarmup] under the viewport camera, freed when done. Nothing without a camera.

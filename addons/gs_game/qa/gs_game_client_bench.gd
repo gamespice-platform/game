@@ -31,6 +31,13 @@ var _mm_seen := -1
 var _mm_rows: Array = []
 ## Seconds since engine start at each load phase (boot, connected, client_built, playing) for the PERF line.
 var _phases: Dictionary = {}
+## Frames over `--hitch-ms` (default 50; 0 is off), each with what it added: nodes, resources, compiled pipelines.
+var _hitch_ms := 50.0
+var _hitches: Array[String] = []
+var _counts := PackedInt64Array([0, 0, 0])
+## With `--hitch-nodes`: the nodes that entered the tree this frame and the one before (whose draw the frame time holds).
+var _added := PackedStringArray()
+var _added_before := PackedStringArray()
 
 
 ## Override: set [member client_scene] and the pilot's actions.
@@ -248,6 +255,42 @@ func _run() -> void:
 	_finish(0)
 
 
+## Starts the hitch log from [param args]: a stall_ms can then be told apart as a first spawn (nodes jump), a shader
+## compile (pipelines jump) or something else.
+func _hitch_begin(args: PackedStringArray) -> void:
+	var hitch_arg := GSLoadBudget.value_in(args, "hitch-ms")
+	_hitch_ms = float(hitch_arg) if hitch_arg.is_valid_float() else 50.0
+	_counts = _hitch_counts()
+	if "--hitch-nodes" in args and not get_tree().node_added.is_connected(_note_added):
+		var _c := get_tree().node_added.connect(_note_added)
+
+
+## Node, resource and compiled-pipeline counts now.
+static func _hitch_counts() -> PackedInt64Array:
+	return PackedInt64Array([int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)), GSGamePerfBench.pipeline_compiles()])
+
+
+## One measured frame [param frame_ms] long at [param t_s] into the window: logged when over the hitch threshold.
+func _hitch_frame(t_s: float, frame_ms: float) -> void:
+	var now := _hitch_counts()
+	if frame_ms >= _hitch_ms and _hitch_ms > 0.0:
+		var line := "t=%.2fs %.1f ms (process %.1f physics %.1f) nodes %+d resources %+d pipelines %+d" % [t_s, frame_ms,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			now[0] - _counts[0], now[1] - _counts[1], now[2] - _counts[2]]
+		if not (_added_before.is_empty() and _added.is_empty()):
+			line += " added %s" % ", ".join(_added_before + _added)
+		_hitches.append(line)
+	_counts = now
+	_added_before = _added
+	_added = PackedStringArray()
+
+
+func _note_added(node: Node) -> void:
+	if _added.size() < 8:
+		_added.append("%s:%s%s" % [node.name, node.get_class(), (" " + node.scene_file_path) if node.scene_file_path != "" else ""])
+
+
 func _note_mismatch(last: Dictionary) -> void:
 	if last.is_empty() or int(last["tick"]) == _mm_seen:
 		return
@@ -288,6 +331,7 @@ func _measure() -> void:
 	var line_perf := perf0
 	var line_mm: Dictionary = {}
 	var next_line := start + 2000000
+	_hitch_begin(args)
 	while (Time.get_ticks_usec() - start) / 1.0e6 < _seconds:
 		await get_tree().process_frame
 		if "--timeline" in args and Time.get_ticks_usec() >= next_line:
@@ -307,8 +351,10 @@ func _measure() -> void:
 		if "--mismatches" in args:
 			_note_mismatch(net.predictor.describe().get("last_mismatch", {}))
 		var now := Time.get_ticks_usec()
-		frames.append((now - last) / 1000.0)
+		var frame_ms := (now - last) / 1000.0
+		frames.append(frame_ms)
 		last = now
+		_hitch_frame((now - start) / 1.0e6, frame_ms)
 		lead_sum += float(net.clock.describe().get("lead", 0.0))
 	var n := frames.size()
 	var sorted := frames.duplicate()
@@ -327,6 +373,8 @@ func _measure() -> void:
 	var clock: Dictionary = net.clock.describe()
 	print("  input lead %.1f ticks avg | clock rtt %s ms, jitter %s, snaps %s, catch-ups %s" % [lead_sum / n,
 		clock.get("rtt_ms"), clock.get("jitter_ms"), clock.get("snaps"), clock.get("catch_ups")])
+	if not _hitches.is_empty():
+		print("  hitches over %.0f ms: %s" % [_hitch_ms, " | ".join(_hitches)])
 	if "--json" in args:
 		print("PERF ", JSON.stringify(_perf_line(sorted)))
 

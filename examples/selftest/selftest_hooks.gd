@@ -308,6 +308,7 @@ func _test_client_prewarm() -> void:
 	var box := BoxMesh.new()
 	box.material = mat
 	var root := Node3D.new()
+	root.set_meta(&"model_path", "res://props/crate.glb")
 	var mi := MeshInstance3D.new()
 	mi.mesh = box
 	root.add_child(mi)
@@ -320,8 +321,10 @@ func _test_client_prewarm() -> void:
 	var paths := GSGameScenePrewarm.scene_paths([PrewarmDef.new(path), PrewarmDef.new(""), PrewarmDef.new(path), 3, null])
 	_check(paths.size() == 1 and paths[0] == path, "scene_paths_of keeps each scene_path once and skips the rest")
 	var drawn: Array[Resource] = []
-	GSGameScenePrewarm.collect_scene(packed, drawn)
-	_check(drawn.size() == 2 and drawn.has(box) and drawn.has(mat), "an instance hands over its mesh and material")
+	var named := PackedStringArray()
+	GSGameScenePrewarm.collect_scene(packed, drawn, named)
+	_check(drawn.size() == 2 and drawn.has(box) and drawn.has(mat), "its scene state hands over its mesh and material, nothing instanced")
+	_check(named == PackedStringArray(["res://props/crate.glb"]), "and the model path a prop script would load at spawn, to load too")
 
 	var client := GSGameClient.new()
 	client.use_gate = false
