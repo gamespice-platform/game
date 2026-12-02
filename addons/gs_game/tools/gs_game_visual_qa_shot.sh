@@ -90,7 +90,7 @@ sheet() {
     "scale=$cell:-2,drawtext=text='#%{n} %{pts\:flt}s':x=4:y=4:fontsize=14:fontcolor=white:box=1:boxcolor=black@0.6,select='not(mod(n\,$every))',tile=${cols}x${rows}:padding=2" \
     -frames:v 1 "$dest" || echo "VISUALQA_SHEET failed: $dest"
 }
-# The views side by side at the window's height, every frame, frame index burnt in for the notes.
+# The views side by side at the window's height, every frame.
 clip() {
   local d=$1 dest=$2 in=(-framerate "$enc" -i "$1/f_%03d.jpg") filter="[0:v]null,"
   if [[ -e $d/t_000.jpg && -e $d/o_000.jpg ]]; then
@@ -98,7 +98,7 @@ clip() {
     filter="[0:v]scale=-2:$height[f];[1:v]scale=-2:$height[t];[2:v]scale=-2:$height[o];[f][t][o]hstack=inputs=3,"
   fi
   ffmpeg -y -loglevel error "${in[@]}" -filter_complex \
-    "${filter}drawtext=text='#%{n}':x=4:y=h-22:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.6" \
+    "${filter}null" \
     -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -r "$enc" "$dest" || echo "VISUALQA_CLIP failed: $dest"
 }
 for d in "$out"/*/_frames/*/; do

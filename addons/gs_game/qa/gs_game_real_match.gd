@@ -142,8 +142,9 @@ func _drive_inputs(i: int) -> void:
 	var phase := (i / 5) % 4
 	_hold(&"gs_fps_right", phase == 1)
 	_hold(&"gs_fps_left", phase == 3)
-	_hold(&"gs_fps_look_right", (i / 4) % 6 == 0)
-	_hold(&"gs_fps_look_left", (i / 4) % 6 == 3)
+	# A short nudge now and then; a long sweep swings the view tens of degrees and reads as a camera defect.
+	_hold(&"gs_fps_look_right", i % 12 == 4)
+	_hold(&"gs_fps_look_left", i % 12 == 10)
 	_hold(&"gs_fps_jump", i % 9 == 8)
 	for action in InputMap.get_actions():
 		if String(action).ends_with("fire"):
@@ -165,6 +166,13 @@ func _release_inputs() -> void:
 		var n := String(action)
 		if n.begins_with("gs_fps_") or n.ends_with("fire"):
 			Input.action_release(action)
+
+
+## The games' view toggle shouts "first person"/"third person" on the HUD; clears it so it is not in the next frame.
+func _clear_toast() -> void:
+	var hud: Variant = client.get("hud")
+	if hud is Object and (hud as Object).has_method(&"shout"):
+		(hud as Object).call(&"shout", "", 0.0)
 
 
 ## Switches the client's third person on or off (the behind-right view needs the body drawn).
@@ -347,6 +355,7 @@ func _clip(item: String, clip: String) -> void:
 		await RenderingServer.frame_post_draw
 		_save(dir, "t", i, _behind_view)
 		_third_person(false)
+		_clear_toast()
 		await _seconds(FRAME_GAP)
 	_release_inputs()
 	_check_hud(item, clip, me)
