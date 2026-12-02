@@ -126,13 +126,39 @@ func _armed(me: Node, _clip: String) -> bool:
 
 ## Drives the player for frame [param i] of a clip so the clip shows play, not a standing still: called once per frame, before the shot.
 ## Default: [method _drive_inputs] with the family's gs_fps_* actions plus any "*fire" action (a game with other controls overrides this).
-func _drive(_me: Node, i: int) -> void:
+func _drive(me: Node, i: int) -> void:
 	_drive_inputs(i)
+	_unstick(me)
+
+
+## A player pressed into a wall or a corner shows a wall: when it has barely moved for two frames, back off and turn for the next three.
+func _unstick(me: Node) -> void:
+	if not me is Node3D:
+		return
+	var at := (me as Node3D).global_position
+	if _turn_frames > 0:
+		_turn_frames -= 1
+		_hold(&"gs_fps_forward", false)
+		_hold(&"gs_fps_back", _turn_frames == 2)
+		_hold(&"gs_fps_look_right", true)
+		_still = 0
+	elif _last_at.distance_to(at) < 0.25:
+		_still += 1
+		if _still >= 2:
+			_turn_frames = 3
+	else:
+		_still = 0
+	_last_at = at
 
 
 ## Whether a player node is alive: its is_alive() when it has one, else it is simply in the tree (a game without a death state).
 func _alive(p: Object) -> bool:
 	return bool(p.call(&"is_alive")) if p.has_method(&"is_alive") else true
+
+
+var _last_at := Vector3(1e9, 1e9, 1e9)
+var _still := 0
+var _turn_frames := 0
 
 
 ## Holds forward, sweeps the strafe and look, taps jump now and then and holds fire in bursts, by whichever of the actions the InputMap has.
@@ -166,6 +192,8 @@ func _release_inputs() -> void:
 		var n := String(action)
 		if n.begins_with("gs_fps_") or n.ends_with("fire"):
 			Input.action_release(action)
+	_still = 0
+	_turn_frames = 0
 
 
 ## The games' view toggle shouts "first person"/"third person" on the HUD; clears it so it is not in the next frame.
