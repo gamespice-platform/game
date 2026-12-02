@@ -104,7 +104,9 @@ func _apply_tier(_tier: String) -> void:
 func _is_live() -> bool:
 	var g: Object = client.get("game")
 	var p: Object = client.get("player")
-	return p != null and g != null and p.is_alive() and g.get("match_node") != null and g.match_node.is_live()
+	if p == null or not is_instance_valid(p) or g == null or g.get("match_node") == null:
+		return false
+	return _alive(p) and g.match_node.is_live()
 
 
 ## Readies [param clip] (holds the weapon). Returns the player node, or null to skip the clip.
@@ -116,7 +118,12 @@ func _arm(_clip: String) -> Node:
 
 ## Whether [param me] is still in the state [method _arm] left it (alive, same weapon).
 func _armed(me: Node, _clip: String) -> bool:
-	return me != null and is_instance_valid(me) and me.is_alive() and me == client.get("player")
+	return me != null and is_instance_valid(me) and _alive(me) and me == client.get("player")
+
+
+## Whether a player node is alive: its is_alive() when it has one, else it is simply in the tree (a game without a death state).
+func _alive(p: Object) -> bool:
+	return bool(p.call(&"is_alive")) if p.has_method(&"is_alive") else true
 
 
 ## Switches the client's third person on or off (the behind-right view needs the body drawn).
