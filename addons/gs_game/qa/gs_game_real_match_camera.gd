@@ -10,6 +10,8 @@ const RADIUS := 0.3
 const MARGIN := 0.15
 ## Drawn instances larger than this on their longest side are the map itself (terrain, a sky, a building's shell), not an obstruction.
 const SMALL := 20.0
+## The share of its length an arm may lose and still count as whole.
+const WHOLE := 0.85
 
 
 ## Whether [param point] lies in any of [param boxes].
@@ -75,12 +77,14 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 
 
 ## Picks the spot for a camera looking at [param target]: {"at", "index", "clear"} for the first of [param spots] that the spring arm keeps
-## at least [param min_len] from the target with nothing drawn in the way, else the first it keeps long enough ("clear" false), else the
-## longest arm.
+## whole (WHOLE of its length) with nothing drawn in the way, else the first clear one it keeps at least [param min_len] from the target,
+## else the first it keeps long enough ("clear" false), else the longest arm. A whole arm wins over a cut one: a camera stopped half a metre
+## from a cliff shows the cliff magnified across half the frame.
 static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float) -> Dictionary:
 	var space := me.get_world_3d().direct_space_state
 	var world := me.get_world_3d()
 	var exclude := body_rids(me)
+	var clear := {}
 	var fallback := {}
 	var longest := {}
 	for i in spots.size():
@@ -92,9 +96,14 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 			continue
 		var boxes := drawn_boxes(world, target, at, me)
 		if not occupied(at, boxes) and not segment_hits(at, target, boxes):
-			return {"at": at, "index": i, "clear": true, "length": length}
-		if fallback.is_empty():
+			if length >= WHOLE * spots[i].distance_to(target):
+				return {"at": at, "index": i, "clear": true, "length": length}
+			if clear.is_empty():
+				clear = {"at": at, "index": i, "clear": true, "length": length}
+		elif fallback.is_empty():
 			fallback = {"at": at, "index": i, "clear": false, "length": length}
+	if not clear.is_empty():
+		return clear
 	return fallback if not fallback.is_empty() else longest
 
 

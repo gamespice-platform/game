@@ -174,6 +174,11 @@ func _cameras() -> void:
 	var spots: Array[Vector3] = [Vector3(0, 1.5, 3.0), Vector3(3, 1.5, 0)]
 	var pick: Dictionary = Placement.choose(me, target, spots, 2.5)
 	_check(int(pick.index) == 1 and bool(pick.clear), "a spot the wall pulls in too close is passed over (%s)" % pick)
+	pick = Placement.choose(me, target, spots, 1.2)
+	_check(int(pick.index) == 1, "a whole arm beats one the wall cuts short but long enough (%s)" % pick)
+	var cut_only: Array[Vector3] = [Vector3(0, 1.5, 3.0)]
+	pick = Placement.choose(me, target, cut_only, 1.2)
+	_check(int(pick.index) == 0 and bool(pick.clear), "with no whole arm the cut one is still used (%s)" % pick)
 	wall.free()
 	var head := MeshInstance3D.new()
 	var bm := BoxMesh.new()
