@@ -66,5 +66,35 @@ class CutReport(unittest.TestCase):
         self.assertIn("fc.bot_brain", rows)
 
 
+def _log(d, load1, cores, binary="release"):
+    rec = {"box": "staging02", "binary": binary,
+           "before": {"load1": load1, "cores": cores, "godot_procs": 1, "heavy_procs": 0, "gpu_util": 5},
+           "after": {"load1": load1, "cores": cores, "godot_procs": 1, "heavy_procs": 0, "gpu_util": 5}}
+    path = os.path.join(d, "r%s.log" % load1)
+    with open(path, "w") as f:
+        f.write("PERF_BENCH_REPORT " + json.dumps(_report("fc.")) + "\n")
+        f.write("PERF_BENCH_SIDECAR " + json.dumps({"nodes_added": 100, "nodes_added_per_tick": 1.0, "movers": 9}) + "\n")
+        f.write("PERF_BENCH_LOAD " + json.dumps(rec) + "\n")
+    return path
+
+
+class BoxLoad(unittest.TestCase):
+    def test_noisy_and_skew(self):
+        with tempfile.TemporaryDirectory() as d:
+            quiet, busy = _log(d, 0.5, 8), _log(d, 6.0, 8, "editor")
+            self.assertTrue(compare.load_stats(compare.load(busy)[2]["load"])[3])
+            self.assertFalse(compare.load_stats(compare.load(quiet)[2]["load"])[3])
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                compare.ab(["A=" + quiet, "B=" + busy], 5)
+            self.assertIn("LOAD SKEW", out.getvalue())
+            self.assertIn("BINARY DIFFERS", out.getvalue())
+            self.assertIn("NOISY", out.getvalue())
+
+    def test_unknown_and_missing(self):
+        self.assertEqual(compare.load_stats(None)[0], None)
+        self.assertIn("unknown", compare.load_stats({"box": "x", "before": "unknown", "after": "unknown"})[2])
+
+
 if __name__ == "__main__":
     unittest.main()

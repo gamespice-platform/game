@@ -9,6 +9,10 @@
 Every mode flags an INERT run (almost no nodes entering the tree per tick: nothing fought) with a WARN line, prints
 INVALID and exits 3; --ab then refuses to rank A against B.
 
+Every mode prints a "load:" line when the log carries PERF_BENCH_LOAD (gs_game_perf_bench.sh: loadavg before/after, cores,
+other godot and heavy processes, GPU utilisation, release/editor binary). A run is NOISY when load1 before or after exceeds
+cores/2; compare and --ab warn when two runs' mean load1 differ by more than 2x or their binaries differ (debug vs release).
+
 A file is a profiler report (.json) or a log with PERF_BENCH_REPORT / PERF_BENCH_SIDECAR lines.
 ms/frame differs with frame rate (2 ticks a frame at 50 ms, fewer on a faster box), so the
 per-call column is the one to compare across machines; ms/frame is what a player feels.
@@ -25,6 +29,43 @@ INERT_NODES_PER_TICK = float(os.environ.get("PERF_BENCH_INERT_PER_TICK", "0.05")
 # A game that moves its world without making nodes (runners on a trap course, hiders as props) is alive when this many
 # Node3D subtrees moved over 1 m in the window (the sidecar's `movers`; older sidecars lack it and judge by nodes alone).
 LIVE_MOVERS = int(os.environ.get("PERF_BENCH_LIVE_MOVERS", "3"))
+
+
+NOISY_FRACTION = 0.5   # a run is noisy when load1 > cores * this
+LOAD_SKEW = 2.0        # warn when two runs' load1 differ by more than this factor
+
+
+def load_stats(rec):
+    """(max load1, cores, summary text, noisy) from a PERF_BENCH_LOAD record; (None, 0, "unknown", False) when no sample was taken."""
+    if not rec:
+        return None, 0, "load: not recorded (older log)", False
+    samples = [rec.get(k) for k in ("before", "after")]
+    good = [x for x in samples if isinstance(x, dict)]
+    if not good:
+        return None, 0, "load: unknown (box %s did not answer) binary %s" % (rec.get("box", "?"), rec.get("binary", "?")), False
+    cores = good[0]["cores"]
+    peak = max(x["load1"] for x in good)
+    noisy = peak > cores * NOISY_FRACTION
+
+    def one(x):
+        return "unknown" if not isinstance(x, dict) else "%.2f" % x["load1"]
+    other = good[-1]
+    text = "load: %s load1 %s -> %s of %d cores, godot procs %d, heavy procs %d, gpu %d%%, binary %s%s" % (
+        rec.get("box", "?"), one(samples[0]), one(samples[1]), cores, other["godot_procs"], other["heavy_procs"], other["gpu_util"],
+        rec.get("binary", "?"), "  NOISY (load1 > cores/2: do not trust this run's timings)" if noisy else "")
+    return peak, cores, text, noisy
+
+
+def load_skew_warnings(peak_a, bin_a, peak_b, bin_b):
+    """WARN lines when two runs (or sides) were taken under different load1 (None = unknown) or binaries."""
+    out = []
+    if peak_a is not None and peak_b is not None:
+        lo, hi = sorted((max(peak_a, 0.01), max(peak_b, 0.01)))
+        if hi / lo > LOAD_SKEW:
+            out.append("WARN LOAD SKEW: load1 %.2f vs %.2f (more than %.0fx apart): the box was not equally busy, the difference may be noise" % (peak_a, peak_b, LOAD_SKEW))
+    if bin_a and bin_b and bin_a != bin_b:
+        out.append("WARN BINARY DIFFERS: %s vs %s (editor and release frame times are not comparable)" % (bin_a, bin_b))
+    return out
 
 
 def activity(report, side):
@@ -68,7 +109,7 @@ def load(path):
     label = None
     if "=" in path and not path.startswith("/") and path.split("=", 1)[0].isidentifier():
         label, path = path.split("=", 1)
-    report = side = None
+    report = side = loadrec = None
     with open(path) as f:
         text = f.read()
     if text.lstrip().startswith("{"):
@@ -80,6 +121,8 @@ def load(path):
                 report = parse_report(line.split(" ", 1)[1], lines[at + 1:])
             elif line.startswith("PERF_BENCH_SIDECAR "):
                 side = parse_report(line.split(" ", 1)[1], lines[at + 1:])
+            elif line.startswith("PERF_BENCH_LOAD "):
+                loadrec = json.loads(line.split(" ", 1)[1])
     if report is None:
         sys.exit(f"{path}: no report in it")
     frames = max(report.get("frames", 1), 1)
@@ -106,6 +149,7 @@ def load(path):
         "nodes_added": act[0] if act else -1, "nodes_per_tick": act[1] if act else -1.0, "movers": act[2] if act else -1,
         "p50": report.get("p50_ms", 0.0), "p95": report.get("p95_ms", 0.0), "p99": report.get("p99_ms", 0.0),
         "frames": report.get("frames", 0),
+        "load": loadrec,
         "ticks/frame": rows.get(pre + "physics", {}).get("calls", (side or {}).get("ticks_per_frame", 0.0)),
         "ticks/sec": (side or {}).get("ticks_per_sec", 0.0),
         # Ticks real time asked for and the step cap dropped (older sidecars: from tick_hz and ticks/sec).
@@ -164,6 +208,12 @@ def compare(files, top):
     for r in runs:
         print("run %s  p50 %.1f ms (%+.0f%%)  p95 %.1f  p99 %.1f  frames %d  %s  [%s]" % (
             r[1], r[2]["p50"], pct(ref[2]["p50"], r[2]["p50"]), r[2]["p95"], r[2]["p99"], r[2]["frames"], ticks(r[2]), r[2]["box"]))
+    for r in [ref] + runs:
+        print("%s: %s" % (r[1], load_stats(r[2]["load"])[2]))
+    for r in runs:
+        for w in load_skew_warnings(load_stats(ref[2]["load"])[0], (ref[2]["load"] or {}).get("binary"),
+                                    load_stats(r[2]["load"])[0], (r[2]["load"] or {}).get("binary")):
+            print("%s: %s" % (r[1], w))
     bad = [r for r in runs if r[2]["inert"]]
     for r in bad:
         print("%s: %s" % (r[1], inert_note(r[2])))
@@ -230,6 +280,7 @@ def check(files):
             print("%s: note: no nodes_added in this log (older bench), activity not checked" % f)
         else:
             print("%s: world active (nodes_added %d, %.3f/tick, movers %d)" % (f, head["nodes_added"], head["nodes_per_tick"], head["movers"]))
+        print("%s: %s" % (f, load_stats(head["load"])[2]))
         if head["first_use"]:
             first_use_table([("run", [head])])
     return code
@@ -254,6 +305,15 @@ def ab(files, top):
     if len(groups) != 2:
         sys.exit("--ab needs exactly two labels")
     (la, ga), (lb, gb) = groups.items()
+    for lab, g in ((la, ga), (lb, gb)):
+        for h, _ in g:
+            if h["load"] is not None:
+                print("%s: %s" % (lab, load_stats(h["load"])[2]))
+    loads = [[load_stats(h["load"])[0] for h, _ in g] for g in (ga, gb)]
+    means = [statistics.mean(x for x in l if x is not None) if any(x is not None for x in l) else None for l in loads]
+    bins = [(g[0][0]["load"] or {}).get("binary") for g in (ga, gb)]
+    for w in load_skew_warnings(means[0], bins[0], means[1], bins[1]):
+        print(w)
 
     def stat(g, key, field="ms"):
         vals = [rows[key][field] for _, rows in g if key in rows]
