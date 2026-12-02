@@ -17,6 +17,10 @@
 #   PERF_WEB_SERVE is the port tunnelled to the box. A game with none of them exits 3 ("web capture not wired"), never a fake report.
 # The report carries "box_load" (gs_game_box_load.sh: loadavg before/after, godot/heavy procs, GPU %, binary, noisy flag) so runs on a
 # busy box are not compared as if the box were idle; the client bench's own sample is used, server and web runs are sampled here.
+# --functions: after the timing run, a SEPARATE run under godot -d (engine script profiler: client = the bench with -d --script-top N, server =
+#   gs_profiler_run --profile-script-top N) whose rows are merged into the report as `functions` (gs_game_perf_functions.py: top-N GDScript
+#   functions by self ms per frame, share, and a release-scaled estimate). The timing run is never profiled; -d slows scripts, so read shares.
+#   PERF_FUNCTIONS_TOP (default 30) sets N; the top 5 print on stderr. A failed function run warns and keeps the timing report. Native only.
 # Exit: 0 report written, 2 bad arguments, 3 not supported, 4 software renderer, 1 run failed. The report path is the last stdout line.
 # Environment: PERF_GAME (game_id), PERF_BENCH (default tools/perf_bench.sh), PERF_TIMEOUT (default 900 s), PERF_WARMUP (default 8 s),
 # PERF_BOX (default staging02), PERF_BENCH_ARGS (extra bench args), PERF_BUDGET_MS (server spike threshold, default 16.7).
@@ -24,6 +28,7 @@ set -euo pipefail
 
 here=$(cd "${PERF_PROJECT:-$(dirname "$0")/../../..}" && pwd)
 platform=native role=client bots=4 map="" duration=20 out="" box=${PERF_BOX:-staging02}
+functions=0 fn_run=0 fn_top=${PERF_FUNCTIONS_TOP:-30}
 while [[ $# -gt 0 ]]; do
 	case $1 in
 		--platform) platform=$2; shift 2 ;;
@@ -33,6 +38,8 @@ while [[ $# -gt 0 ]]; do
 		--duration) duration=$2; shift 2 ;;
 		--out) out=$2; shift 2 ;;
 		--box) box=$2; shift 2 ;;
+		--functions) functions=1; shift ;;
+		--functions-run) fn_run=1; shift ;;
 		--) shift; break ;;
 		*) echo "perf: unknown option $1" >&2; exit 2 ;;
 	esac
@@ -43,6 +50,7 @@ done
 game=${PERF_GAME:-$(basename "$here")}
 warm=${PERF_WARMUP:-8}
 tmo=${PERF_TIMEOUT:-900}
+[[ $fn_top =~ ^[0-9]+$ ]] || { echo "perf: PERF_FUNCTIONS_TOP is a whole number" >&2; exit 2; }
 [[ -n $out ]] || out="$here/.godot/perf-report-$game-$platform-$role.json"
 mkdir -p "$(dirname "$out")"
 # shellcheck source=gs_game_box_load.sh
@@ -94,7 +102,9 @@ case "$platform/$role" in
 		bench=${PERF_BENCH:-$here/tools/perf_bench.sh}
 		[[ -f $bench ]] || { echo "perf: no $bench" >&2; exit 3; }
 		# shellcheck disable=SC2086
-		GPU_TIMEOUT=$tmo bash "$bench" --box "$box" --tag "perf-$game" -- ${map:+--map "$map"} --bots "$bots" --seconds "$duration" --warmup "$warm" ${PERF_BENCH_ARGS:-} "$@" > "$log" 2>&1 || true
+		fn_d=() fn_a=()
+		[[ $fn_run == 1 ]] && { fn_d=(-d); fn_a=(--script-top "$fn_top"); }
+		GPU_TIMEOUT=$tmo bash "$bench" --box "$box" --tag "perf-$game${fn_d:+-functions}" "${fn_d[@]}" -- ${map:+--map "$map"} --bots "$bots" --seconds "$duration" --warmup "$warm" "${fn_a[@]}" ${PERF_BENCH_ARGS:-} "$@" > "$log" 2>&1 || true
 		# The bench prints its summary here and keeps the whole run (with the PERF_REPORT_V1 line) in a log of its own: "... -> <log>".
 		benchlog=$(sed -n 's/^perf_bench: .* -> \(\/.*\.log\)$/\1/p' "$log" | head -1)
 		[[ -n $benchlog && -f $benchlog ]] && cat "$benchlog" >> "$log"
@@ -108,9 +118,11 @@ case "$platform/$role" in
 		if [[ -n ${PERF_SERVER_BOTS_ARG:-} ]]; then read -ra w <<< "$(printf -- "$PERF_SERVER_BOTS_ARG" "$bots")"; sargs+=("${w[@]}"); fi
 		# shellcheck disable=SC2059
 		if [[ -n $map && -n ${PERF_SERVER_MAP_ARG:-} ]]; then read -ra w <<< "$(printf -- "$PERF_SERVER_MAP_ARG" "$map")"; sargs+=("${w[@]}"); fi
-		(cd "$here" && heavy -- timeout "$tmo" godot --headless --path . res://addons/gs_profiler/tools/gs_profiler_run.tscn -- \
+		fn_d=() fn_a=()
+		[[ $fn_run == 1 ]] && { fn_d=(-d); fn_a=(--profile-script-top "$fn_top"); }
+		(cd "$here" && heavy -- timeout "$tmo" godot --headless "${fn_d[@]}" --path . res://addons/gs_profiler/tools/gs_profiler_run.tscn -- \
 			--profile-scene "$scene" --profile-warmup "$warm" --profile-seconds "$duration" --profile-budget "${PERF_BUDGET_MS:-16.7}" \
-			--profile-game "$game" --profile-map "$map" --profile-bots "$bots" --profile-role server "${sargs[@]}" "$@") > "$log" 2>&1 || true
+			--profile-game "$game" --profile-map "$map" --profile-bots "$bots" --profile-role server "${fn_a[@]}" "${sargs[@]}" "$@") > "$log" 2>&1 || true
 		;;
 	web/*)
 		# PERF_WEB_URL: the page of a game whose server is already up (or that PERF_WEB_UP starts); gs_game_perf_web.mjs measures it.
@@ -142,5 +154,19 @@ if [[ $platform == native && $role == client ]]; then
 		exit 4
 	fi
 	echo "perf: gpu=$gpu" >&2
+fi
+if [[ $functions == 1 && $fn_run == 0 ]]; then
+	if [[ $platform == web ]]; then
+		echo "perf: --functions is native only (the web build has no script debugger); skipped" >&2
+	else
+		# A separate run (this script again, -d): the timing run above stays un-profiled. Its failure keeps the timing report.
+		fn_out="${out%.json}.functions.json"
+		rm -f -- "$fn_out"
+		fn_args=(--platform "$platform" --role "$role" --bots "$bots" --duration "$duration" --box "$box" --out "$fn_out" --functions-run)
+		[[ -z $map ]] || fn_args+=(--map "$map")
+		[[ $# -eq 0 ]] || fn_args+=(-- "$@")
+		bash "$0" "${fn_args[@]}" > /dev/null && python3 -I "$(dirname "$0")/gs_game_perf_functions.py" "$out" "$fn_out" --top "$fn_top" \
+			|| echo "perf: function run failed; the report has no functions section" >&2
+	fi
 fi
 echo "$out"
