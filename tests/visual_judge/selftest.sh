@@ -193,6 +193,7 @@ cp "$repo/addons/gs_game/tools/"gs_game_visual_{judge.sh,verdict.py} "$rmg/addon
 printf '#!/usr/bin/env bash\necho "REAL_MATCH_RAN $* active=${GS_REAL_MATCH_ACTIVE:-} passes=${VISUAL_JUDGE_PASSES:-}"\nexit 0\n' > "$rmg/tools/real_match.sh"
 rmj() { bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" "$@"; }
 expect 0 "a game with tools/real_match.sh: no --clips runs the real match" "REAL_MATCH_RAN --weapons rifle,pistol --review k1 active=1 passes=3" -- rmj --anims rifle,pistol --review k1
+expect 0 "--only names the real match's weapons; --anims does not override it" "REAL_MATCH_RAN --weapons rifle active=1" -- rmj --only rifle --anims idle
 expect 0 "a lab --capture is replaced by the real match" "ignoring --capture" -- rmj --clips "$c" --capture 'false' --only rifle
 expect 2 "--lab keeps the lab contract (--clips required)" "--clips DIR is required" -- rmj --lab
 expect 1 "real_match.sh's nested judge call (GS_REAL_MATCH_ACTIVE, --clips) judges the clips" "packs only" -- env GS_REAL_MATCH_ACTIVE=1 bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" --clips "$c" --no-judge --only rifle

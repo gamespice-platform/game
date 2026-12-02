@@ -81,7 +81,9 @@ die() { echo "gs_game_visual_judge.sh: $*" >&2; exit "${code:-2}"; }
 if ((!lab)) && [[ -f tools/real_match.sh ]] && [[ -z ${GS_REAL_MATCH_ACTIVE:-} ]] && { [[ -z $clips ]] || [[ -n $capture ]]; }; then
   rm_args=()
   [[ -z $capture ]] || echo "gs_game_visual_judge.sh: the real match is the default capture; ignoring --capture (pass --lab to keep the lab scene)" >&2
-  w=${anims:-$only}; w=${w#,}; w=${w%,}
+  # The real match's clips are weapons: --only names them; --anims (a lab clip list such as idle) is the fallback only.
+  w=${only:-$anims}; w=${w#,}; w=${w%,}
+  [[ -z $only || -z $anims || $only == "$anims" ]] || echo "gs_game_visual_judge.sh: the real match films weapons, so --only ${only//,/ } wins; ignoring --anims ${anims//,/ }" >&2
   [[ -z $w ]] || rm_args+=(--weapons "$w")
   ((judge)) || rm_args+=(--no-judge)
   [[ -z $review ]] || rm_args+=(--review "$review")
