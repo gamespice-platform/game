@@ -451,7 +451,7 @@ func _place_outside(me: Node) -> void:
 	var body := me as Node3D
 	var sc := _body_scale()
 	var feet := body.global_position
-	var turn := Basis(Vector3.UP, float(body.global_rotation.y))
+	var turn := Basis(Vector3.UP, _view_yaw(body))
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
 	# Behind-right on a spring arm, last frame's side first: the next side when the map, another player or a tree is in the way.
 	var spots: Array[Vector3] = []
@@ -474,6 +474,17 @@ func _place_outside(me: Node) -> void:
 		overview_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
 		overview_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
 		overview_camera.far = 400.0
+
+
+## The way the player looks, as a yaw about +Y: the window's camera, since many controllers turn a head pivot and leave the body's own yaw
+## at zero (behind-right then stood in front of the player); the body's yaw when there is no camera or it looks straight down.
+func _view_yaw(body: Node3D) -> float:
+	var cam := root.get_camera_3d()
+	if cam != null:
+		var f := -cam.global_basis.z
+		if Vector2(f.x, f.z).length_squared() > 1e-4:
+			return atan2(-f.x, -f.z)
+	return float(body.global_rotation.y)
 
 
 ## Stands [param cam] at [param at] looking at [param target]; a spot pulled all the way in looks from just above-behind instead (look_at
