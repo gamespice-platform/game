@@ -162,6 +162,7 @@ func _navmesh() -> void:
 ## A wall 1 m behind the player: the spring arm stops short of it; a drawn box (another player's head) at the first spot sends the camera
 ## to the second.
 func _cameras() -> void:
+	var floor_body := _box(Vector3(0, -0.1, 0), Vector3(12, 0.2, 12))
 	var wall := _box(Vector3(0, 1, 2.0), Vector3(6, 4, 0.2))
 	var me := Node3D.new()
 	add_child(me)
@@ -196,4 +197,11 @@ func _cameras() -> void:
 		pick = Placement.choose(me, target, spots, 1.2)
 		_check(int(pick.index) == 1, "a spot inside another body is passed over (%s)" % pick)
 	head.free()
+	var space_ok := Placement.over_ground(space, Vector3(3, 1.5, 0), [])
+	_check(space_ok, "a spot above the floor has ground below")
+	_check(not Placement.over_ground(space, Vector3(20, 1.5, 0), []), "a spot past the floor's edge has none")
+	var off_edge: Array[Vector3] = [Vector3(20, 1.5, 0), Vector3(3, 1.5, 0)]
+	pick = Placement.choose(me, target, off_edge, 1.2)
+	_check(int(pick.index) == 1, "a spot hanging past the map's edge is passed over (%s)" % pick)
+	floor_body.free()
 	me.free()

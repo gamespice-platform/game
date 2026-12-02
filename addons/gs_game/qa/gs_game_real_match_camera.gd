@@ -12,6 +12,8 @@ const MARGIN := 0.15
 const SMALL := 20.0
 ## The share of its length an arm may lose and still count as whole.
 const WHOLE := 0.85
+## How far below a camera spot the ground may lie: with none within it the spot hangs past the map's edge (over the sea, beyond a wall).
+const DROP := 8.0
 
 
 ## Whether [param point] lies in any of [param boxes].
@@ -30,14 +32,16 @@ static func segment_hits(from: Vector3, to: Vector3, boxes: Array[AABB]) -> bool
 	return false
 
 
-## The drawn instances around the line from [param target] to [param at], as world boxes, leaving out [param skip]'s own meshes, the map's
+## The drawn instances around the line from [param target] to [param at], as world boxes grown by RADIUS (a body that close is cut by the
+## near plane), leaving out [param skip]'s own meshes, the map's
 ## big pieces and anything that encloses the target (the room the player stands in).
 static func drawn_boxes(world: World3D, target: Vector3, at: Vector3, skip: Node) -> Array[AABB]:
 	var out: Array[AABB] = []
 	if world == null:
 		return out
 	var ids: Array = []
-	ids.append_array(RenderingServer.instances_cull_aabb(AABB(at - Vector3.ONE * 0.5, Vector3.ONE), world.scenario))
+	var reach := 0.5 + RADIUS
+	ids.append_array(RenderingServer.instances_cull_aabb(AABB(at - Vector3.ONE * reach, Vector3.ONE * reach * 2.0), world.scenario))
 	ids.append_array(RenderingServer.instances_cull_ray(target, at, world.scenario))
 	var seen := {}
 	for id: int in ids:
@@ -52,7 +56,7 @@ static func drawn_boxes(world: World3D, target: Vector3, at: Vector3, skip: Node
 		var box := gi.global_transform * gi.get_aabb()
 		if box.get_longest_axis_size() > SMALL or box.has_point(target):
 			continue
-		out.append(box.grow(0.05))
+		out.append(box.grow(RADIUS))
 	return out
 
 
@@ -77,7 +81,7 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 
 
 ## Picks the spot for a camera looking at [param target]: {"at", "index", "clear"} for the first of [param spots] that the spring arm keeps
-## whole (WHOLE of its length) with nothing drawn in the way, else the first clear one it keeps at least [param min_len] from the target,
+## whole (WHOLE of its length) with nothing drawn in the way and ground below (over_ground), else the first clear one it keeps at least [param min_len] from the target,
 ## else the first it keeps long enough ("clear" false), else the longest arm. A whole arm wins over a cut one: a camera stopped half a metre
 ## from a cliff shows the cliff magnified across half the frame.
 static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float) -> Dictionary:
@@ -95,7 +99,7 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 		if length < min_len:
 			continue
 		var boxes := drawn_boxes(world, target, at, me)
-		if not occupied(at, boxes) and not segment_hits(at, target, boxes):
+		if over_ground(space, at, exclude) and not occupied(at, boxes) and not segment_hits(at, target, boxes):
 			if length >= WHOLE * spots[i].distance_to(target):
 				return {"at": at, "index": i, "clear": true, "length": length}
 			if clear.is_empty():
@@ -105,6 +109,13 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 	if not clear.is_empty():
 		return clear
 	return fallback if not fallback.is_empty() else longest
+
+
+## Whether a collider lies within DROP below [param at].
+static func over_ground(space: PhysicsDirectSpaceState3D, at: Vector3, exclude: Array[RID]) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * DROP)
+	q.exclude = exclude
+	return not space.intersect_ray(q).is_empty()
 
 
 ## [param me]'s own colliders, left out of every query.
