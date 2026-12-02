@@ -14,6 +14,10 @@ const SMALL := 20.0
 const WHOLE := 0.85
 ## How far below a camera spot the ground may lie: with none within it the spot hangs past the map's edge (over the sea, beyond a wall).
 const DROP := 8.0
+## The room a camera needs on every side to not press into terrain (a cliff, a wall, a slope under it): shorter and the spot is a last choice.
+const ROOM := 0.8
+## A glide from last frame's offset to the chosen one is skipped under this distance (metres, times the body scale): nothing to smooth.
+const GLIDE_MIN := 0.8
 
 
 ## Whether [param point] lies in any of [param boxes].
@@ -80,15 +84,16 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 	return target + motion * maxf(0.0, frac - MARGIN / motion.length())
 
 
-## Picks the spot for a camera looking at [param target]: {"at", "index", "clear"} for the first of [param spots] that the spring arm keeps
-## whole (WHOLE of its length) with nothing drawn in the way and ground below (over_ground), else the first clear one it keeps at least [param min_len] from the target,
-## else the first it keeps long enough ("clear" false), else the longest arm. A whole arm wins over a cut one: a camera stopped half a metre
-## from a cliff shows the cliff magnified across half the frame.
+## Picks the spot for a camera looking at [param target]: {"at", "index", "clear", "length"} for the best of [param spots], the first of the
+## best tier: 0 the arm is whole (WHOLE of its length), nothing drawn is in the way, ground lies below and ROOM is free on every side; 1 the same
+## with an arm the map cuts short but at least [param min_len] long; 2 whole but pressed against terrain; 3 cut and pressed; then ("clear" false)
+## the first the arm keeps long enough, else the longest arm. A whole arm wins over a cut one (a camera stopped half a metre from a cliff shows the
+## cliff magnified across half the frame), and one with room around it wins over one pressed into a slope or a wall.
 static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float) -> Dictionary:
 	var space := me.get_world_3d().direct_space_state
 	var world := me.get_world_3d()
 	var exclude := body_rids(me)
-	var clear := {}
+	var tiers: Array[Dictionary] = [{}, {}, {}, {}]
 	var fallback := {}
 	var longest := {}
 	for i in spots.size():
@@ -100,15 +105,50 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 			continue
 		var boxes := drawn_boxes(world, target, at, me)
 		if over_ground(space, at, exclude) and not occupied(at, boxes) and not segment_hits(at, target, boxes):
-			if length >= WHOLE * spots[i].distance_to(target):
-				return {"at": at, "index": i, "clear": true, "length": length}
-			if clear.is_empty():
-				clear = {"at": at, "index": i, "clear": true, "length": length}
+			var whole := length >= WHOLE * spots[i].distance_to(target)
+			var roomy := room(space, at, exclude) >= ROOM
+			var tier := (0 if whole else 1) if roomy else (2 if whole else 3)
+			if tiers[tier].is_empty():
+				tiers[tier] = {"at": at, "index": i, "clear": true, "length": length}
+			if tier == 0:
+				return tiers[0]
 		elif fallback.is_empty():
 			fallback = {"at": at, "index": i, "clear": false, "length": length}
-	if not clear.is_empty():
-		return clear
+	for t in tiers:
+		if not t.is_empty():
+			return t
 	return fallback if not fallback.is_empty() else longest
+
+
+## The camera's spot for this frame: [param want] (from [method choose]) reached from last frame's offset [param prev_off] (the camera's
+## position minus the target's) in half steps, so a side change or a pulled-in arm glides instead of teleporting. The halfway spot is used only
+## when it is itself good (a whole arm, ground below, room around it, nothing drawn in the way); otherwise [param want] cuts at once. A first
+## frame (prev_off INF) and a small change take [param want].
+static func glide(me: Node3D, target: Vector3, prev_off: Vector3, want: Vector3, scale: float = 1.0) -> Vector3:
+	var want_off := want - target
+	if prev_off == Vector3.INF or prev_off.distance_to(want_off) < GLIDE_MIN * scale:
+		return want
+	var at := target + prev_off.lerp(want_off, 0.5)
+	var space := me.get_world_3d().direct_space_state
+	var exclude := body_rids(me)
+	if arm(space, target, at, exclude).distance_to(at) > 0.01 or not over_ground(space, at, exclude) or room(space, at, exclude) < ROOM:
+		return want
+	var boxes := drawn_boxes(me.get_world_3d(), target, at, me)
+	if occupied(at, boxes) or segment_hits(at, target, boxes):
+		return want
+	return at
+
+
+## The nearest collider to [param at] along the four sides, up and down, up to ROOM (so a result of ROOM means open all round).
+static func room(space: PhysicsDirectSpaceState3D, at: Vector3, exclude: Array[RID]) -> float:
+	var nearest := ROOM
+	for dir: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK, Vector3.UP, Vector3.DOWN]:
+		var q := PhysicsRayQueryParameters3D.create(at, at + dir * ROOM)
+		q.exclude = exclude
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			nearest = minf(nearest, at.distance_to(hit.position as Vector3))
+	return nearest
 
 
 ## The longest spring arm from [param target] out along [param count] headings round it, [param out] metres away and [param up] above:

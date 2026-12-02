@@ -185,6 +185,14 @@ func _cameras() -> void:
 	var cut_only: Array[Vector3] = [Vector3(0, 1.5, 3.0)]
 	pick = Placement.choose(me, target, cut_only, 1.2)
 	_check(int(pick.index) == 0 and bool(pick.clear), "with no whole arm the cut one is still used (%s)" % pick)
+	var tight: Array[Vector3] = [Vector3(0, 1.5, 1.6), Vector3(3, 1.5, 0)]
+	pick = Placement.choose(me, target, tight, 1.2)
+	_check(int(pick.index) == 1, "a spot pressed against the wall loses to one with room (%s)" % pick)
+	_check(Placement.room(space, Vector3(0, 1.5, 1.7), []) < Placement.ROOM and Placement.room(space, Vector3(3, 1.5, 0), []) >= Placement.ROOM, "room: near a wall is tight, in the open is not")
+	var want := Vector3(-3, 1.5, 0) + target
+	_check(Placement.glide(me, target, Vector3.INF, want, 1.0).is_equal_approx(want), "no last frame: the chosen spot is taken")
+	var half: Vector3 = Placement.glide(me, target, Vector3(3, 0.4, 0), want, 1.0)
+	_check(half.is_equal_approx(target + Vector3(0.0, 0.95, 0.0)), "a side change glides through the halfway offset (%s)" % half)
 	var wide: Dictionary = Placement.widest(me, target, 3.0, 0.4)
 	_check(int(wide.index) != 0 and float(wide.length) > 2.9, "the widest heading is not the one into the wall (%s)" % wide)
 	wall.free()

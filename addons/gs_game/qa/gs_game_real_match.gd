@@ -26,6 +26,8 @@ const OPPONENT_YAWS: Array[float] = [0.0, 25.0, -25.0, 50.0, -50.0]
 const OPPONENT_HIGH := 2.6
 const OPPONENT_LAST: Array[Vector3] = [Vector3(0.0, 3.5, 5.0), Vector3(0.0, 2.1, 5.0)]
 const LIVE_WAIT := 60.0
+## A player this far (metres, times _body_scale) from where last frame's camera target was has been teleported (a fall, a respawn).
+const TELEPORT := 8.0
 ## Behind-right's spots in the player's frame (+Z is behind): behind-right, behind-left, above-behind, then the two in front, which are
 ## only a last resort (a camera facing the player is not "behind-right").
 const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5, 2.2), Vector3(0.0, 2.2, 1.2), Vector3(1.6, 1.4, -2.0), Vector3(-1.6, 1.4, -2.0)]
@@ -55,6 +57,11 @@ var _behind_view: SubViewport = null
 var _opponent_view: SubViewport = null
 var _front := 0
 var _spot := 0
+## Each outside camera's offset from the target last frame (INF: none yet), and the target then: the next frame glides from them
+## (Placement.glide) unless the player was teleported (a fall, a respawn), when the cameras cut at once.
+var _behind_off := Vector3.INF
+var _opponent_off := Vector3.INF
+var _last_target := Vector3.INF
 var _route: RefCounted = Route.new()
 
 
@@ -392,6 +399,7 @@ func _clip(item: String, clip: String) -> void:
 	var dir := "%s/%s/_frames/%s" % [out_dir, item, clip]
 	DirAccess.make_dir_recursive_absolute(dir)
 	_route = Route.new()
+	_forget_cameras()
 	for i in FRAMES:
 		# A bot's kill sends the player to the kill view and back: ready again, so every frame is the live view.
 		if not _armed(me, clip):
@@ -462,6 +470,10 @@ func _place_outside(me: Node) -> void:
 	var feet := body.global_position
 	var turn := Basis(Vector3.UP, _view_yaw(body))
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
+	# A teleport (a fall into the kill plane, a respawn) is a cut, not a flight across the map: the cameras start over.
+	if _last_target != Vector3.INF and _last_target.distance_to(target) > TELEPORT * sc:
+		_forget_cameras()
+	_last_target = target
 	# Behind-right on a spring arm, last frame's behind side first (no swapping sides every frame), then the other side, then above and
 	# in front when the map, another player or a tree is in the way. Only a behind side is remembered: a front spot used once past a tree
 	# must not hold the camera in front for the rest of the clip.
@@ -478,7 +490,9 @@ func _place_outside(me: Node) -> void:
 		pick = Placement.widest(body, target, 3.0 * sc, 0.4 * sc)
 	elif order[int(pick.index)] < 2:
 		_spot = order[int(pick.index)]
-	_aim(behind_camera, pick.at, target)
+	var behind_at: Vector3 = Placement.glide(body, target, _behind_off, pick.at, sc)
+	_behind_off = behind_at - target
+	_aim(behind_camera, behind_at, target)
 	# The opponent stands in front at head height looking back at the player, swung aside, then raised, then (boxed in) above-behind;
 	# last frame's yaw first so it does not hop between sides.
 	var front: Array[Vector3] = []
@@ -497,13 +511,22 @@ func _place_outside(me: Node) -> void:
 		opp = Placement.widest(body, target, OPPONENT_OUT * sc, 0.4 * sc)
 	elif k < 2 * yaws.size():
 		_front = OPPONENT_YAWS.find(yaws[k % yaws.size()])
-	_aim(opponent_camera, opp.at, target)
+	var opp_at: Vector3 = Placement.glide(body, target, _opponent_off, opp.at, sc)
+	_opponent_off = opp_at - target
+	_aim(opponent_camera, opp_at, target)
 	opponent_camera.far = 400.0
 	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
 	if at != Vector3.INF:
 		opponent_camera.global_position = at + Vector3(4.0, 2.5, 5.0)
 		opponent_camera.look_at(at + Vector3(0.0, 0.8, 0.0))
 		opponent_camera.far = 400.0
+
+
+## Forgets last frame's camera offsets: the next frame places both cameras fresh.
+func _forget_cameras() -> void:
+	_behind_off = Vector3.INF
+	_opponent_off = Vector3.INF
+	_last_target = Vector3.INF
 
 
 ## The way the player looks, as a yaw about +Y: the window's camera, since many controllers turn a head pivot and leave the body's own yaw
