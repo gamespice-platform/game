@@ -104,7 +104,7 @@ func _apply_tier(_tier: String) -> void:
 func _is_live() -> bool:
 	var g: Object = client.get("game")
 	var p: Object = client.get("player")
-	return p != null and g != null and p.is_alive() and g.get("match_node") != null and g.match_node.state == GSMatch.State.LIVE
+	return p != null and g != null and p.is_alive() and g.get("match_node") != null and g.match_node.is_live()
 
 
 ## Readies [param clip] (holds the weapon). Returns the player node, or null to skip the clip.
