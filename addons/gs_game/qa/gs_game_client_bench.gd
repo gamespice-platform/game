@@ -313,6 +313,33 @@ func _measure() -> void:
 	var clock: Dictionary = net.clock.describe()
 	print("  input lead %.1f ticks avg | clock rtt %s ms, jitter %s, snaps %s, catch-ups %s" % [lead_sum / n,
 		clock.get("rtt_ms"), clock.get("jitter_ms"), clock.get("snaps"), clock.get("catch_ups")])
+	if "--json" in args:
+		print("PERF ", JSON.stringify(_perf_line(sorted)))
+
+
+## The `PERF` dictionary tools/perf_budget.sh reads: frame percentiles of the measured window (sorted, ms), the worst frame
+## as stall_ms, seconds from engine start to the end of the window as load_s, resident memory and the GPU.
+func _perf_line(sorted: PackedFloat32Array) -> Dictionary:
+	var n := sorted.size()
+	var d := {
+		"p50_ms": snappedf(sorted[n / 2], 0.01),
+		"p95_ms": snappedf(sorted[int(n * 0.95)], 0.01),
+		"p99_ms": snappedf(sorted[int(n * 0.99)], 0.01),
+		"stall_ms": snappedf(sorted[n - 1], 0.01),
+		"load_s": snappedf(Time.get_ticks_msec() / 1000.0 - _seconds, 0.1),
+		"rss_mb": snappedf(_rss_mb(), 1.0),
+		"gpu": RenderingServer.get_video_adapter_name(),
+		"resolution": "%dx%d" % [get_window().size.x, get_window().size.y],
+	}
+	return GSGameGpuMem.merge_into(d)
+
+
+func _rss_mb() -> float:
+	var f := FileAccess.open("/proc/self/statm", FileAccess.READ)
+	if f == null:
+		return 0.0
+	var parts := f.get_as_text().split(" ")
+	return float(parts[1]) * 4096.0 / 1048576.0 if parts.size() > 1 else 0.0
 
 
 func _fail(why: String) -> void:
