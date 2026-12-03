@@ -4,7 +4,8 @@
   gs_game_perf_bench_compare.py REF RUN...            each RUN against REF (the first file)
   gs_game_perf_bench_compare.py --ab A1 B1 A2 B2 ...  group by label (LABEL=path; else A/B by position), mean B-A
   gs_game_perf_bench_compare.py --per-tick RUN...     the per-tick systems in ms per game tick (mean over the runs)
-  gs_game_perf_bench_compare.py --check RUN...        only whether each run's world was alive
+  gs_game_perf_bench_compare.py --check RUN...        only whether each run's world was alive (and on the map it asked for)
+  gs_game_perf_bench_compare.py --tree DIR            the checkout's fingerprint as JSON (exit 5: a link of the main checkout missing)
 
 Every mode flags an INERT run (almost no nodes entering the tree per tick: nothing fought) with a WARN line, prints
 INVALID and exits 3; --ab then refuses to rank A against B.
@@ -13,13 +14,23 @@ Every mode prints a "load:" line when the log carries PERF_BENCH_LOAD (gs_game_p
 other godot and heavy processes, GPU utilisation, release/editor binary). A run is NOISY when load1 before or after exceeds
 cores/2; compare and --ab warn when two runs' mean load1 differ by more than 2x or their binaries differ (debug vs release).
 
+Two sides of an A/B must bench the same world: --ab prints each side's tree fingerprint (PERF_BENCH_TREE, from --tree:
+commit, dirty files, every linked addon/content checkout at its rev, a path+size hash of the whole tree, an env hash) and
+the map each run loaded, and prints FINGERPRINT MISMATCH and exits 4 when the runs differ in a link, a missing link, the
+loaded map, the env or the box. Commit and content may differ (that is the A/B); --aa (an A/A run) requires them equal too.
+--allow-diff KEY[,KEY] (or PERF_BENCH_ALLOW_DIFF) lets one through: map, env, box, missing, content, commit, links, link:NAME.
+Sides whose mean movers differ more than 2x are flagged NOISY MOVERS (different worlds, or one side's match stalled).
+
 A file is a profiler report (.json) or a log with PERF_BENCH_REPORT / PERF_BENCH_SIDECAR lines.
 ms/frame differs with frame rate (2 ticks a frame at 50 ms, fewer on a faster box), so the
 per-call column is the one to compare across machines; ms/frame is what a player feels.
 """
+import hashlib
 import json
 import os
+import re
 import statistics
+import subprocess
 import sys
 
 # A world where nothing happens (bots never fought, a match never started) adds almost no nodes: ~0.001 a tick, against
@@ -33,6 +44,109 @@ LIVE_MOVERS = int(os.environ.get("PERF_BENCH_LIVE_MOVERS", "3"))
 
 NOISY_FRACTION = 0.5   # a run is noisy when load1 > cores * this
 LOAD_SKEW = 2.0        # warn when two runs' load1 differ by more than this factor
+MOVERS_SKEW = 2.0      # NOISY MOVERS when the sides' mean movers differ by more than this factor
+MISMATCH = 4           # exit code: the runs did not bench the same world (fingerprint or map)
+# Environment that changes what a run does; hashed (values may be secret), names listed.
+ENV_PREFIXES = ("GPU_", "PERF_BENCH_", "GODOT_", "GS_", "HV_")
+ENV_IGNORE = {"GODOT_ROOT", "PERF_BENCH_PROJECT", "PERF_BENCH_LOGS", "PERF_BENCH_ALLOW_DIFF", "PERF_BENCH_ALLOW_MISSING_LINKS"}
+# The dirs gpu.sh does not upload (tree_hash's prune list).
+SKIP_DIRS = {".godot", ".git", "screenshots"}
+
+
+def git(d, *a):
+    r = subprocess.run(["git", "-c", "safe.directory=*", "-C", d] + list(a), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def link_entries(d):
+    """The symlinks a checkout is wired with: top level, .stores and addons/* (tools/link_worktree.sh's set)."""
+    out = []
+    for sub in ("", "addons"):
+        base = os.path.join(d, sub)
+        if not os.path.isdir(base):
+            continue
+        for n in sorted(os.listdir(base)):
+            if sub == "" and n.startswith(".") and n != ".stores":
+                continue
+            p = os.path.join(base, n)
+            if os.path.islink(p):
+                out.append(os.path.join(sub, n) if sub else n)
+    return out
+
+
+def link_state(target):
+    """repo@rev[+dirty] of the checkout a link resolves into, or path:<realpath> outside git."""
+    if not os.path.exists(target):
+        return "dangling"
+    d = target if os.path.isdir(target) else os.path.dirname(target)
+    top = git(d, "rev-parse", "--show-toplevel")
+    if not top:
+        return "path:" + target
+    rev = git(top, "rev-parse", "--short=12", "HEAD")
+    dirty = git(top, "status", "--porcelain", "-uno")
+    return "%s@%s%s" % (os.path.basename(top), rev, "+dirty" if dirty else "")
+
+
+def content_hash(d):
+    """Paths and sizes of everything gpu.sh uploads (links followed, loops cut): equal for two clean checkouts of a commit
+    wired to the same links, whatever their mtimes (gpu.sh's own tree hash has mtimes, so it differs between worktrees)."""
+    h = hashlib.md5()
+    files = 0
+    seen = set()
+    for root, dirs, names in os.walk(d, followlinks=True):
+        real = os.path.realpath(root)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
+        rel = os.path.relpath(root, d)
+        for n in sorted(names):
+            if n == ".git":  # a worktree's .git file (a pointer, its size differs per worktree)
+                continue
+            try:
+                size = os.stat(os.path.join(root, n)).st_size
+            except OSError:
+                size = -1
+            h.update(("%s/%s %d\n" % (rel, n, size)).encode())
+            files += 1
+    return h.hexdigest()[:16], files
+
+
+def env_hash():
+    keys = sorted(k for k in os.environ if k.startswith(ENV_PREFIXES) and k not in ENV_IGNORE)
+    return hashlib.md5("\n".join("%s=%s" % (k, os.environ[k]) for k in keys).encode()).hexdigest()[:12], keys
+
+
+def tree(d):
+    """The PERF_BENCH_TREE record of checkout d, and the links its main checkout has that it lacks."""
+    d = os.path.realpath(d)
+    common = git(d, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    main_dir = os.path.dirname(common) if common else ""
+    missing = []
+    if main_dir and os.path.realpath(main_dir) != d:
+        missing = [n for n in link_entries(main_dir) if not os.path.exists(os.path.join(d, n))]
+    links = {n: link_state(os.path.realpath(os.path.join(d, n))) for n in link_entries(d)}
+    missing += [n for n, st in links.items() if st == "dangling" and n not in missing]
+    content, files = content_hash(d)
+    env, env_keys = env_hash()
+    return {
+        "dir": d, "main": main_dir, "commit": git(d, "rev-parse", "--short=12", "HEAD"),
+        "dirty": len([x for x in git(d, "status", "--porcelain", "-uno").splitlines() if x]),
+        "links": links, "missing": missing, "content": content, "files": files, "env": env, "env_keys": env_keys,
+    }
+
+
+def tree_main(d):
+    rec = tree(d)
+    print(json.dumps(rec, sort_keys=True))
+    if rec["missing"]:
+        fix = "tools/link_worktree.sh %s" % rec["main"] if os.path.exists(os.path.join(d, "tools/link_worktree.sh")) else \
+            "link each like the main checkout (%s)" % rec["main"]
+        print("perf_bench: %s lacks links its main checkout has: %s; it would bench another world (no maps: another map). "
+              "Fix: %s, or PERF_BENCH_ALLOW_MISSING_LINKS=1" % (d, " ".join(rec["missing"]), fix), file=sys.stderr)
+        return 5
+    return 0
 
 
 def load_stats(rec):
@@ -121,11 +235,15 @@ def parse_report(first, after):
     raise ValueError("PERF_BENCH line is cut and could not be rejoined")
 
 
+# gpu.sh's upload line: "uploaded NAME (tree H) to BOX" or "NAME (tree H) is already on BOX".
+GPU_TREE = re.compile(r"^gpu\.sh: .*\(tree ([0-9a-f]+)\)")
+
+
 def load(path):
     label = None
     if "=" in path and not path.startswith("/") and path.split("=", 1)[0].isidentifier():
         label, path = path.split("=", 1)
-    report = side = loadrec = None
+    report = side = loadrec = treerec = gpu_tree = None
     with open(path) as f:
         text = f.read()
     if text.lstrip().startswith("{"):
@@ -139,6 +257,12 @@ def load(path):
                 side = parse_report(line.split(" ", 1)[1], lines[at + 1:])
             elif line.startswith("PERF_BENCH_LOAD "):
                 loadrec = json.loads(line.split(" ", 1)[1])
+            elif line.startswith("PERF_BENCH_TREE "):
+                treerec = json.loads(line.split(" ", 1)[1])
+            elif gpu_tree is None:
+                m = GPU_TREE.search(line)
+                if m:
+                    gpu_tree = m.group(1)
     if report is None:
         sys.exit(f"{path}: no report in it")
     frames = max(report.get("frames", 1), 1)
@@ -179,6 +303,9 @@ def load(path):
         "first_use": (side or {}).get("first_use", []),
         # Frames by the physics ticks they ran: {"0".."3": {frames, share, p50_ms, p95_ms, physics, script, render, prev_ms, over, systems}}.
         "ticks_hist": (side or {}).get("ticks_hist", {}),
+        # The map asked for and the one the game ended up on (older sidecars: no map_loaded, "").
+        "map": (side or {}).get("map", ""), "map_loaded": (side or {}).get("map_loaded", ""),
+        "tree": treerec, "gpu_tree": gpu_tree,
     }
     return label, path, head, rows
 
@@ -307,11 +434,78 @@ def first_use_table(groups):
         print(line)
 
 
+def wrong_world(head):
+    """WARN lines for a run that did not bench the world it asked for: another map, links missing from its checkout."""
+    out = []
+    if head["map"] and head["map_loaded"] and head["map"] != head["map_loaded"]:
+        out.append("WARN WRONG MAP: asked for %s, ran on %s" % (head["map"], head["map_loaded"]))
+    if head["tree"] and head["tree"].get("missing"):
+        out.append("WARN MISSING LINKS: %s (the main checkout has them)" % " ".join(head["tree"]["missing"]))
+    return out
+
+
+def tree_text(head):
+    t = head["tree"]
+    if not t:
+        return "tree: none in this log (older bench)"
+    return "tree: %s%s content %s (%d files) env %s map %s gpu %s links %d%s" % (
+        t.get("commit", "?"), " +%d dirty" % t["dirty"] if t.get("dirty") else "", t.get("content", "?"), t.get("files", 0),
+        t.get("env", "?"), head["map_loaded"] or head["map"] or "?", head["gpu_tree"] or "?", len(t.get("links", {})),
+        " MISSING " + " ".join(t["missing"]) if t.get("missing") else "")
+
+
+def fingerprint_problems(runs, allow, aa):
+    """Why the runs [(label, head)] did not bench the same world; [] when they did. allow: keys let through."""
+    out = []
+    for lab, h in runs:
+        if h["map"] and h["map_loaded"] and h["map"] != h["map_loaded"] and "map" not in allow:
+            out.append("%s asked for map %s but ran on %s" % (lab, h["map"], h["map_loaded"]))
+        if h["tree"] and h["tree"].get("missing") and "missing" not in allow:
+            out.append("%s lacks links its main checkout has: %s" % (lab, " ".join(h["tree"]["missing"])))
+
+    def differ(key, values):
+        vals = sorted({v for _, v in values}, key=str)
+        if len(vals) > 1 and key not in allow:
+            out.append("%s differs: %s" % (key, "; ".join("%s=%s" % (l, v) for l, v in values)))
+
+    differ("map", [(l, h["map_loaded"] or h["map"]) for l, h in runs])
+    differ("box", [(l, h["box"]) for l, h in runs])
+    trees = [(l, h["tree"]) for l, h in runs if h["tree"]]
+    if len(trees) < len(runs):
+        if trees:
+            out.append("some runs have no tree fingerprint (older bench): %s" % " ".join(l for l, h in runs if not h["tree"]))
+        return out
+    differ("env", [(l, t.get("env")) for l, t in trees])
+    if "links" not in allow:
+        names = sorted({n for _, t in trees for n in t.get("links", {})})
+        for n in names:
+            differ("link:" + n, [(l, t.get("links", {}).get(n, "absent")) for l, t in trees])
+    if aa:
+        differ("commit", [(l, "%s+%d" % (t.get("commit"), t.get("dirty", 0))) for l, t in trees])
+        differ("content", [(l, t.get("content")) for l, t in trees])
+    return out
+
+
+def movers_noise(ga, gb):
+    ma = [h["movers"] for h, _ in ga if h["movers"] >= 0]
+    mb = [h["movers"] for h, _ in gb if h["movers"] >= 0]
+    if not ma or not mb:
+        return None
+    a, b = statistics.mean(ma), statistics.mean(mb)
+    if max(a, b) / max(min(a, b), 1.0) > MOVERS_SKEW:
+        return "NOISY MOVERS: mean movers %.1f vs %.1f (more than %.0fx apart): the sides did not play the same match" % (a, b, MOVERS_SKEW)
+    return None
+
+
 def check(files):
-    """Only the inert test, for a report-only run (no reference profile): 3 when any file is an inert run."""
+    """Only the inert test, for a report-only run (no reference profile): 3 when any file is an inert run, 4 when one ran on
+    another map than it asked for or from a checkout missing links."""
     code = 0
     for f in files:
         head = load(f)[2]
+        for w in wrong_world(head):
+            print("%s: %s" % (f, w))
+            code = code or MISMATCH
         note = inert_note(head)
         if note:
             print("%s: %s" % (f, note))
@@ -321,17 +515,20 @@ def check(files):
         else:
             print("%s: world active (nodes_added %d, %.3f/tick, movers %d)" % (f, head["nodes_added"], head["nodes_per_tick"], head["movers"]))
         print("%s: %s" % (f, load_stats(head["load"])[2]))
+        print("%s: %s" % (f, tree_text(head)))
         if head["first_use"]:
             first_use_table([("run", [head])])
         ticks_hist_table([("run", [head])])
     return code
 
 
-def ab(files, top):
+def ab(files, top, allow=(), aa=False):
     groups = {}
+    runs = []
     for i, f in enumerate(files):
         label, path, head, rows = load(f)
         groups.setdefault(label or "AB"[i % 2], []).append((head, rows))
+        runs.append(("%s%d" % (label or "AB"[i % 2], len(groups[label or "AB"[i % 2]])), head))
         if head["inert"]:
             groups.setdefault("_inert", []).append("%s %s" % (label or "AB"[i % 2], path))
     dead = groups.pop("_inert", [])
@@ -347,6 +544,18 @@ def ab(files, top):
     if len(groups) != 2:
         sys.exit("--ab needs exactly two labels")
     (la, ga), (lb, gb) = groups.items()
+    for lab, h in runs:
+        print("%s: %s movers %d" % (lab, tree_text(h), h["movers"]))
+    bad = fingerprint_problems(runs, set(allow), aa)
+    if bad:
+        print("FINGERPRINT MISMATCH: the runs did not bench the same world, so their difference is not the code's:")
+        for b in bad:
+            print("  " + b)
+        print("INVALID: not ranking A against B (exit %d; --allow-diff KEY or PERF_BENCH_ALLOW_DIFF lets an expected difference through)" % MISMATCH)
+        return MISMATCH
+    noise = movers_noise(ga, gb)
+    if noise:
+        print(noise)
     for lab, g in ((la, ga), (lb, gb)):
         for h, _ in g:
             if h["load"] is not None:
@@ -456,8 +665,20 @@ def main():
         del args[i:i + 2]
     if not args:
         sys.exit(__doc__)
-    if args[0] == "--ab":
-        code = ab(args[1:], top)
+    allow = {x for x in os.environ.get("PERF_BENCH_ALLOW_DIFF", "").split(",") if x}
+    if "--allow-diff" in args:
+        i = args.index("--allow-diff")
+        allow |= {x for x in args[i + 1].split(",") if x}
+        del args[i:i + 2]
+    aa = "--aa" in args
+    if aa:
+        args.remove("--aa")
+    if not args:
+        sys.exit(__doc__)
+    if args[0] == "--tree":
+        code = tree_main(args[1])
+    elif args[0] == "--ab":
+        code = ab(args[1:], top, allow, aa)
     elif args[0] == "--per-tick":
         code = per_tick(args[1:], top)
     elif args[0] == "--check":

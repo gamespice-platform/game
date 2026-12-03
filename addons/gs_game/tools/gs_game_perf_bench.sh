@@ -4,7 +4,7 @@
 #   exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_perf_bench.sh" "$@"
 # (set PERF_BENCH_REF first for the game's own reference profile). Run as gamedev, from a checkout:
 #   tools/perf_bench.sh [--box staging02] [--headless] [-d] [--compat] [--release] [--tag T] [--ref owner.json] [-- perf_bench args]
-#   tools/perf_bench.sh --ab DIR_A DIR_B [-n 3] [--box staging02] [--compat] [--release] [-- perf_bench args]
+#   tools/perf_bench.sh --ab DIR_A DIR_B [-n 3] [--aa] [--box staging02] [--compat] [--release] [-- perf_bench args]
 # --ab runs A,B,A,B... (n each) on one pinned box and prints per-system mean deltas.
 # A run whose world was inert (nodes_added ~0 AND under 3 movers: no match, no fights, nothing moving) is flagged WARN,
 # and the summary prints INVALID and exits 3; --ab will not rank an inert side. A mover is a Node3D subtree that went
@@ -18,6 +18,11 @@
 # tools/gpu-release-export.sh in GameSpice Bootstrap); -d is editor-only and refused with it. Logs get a -release suffix.
 # Each run also logs PERF_BENCH_LOAD (box loadavg before/after over ssh, cores, godot/heavy procs, GPU %, binary); the summary prints it,
 # flags a run NOISY (load1 > cores/2) and --ab/compare warn when two runs differ more than 2x in load or in binary.
+# Each run also logs PERF_BENCH_TREE (gs_game_perf_bench_compare.py --tree: commit, dirty files, each linked addon/content
+# checkout at its rev, a path+size hash of the tree, an env hash), and the bench refuses (exit 5) a checkout that lacks a link
+# its main checkout has: a ZZ worktree without its git-ignored maps link loaded another map and read 2x slower (2026-12-02).
+# PERF_BENCH_ALLOW_MISSING_LINKS=1 runs it anyway. --ab then prints FINGERPRINT MISMATCH and exits 4 when the runs differ in
+# links, map, env or box (--aa: also commit and content; for an A/A run); compare.py --help has --allow-diff.
 # --compat draws with gl_compatibility on OpenGL (the browser shell's renderer) instead of Forward+ on Vulkan; both --ab sides.
 set -euo pipefail
 
@@ -32,7 +37,7 @@ release=0
 tag=""
 ref=${PERF_BENCH_REF:-}
 logs=${PERF_BENCH_LOGS:-/home/gamedev/perf-bench}
-ab=0 n=3 dir_a="" dir_b=""
+ab=0 aa=0 n=3 dir_a="" dir_b=""
 while [[ $# -gt 0 ]]; do
 	case $1 in
 		--box) box=$2; shift 2 ;;
@@ -43,6 +48,7 @@ while [[ $# -gt 0 ]]; do
 		--tag) tag=$2; shift 2 ;;
 		--ref) ref=$2; shift 2 ;;
 		--ab) ab=1; dir_a=$2; dir_b=$3; shift 3 ;;
+		--aa) aa=1; shift ;;
 		-n) n=$2; shift 2 ;;
 		--) shift; break ;;
 		*) echo "perf_bench: unknown option $1" >&2; exit 2 ;;
@@ -72,6 +78,12 @@ run_one() {
 	[[ $debug == 1 ]] && hl+=(-d)
 	[[ $compat == 1 ]] && hl+=(--rendering-method gl_compatibility --rendering-driver opengl3)
 	echo "perf_bench: $label on $box: $(basename "$dir") ${extra[*]:-} -> $log" >&2
+	# The checkout's fingerprint; a missing link (no maps: the game falls back to another map) refuses the run.
+	local tree
+	if ! tree=$(python3 -B "$self/gs_game_perf_bench_compare.py" --tree "$dir"); then
+		[[ ${PERF_BENCH_ALLOW_MISSING_LINKS:-0} == 1 ]] || { echo "perf_bench: refusing $dir (exit 5)" >&2; return 5; }
+		echo "perf_bench: running $dir with links missing (PERF_BENCH_ALLOW_MISSING_LINKS=1)" >&2
+	fi
 	# gpu.sh takes a project under GODOT_ROOT by name: the checkout's parent and its own name.
 	local lb la
 	lb=$(box_load_sample "$box")
@@ -80,10 +92,11 @@ run_one() {
 		> "$log" 2>&1 || echo "perf_bench: run exited $? (see $log)" >&2
 	la=$(box_load_sample "$box")
 	box_load_record "$log" "$lb" "$la" "$box" "$([[ $release == 1 ]] && echo release || { [[ $debug == 1 ]] && echo editor-debug || echo editor; })"
+	echo "PERF_BENCH_TREE $tree" >> "$log"
 	grep -q '^PERF_BENCH_REPORT ' "$log" || { echo "perf_bench: no report in $log" >&2; tail -20 "$log" >&2; return 1; }
 	# A dead world (nobody fought) gives timings that read as a speedup: say so at once, per run (the table below
 	# then exits 3 / INVALID, and --ab will not rank it).
-	python3 "$self/gs_game_perf_bench_compare.py" --check "$log" | grep -a 'WARN' | sed 's/^/perf_bench: /' >&2 || true
+	python3 -B "$self/gs_game_perf_bench_compare.py" --check "$log" | grep -a -E 'WARN|tree:' | sed 's/^/perf_bench: /' >&2 || true
 	echo "$log"
 }
 
@@ -101,7 +114,13 @@ fi
 
 runs=()
 for ((i = 1; i <= n; i++)); do
-	runs+=("A=$(run_one "$dir_a" A "$@")")
-	runs+=("B=$(run_one "$dir_b" B "$@")")
+	for side in A B; do
+		spec=$dir_a
+		[[ $side == B ]] && spec=$dir_b
+		log=$(run_one "$spec" "$side" "$@") || { echo "perf_bench: $side run $i failed; no comparison" >&2; exit 1; }
+		runs+=("$side=$log")
+	done
 done
-python3 "$self/gs_game_perf_bench_compare.py" --ab "${runs[@]}"
+aaf=()
+[[ $aa == 1 ]] && aaf=(--aa)
+python3 -B "$self/gs_game_perf_bench_compare.py" --ab "${aaf[@]}" "${runs[@]}"

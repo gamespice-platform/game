@@ -2,7 +2,7 @@ class_name GSGamePerfBench
 extends Node
 
 ## A solo-client benchmark any game shares: its real client scene offline on a fixed map, mode, bot count and seed, recorded by the client's own GameSpice Profiler, so the report has the same per-system table as a player's `profiler_record`, plus a sidecar of engine numbers (draw calls, objects, physics, tick rate, renderer, adapter). A game's `tools/perf_bench.gd` extends this and sets `client_scene` in `_configure`; the hooks below cover the rest. Run it windowed on a GPU box with the game's `tools/perf_bench.sh` (which execs GameSpice Game's `tools/perf_bench.sh`), not headless: headless has no renderer, so the render cost reads as zero.
-## Flags (after `--`): `--map ID --mode ID --bots N --seconds S --warmup S --seed N --out DIR --tag T --profiler record|idle|off`; every `--key value` pair is also in [member args] (without the dashes) for a subclass's own flags. `--first-use 1` runs the game's `_first_use` hook between the selection and the warm-up: it times each first use (first shot of each weapon, first explosion) with `time_first_use`, and the rows land in the sidecar's `first_use` list, which `gs_game_perf_bench_compare.py` prints per name (A/B: `--ab DIR DIR::--prewarm 0 -- --first-use 1`).
+## Flags (after `--`): `--map ID --mode ID --bots N --seconds S --warmup S --seed N --out DIR --tag T --profiler record|idle|off`; every `--key value` pair is also in [member args] (without the dashes) for a subclass's own flags. `--first-use 1` runs the game's `_first_use` hook between the selection and the warm-up: it times each first use (first shot of each weapon, first explosion) with `time_first_use`, and the rows land in the sidecar's `first_use` list, which `gs_game_perf_bench_compare.py` prints per name (A/B: `--ab DIR DIR::--prewarm 0 -- --first-use 1`). A `--map` the game could not load (it fell back to another) quits with code 4 and records nothing, unless `--allow-other-map 1`; the sidecar's `map_loaded` names the map that ran.
 ## Prints `PERF_REPORT_V1 {json}` (the profiler's perf report v1, whole), `PERF_BENCH_REPORT {json}` (the profiler report without spikes and samples, as the run may be on another box), `PERF_BENCH_SIDECAR {json}` and `PERF_BENCH {json}` (paths and tag).
 
 ## The game's client scene (`res://game/x.tscn`). Required.
@@ -315,8 +315,16 @@ func _run() -> void:
 	if first_use:
 		await _first_use(game)
 		say("first use: %d rows" % _first_use_rows.size())
+	# A map the game could not load (a worktree without its git-ignored `maps` link, a typo) falls back to another one and
+	# benches that instead: refuse it, or an A/B compares two different worlds.
+	# `--allow-other-map 1` records it anyway; the sidecar's map_loaded still says which map ran.
+	var loaded := _loaded_map(game)
+	if map != "" and loaded != "" and loaded != map and not bool(int(args.get("allow-other-map", "0"))):
+		say("WRONG MAP: asked for %s, the game is on %s (missing maps link?); not recording" % [map, loaded])
+		get_tree().quit(4)
+		return
 	_start_pilot(game)
-	say("map %s mode %s players %d, warming %.0f s" % [map, mode, _players(game), warmup])
+	say("map %s (loaded %s) mode %s players %d, warming %.0f s" % [map, loaded, mode, _players(game), warmup])
 	await wait(warmup)
 	var recording := profiler_mode == "record"
 	if not _place_profiler(game):
@@ -550,6 +558,22 @@ static func frame_stats(ms: PackedFloat32Array) -> Dictionary:
 		"p99": snappedf(sorted[mini(n * 99 / 100, n - 1)], 0.001), "max": snappedf(sorted[n - 1], 0.001), "fps": snappedf(1000.0 / maxf(avg, 0.001), 0.01)}
 
 
+## The id of the map the game is on: `game.map` as an object with an `id` method or property, or a String; "" if unknown.
+func _loaded_map(game: Object) -> String:
+	if game == null:
+		return ""
+	var m: Variant = game.get("map")
+	if m is String or m is StringName:
+		return String(m)
+	if m is Object and m != null:
+		var o := m as Object
+		if o.has_method("id"):
+			return String(o.call("id"))
+		if "id" in o:
+			return String(o.get("id"))
+	return ""
+
+
 ## Engine numbers the per-system table does not hold: renderer, physics server, host.
 func _sidecar(game: Object, players0: int) -> Dictionary:
 	var n := frames_recorded()
@@ -577,7 +601,7 @@ func _sidecar(game: Object, players0: int) -> Dictionary:
 		"per_frame": per_frame,
 		"first_use": _first_use_rows,
 		"nodes_added": _nodes_added, "nodes_added_per_tick": snappedf(float(_nodes_added) / maxf(ticks, 1.0), 0.001),
-		"movers": _movers,
+		"movers": _movers, "map_loaded": _loaded_map(game),
 		"ticks_hist": _ticks_hist(),
 	}
 	if game != null and game.get("mode") != null:

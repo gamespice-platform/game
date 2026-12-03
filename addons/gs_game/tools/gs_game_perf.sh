@@ -5,6 +5,11 @@
 #   exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_perf.sh" "$@"
 #
 #   tools/perf.sh --platform native|web --role client|server [--bots N] [--map M] [--duration S] [--out report.json] [--box staging02] [-- extra args]
+#   tools/perf.sh compare [--aa] [--allow-diff KEY,...] A=bench.log B=bench.log A=... B=...
+#
+# compare: the bench logs side by side (gs_game_perf_bench_compare.py --ab). It fails loudly (FINGERPRINT MISMATCH, exit 4) when
+#   the runs did not bench the same world: different links, a missing link, another map loaded, a different env or box (--aa, an
+#   A/A run: also a different commit or tree content); exit 3 when a run was inert. NOISY MOVERS flags sides that moved unequally.
 #
 # native client: the game's perf bench (tools/perf_bench.sh, a GSGamePerfBench) windowed on a GPU box through gpu.sh: Vulkan on the
 #   NVIDIA card. The report's gpu string is checked and a software renderer (llvmpipe, swiftshader, empty) is refused (exit 4): a frame
@@ -15,7 +20,7 @@
 # web: gs_game_perf_web.mjs on the game's PERF_WEB_URL, or the game's own PERF_WEB_CMD (writes a perf report v1 to $PERF_OUT), run through
 #   gpu.sh cdp-run so Chrome has real WebGL on the GPU box; PERF_WEB_UP/PERF_WEB_DOWN start and stop the server and page host around it,
 #   PERF_WEB_SERVE is the port tunnelled to the box. A game with none of them exits 3 ("web capture not wired"), never a fake report.
-# The report carries "box_load" (gs_game_box_load.sh: loadavg before/after, godot/heavy procs, GPU %, binary, noisy flag) so runs on a
+# The report carries "tree" (the client bench's PERF_BENCH_TREE: commit, links, content and env hashes) and "box_load" (gs_game_box_load.sh: loadavg before/after, godot/heavy procs, GPU %, binary, noisy flag) so runs on a
 # busy box are not compared as if the box were idle; the client bench's own sample is used, server and web runs are sampled here.
 # --functions: after the timing run, a SEPARATE run under godot -d (engine script profiler: client = the bench with -d --script-top N, server =
 #   gs_profiler_run --profile-script-top N) whose rows are merged into the report as `functions` (gs_game_perf_functions.py: top-N GDScript
@@ -25,6 +30,15 @@
 # Environment: PERF_GAME (game_id), PERF_BENCH (default tools/perf_bench.sh), PERF_TIMEOUT (default 900 s), PERF_WARMUP (default 8 s),
 # PERF_BOX (default staging02), PERF_BENCH_ARGS (extra bench args), PERF_BUDGET_MS (server spike threshold, default 16.7).
 set -euo pipefail
+
+if [[ ${1:-} == compare ]]; then
+	shift
+	[[ $# -ge 2 ]] || { echo "perf: compare [--aa] [--allow-diff KEY,...] A=log B=log ..." >&2; exit 2; }
+	rc=0
+	python3 -B "$(dirname "$0")/gs_game_perf_bench_compare.py" --ab "$@" || rc=$?
+	(( rc == 4 )) && echo "perf: compare: FINGERPRINT MISMATCH, the A/B is not valid" >&2
+	exit "$rc"
+fi
 
 here=$(cd "${PERF_PROJECT:-$(dirname "$0")/../../..}" && pwd)
 platform=native role=client bots=4 map="" duration=20 out="" box=${PERF_BOX:-staging02}
@@ -86,13 +100,18 @@ stamp_load() {
 		"$([[ $platform == web ]] && echo web || echo editor)"
 	python3 -I - "$log" "$1" <<'PY'
 import json, sys
-rec = None
+rec = tree = None
 for line in open(sys.argv[1], errors="replace"):
     if line.startswith("PERF_BENCH_LOAD "):
         rec = json.loads(line[len("PERF_BENCH_LOAD "):])
+    elif line.startswith("PERF_BENCH_TREE "):
+        tree = json.loads(line[len("PERF_BENCH_TREE "):])
 rep = json.load(open(sys.argv[2]))
 if rec:
     rep["box_load"] = rec
+if tree:
+    rep["tree"] = tree
+if rec or tree:
     json.dump(rep, open(sys.argv[2], "w"), indent=1)
 PY
 }
