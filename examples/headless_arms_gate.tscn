@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://examples/headless_arms_gate.gd" id="1_ag"]
+
+[node name="HeadlessArmsGate" type="Node"]
+script = ExtResource("1_ag")

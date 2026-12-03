@@ -7,9 +7,12 @@
 #   REAL_MATCH_NAME="the real FC client"   subject wording        REAL_MATCH_REPOS=game-x,pack-y   judge --repos
 #   REAL_MATCH_ASSET_PACK=fc-weapons       judge --asset-pack (optional)
 #   REAL_MATCH_HUD=1                       the capture prints REALMATCH lines that must all be ok (default 0)
+#   REAL_MATCH_SOAK=24                     swaps in the weapon-swap soak clip, swap_soak (default 0: none; the arms gate needs >= 20)
+# Every first-person frame is measured by the arms gate (docs/real-match.md, "Arms gate"); any frame over a limit fails the run
+# before any judge, and the soak clip is gated by it alone (no judge).
 # Run as gamedev from the checkout or a ~/wt worktree:
 #   tools/real_match.sh [--maps a,b] [--map-count 2] [--modes m,m] [--tiers default,low] [--weapons w,w] [--bots N] [--poi x,y,z|NAME[#N]]
-#        [--local-packs DIR] [--no-capture] [--no-judge] [--review KEY]
+#        [--local-packs DIR] [--soak N] [--soak-seed N] [--no-capture] [--no-judge] [--review KEY]
 # --local-packs DIR is copied to ./local_packs (gitignored, so the GPU box's sync carries it); the game's capture mounts each <id>/.
 # Exit: 0 every capture clean and every verdict production ready, 1 otherwise.
 set -uo pipefail
@@ -19,6 +22,7 @@ out=screenshots/real_match
 # Clips play at 4 fps (30 frames of ~0.3 s game time each = about 7 s of play), 1280x720 so the HUD text is legible after the judge's downscale.
 cap=(--encode-fps 4 --size 1280x720) capture=1 judge=1 review= clips=${REAL_MATCH_CLIPS:-play}
 name=${REAL_MATCH_NAME:-the game client}
+soak=${REAL_MATCH_SOAK:-0} seed=0
 while (($#)); do
   case $1 in
     --maps | --map-count | --modes | --tiers | --poi | --bots) cap+=("$1=$2"); shift 2 ;;
@@ -27,6 +31,8 @@ while (($#)); do
       [[ -d $2 ]] || { echo "real_match.sh: --local-packs $2 is not a directory" >&2; exit 2; }
       rm -rf local_packs && mkdir local_packs && cp -a "$2"/. local_packs/ || exit 2
       cap+=("$1=local_packs"); shift 2 ;;
+    --soak) soak=$2; shift 2 ;;
+    --soak-seed) seed=$2; shift 2 ;;
     --no-capture) capture=0; shift ;;
     --no-judge) judge=0; shift ;;
     --review) review=$2; shift 2 ;;
@@ -34,6 +40,11 @@ while (($#)); do
   esac
 done
 rc=0
+if ((soak > 0)); then
+  cap+=("--soak=$soak")
+  ((seed == 0)) || cap+=("--soak-seed=$seed")
+  clips+=,swap_soak
+fi
 if ((capture)); then
   bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/real_match_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=1
 fi
@@ -45,6 +56,10 @@ if [[ ${REAL_MATCH_HUD:-0} == 1 ]]; then
   grep '^REALMATCH .*"ok":false' "$log" 2> /dev/null | cut -c1-300
   ((${bad:-0} == 0 && ${total:-0} > 0)) || rc=1
 fi
+# The arms gate (deterministic): every measured first-person frame within its limits, and the soak's swaps all made.
+min=()
+((soak > 0)) && min=(--soak-min "$((soak < 20 ? soak : 20))")
+python3 addons/gs_game/tools/gs_game_arms_gate.py "${min[@]}" "$log" || rc=1
 ((judge)) || exit "$rc"
 extra=()
 [[ -n ${REAL_MATCH_REPOS:-} ]] && extra+=(--repos "$REAL_MATCH_REPOS")
@@ -55,14 +70,17 @@ for dir in "$out"/*/; do
     [[ -f $mp4 ]] || continue
     w=$(basename "$mp4" .mp4)
     [[ ,$clips, == *,"$w",* ]] || continue
-    bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims "$w" --out "$dir$w/judge" \
+    # The soak's frames are for the arms gate, not the judge: the judge script still files its defects in Nightly.
+    only=()
+    [[ $w == swap_soak ]] && only=(--arms-only)
+    bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims "$w" --out "$dir$w/judge" "${only[@]}" \
       --subject "$name playing $item ($w): first person (HUD as shipped), behind-right, an opponent standing in front looking back at the player" "${extra[@]}"
     j=$?
     verdict=wrong
     ((j == 0)) && verdict=good
     echo "real_match.sh: $item $w judge exit $j ($verdict)"
     ((j == 0)) || rc=1
-    [[ -z $review ]] || ((j > 1)) || nightly review verdict "$review" "$w@$item" "$verdict" --note "judge exit $j, $dir$w/judge/verdict.json" || true
+    [[ -z $review || $w == swap_soak ]] || ((j > 1)) || nightly review verdict "$review" "$w@$item" "$verdict" --note "judge exit $j, $dir$w/judge/verdict.json" || true
   done
 done
 exit "$rc"

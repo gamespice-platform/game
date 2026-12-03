@@ -1,13 +1,9 @@
 class_name GSGameRealMatch
 extends SceneTree
 
-## The real-match capture every game shares (docs/real-match.md): the client scene exactly as it ships, offline, its own HUD, playing a real map
-## with bots, one clip per item (a weapon, or "play" when the game has none). First person is the window's own frame (HUD and all), the second
-## view a camera behind-right of the player, the third an opponent in front of them. Frames land where gs_game_visual_qa_shot.sh expects them
-## (<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg), item = <map>_<mode>_<tier>.
-## A game extends this in tools/real_match.gd and overrides the hooks below; tools/real_match.sh (gs_game_real_match.sh) drives it.
-## Args: --out DIR --maps a,b --map-count N --modes m,m --tiers default,low --weapons w,w (or --clips) --bots N --local-packs DIR --poi x,y,z|NAME[#N].
-## Tool-only: no API level.
+## The real-match capture every game shares (docs/real-match.md: args, hooks, frames, the arms gate): the shipped client, offline, playing a real
+## map with bots, one clip per item; frames in <out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg, each first-person one measured by
+## the arms gate (REALMATCH_ARMS). A game extends it in tools/real_match.gd; tools/real_match.sh drives it. Tool-only: no API level.
 
 ## Frames per clip and the game-time gap between them (about 0.3 s each with the behind-view wait): ~9 s of play, encoded at --encode-fps 4.
 const FRAMES := 30
@@ -35,6 +31,11 @@ const BEHIND_SPOTS: Array[Vector3] = [Vector3(1.4, 1.5, 2.2), Vector3(-1.4, 1.5,
 const FULL_TURN := 90.0
 const Route := preload("gs_game_real_match_route.gd")
 const Placement := preload("gs_game_real_match_camera.gd")
+const Arms := preload("gs_game_real_match_arms.gd")
+## The weapon-swap soak's clip name.
+const SOAK_CLIP := Arms.SOAK_CLIP
+## The client properties the default view-model hooks read (the family's names).
+const VIEW_MODEL_PROPS: Array[StringName] = [&"view_model", &"view_arms"]
 
 var out_dir := "screenshots/real_match"
 var maps: PackedStringArray = []
@@ -63,6 +64,12 @@ var _behind_off := Vector3.INF
 var _opponent_off := Vector3.INF
 var _last_target := Vector3.INF
 var _route: RefCounted = Route.new()
+## Swaps the swap_soak clip makes (0: no soak) and its seed (0: from the clock, printed so a failure replays).
+var soak := 0
+var soak_seed := 0
+var _arms: Arms = Arms.new(self)
+## The weapon last asked for: what each REALMATCH_ARMS line reports by default.
+var _asked := ""
 
 
 # Hooks a game overrides
@@ -256,6 +263,58 @@ func _check_hud(_item: String, _clip: String, _me: Node) -> void:
 	pass
 
 
+## The first-person view-model and arms layer the arms gate measures: every node of it that is drawn now. Default: the client's view_model
+## and view_arms (the family's names; a kill view's own arms are not drawn while the player plays). Empty: nothing to measure.
+func _view_model_nodes() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for prop in VIEW_MODEL_PROPS:
+		var n: Variant = client.get(prop)
+		if n is Node3D and is_instance_valid(n) and (n as Node3D).is_visible_in_tree():
+			out.append(n as Node3D)
+	return out
+
+
+## The arms alone (their meshes are not the weapon). Default: the client's view_arms.
+func _arms_nodes() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var n: Variant = client.get(&"view_arms")
+	if n is Node3D and is_instance_valid(n):
+		out.append(n as Node3D)
+	return out
+
+
+## Whether the game draws a held weapon in first person (the arms gate then checks one is on screen). Default: the client has a view_model.
+func _draws_weapon() -> bool:
+	var n: Variant = client.get(&"view_model")
+	return n is Node3D and is_instance_valid(n)
+
+
+## The weapons the swap soak cycles. Default: the clip list's weapon ids. A game lists its whole loadout (every slot).
+func _swap_weapons() -> PackedStringArray:
+	var out := PackedStringArray()
+	for c in clips:
+		if c != SOAK_CLIP and c != "play" and not out.has(c):
+			out.append(c)
+	return out
+
+
+## Swaps [param me] to [param weapon] at once (no settle: the soak interrupts draws on purpose); false when it cannot. Default:
+## [method _arm], which may wait.
+func _swap_to(_me: Node, weapon: String) -> bool:
+	var n: Node = await _arm(weapon)
+	return n != null
+
+
+## The weapon [param me] holds now, for the REALMATCH_ARMS line. Default: the one last asked for.
+func _held_weapon(_me: Node) -> String:
+	return _asked
+
+
+## The slot [param me] holds now ("" when the game has no slots).
+func _weapon_slot(_me: Node) -> String:
+	return ""
+
+
 ## Label for diagnostics and errors.
 func _tag() -> String:
 	return "real_match"
@@ -281,12 +340,16 @@ func _initialize() -> void:
 			"--weapons", "--clips": clips = next.split(",", false)
 			"--bots": bots = next.to_int()
 			"--local-packs": local_packs = next
+			"--soak": soak = next.to_int()
+			"--soak-seed": soak_seed = next.to_int()
 			"--poi":
 				var xyz := next.split(",")
 				if xyz.size() == 3 and xyz[0].is_valid_float() and xyz[1].is_valid_float() and xyz[2].is_valid_float():
 					poi = Vector3(xyz[0].to_float(), xyz[1].to_float(), xyz[2].to_float())
 				elif not next.is_empty():
 					poi_name = next
+	if soak > 0 and not clips.has(SOAK_CLIP):
+		clips.append(SOAK_CLIP)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
 
@@ -392,6 +455,10 @@ func _view() -> SubViewport:
 
 ## One clip: readied, settled, then FRAMES frames of the three views and the HUD check.
 func _clip(item: String, clip: String) -> void:
+	if clip == SOAK_CLIP:
+		await _arms.soak(item, soak, soak_seed)
+		return
+	_asked = clip
 	var me: Node = await _arm(clip)
 	if me == null:
 		print("VISUALQA " + JSON.stringify({"item": item, "clip": clip, "status": "skip", "why": "%s could not be readied" % clip}))
@@ -423,6 +490,7 @@ func _clip(item: String, clip: String) -> void:
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)
+		await _arms.measure(item, clip, i, me, "play")
 		# Behind-right and the opponent show the player as everyone else sees them: the first-person body has no head or arms on purpose,
 		# and its viewmodel would float in their view.
 		_third_person(true)

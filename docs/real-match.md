@@ -23,6 +23,25 @@ Cameras (`qa/gs_game_real_match_camera.gd`): both outside views use a spring arm
 
 Both cameras remember last frame's offset and keep it (`choose`'s `prev_off`, hysteresis) while it is clear and within one tier of the best and within about 110 degrees of the planned heading, so a road hugging a cliff does not pop the camera between sides.
 
-Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window itself (HUD as shipped), behind-right, opponent in front (both outside views are shot in third person, so they show the body and not a floating viewmodel). Args: `--maps --map-count --modes --tiers --weapons|--clips --bots --local-packs --poi --out`.
+Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window itself (HUD as shipped), behind-right, opponent in front (both outside views are shot in third person, so they show the body and not a floating viewmodel). Args: `--maps --map-count --modes --tiers --weapons|--clips --bots --local-packs --poi --soak --soak-seed --out`.
+
+## Arms gate
+
+Two real-match defects passed every LLM judge because a capture held one weapon for one clip: arms that grew a little on every weapon swap until a glove filled the screen (FC's derringer, slot 2), and a giant glove over half the view with the LMG. The arms gate is a deterministic check that runs on every first-person frame, before any judge sees a frame (`qa/gs_game_arms_gate.gd`, run by `qa/gs_game_real_match_arms.gd`).
+
+| Measure | Fails when | Limit (env, 0 = off) |
+| --- | --- | --- |
+| coverage | the view model and arms cover more of the view than the limit. On a GPU this is measured in pixels (the frame with the layer, without it, and with it again to mask flicker, with the tree paused); headless it is a 64x36 ray grid against the meshes and the skinned bones | 35% (`GS_ARMS_MAX_COVERAGE`), 50% aiming (`GS_ARMS_MAX_COVERAGE_ADS`) |
+| near plane | too much of the view is drawn within `GS_ARMS_NEAR_M` (0.08 m) of the eye | 5% (`GS_ARMS_MAX_NEAR`) |
+| drift | the layer's mesh scale, bone scale or bone reach moved from this weapon's first draw in the run | 15% (`GS_ARMS_MAX_DRIFT`) |
+| visible | the held weapon has no mesh on screen (not checked while aiming) | always on |
+
+Every measured frame prints `REALMATCH_ARMS {item, clip, frame, slot, weapon, how, stance, ads, coverage, geo_coverage, pixel_coverage, near, min_depth, drift, drift_key, visible, ok, why}`. A failing frame counts as a capture error, and its `why` names the slot, the weapon and the value, for example `slot 5 lmg: view model covers 52% of the view (max 35%)`. `GS_ARMS_PIXELS=0` skips the pixel pass.
+
+**The swap soak** (`--soak N`, or `REAL_MATCH_SOAK=N` in `real_match.conf`; `--soak-seed N` replays an order) adds a `swap_soak` clip. It makes N swaps in a random order between the weapons in `_swap_weapons()`, never the same weapon twice running. About one swap in five comes right after a reload starts, and one in five interrupts another weapon's draw. Each swap gets a random stance (stand, crouch or sprint) and aim on or off, then 1.2 s of walking and one frame. The `how` field records how each swap began. Use 20 or more swaps: `gs_game_real_match.sh` then requires at least 20 measured swaps (`gs_game_arms_gate.py --soak-min`).
+
+Hooks for the soak: `_view_model_nodes` (default: the client's `view_model` and `view_arms`), `_arms_nodes`, `_draws_weapon`, `_swap_weapons` (default: the clips), `_swap_to(me, weapon)` (default `_arm`), `_held_weapon`, `_weapon_slot`. A game whose swap is a key press overrides `_swap_to` to press it, so the real draw path runs.
+
+Wiring: `gs_game_real_match.sh` runs `tools/gs_game_arms_gate.py` on the capture log after the HUD check, so the run fails on an arms failure. `gs_game_visual_judge.sh` runs the same script on `capture.log` before the GPU check and before any judge. On a failure it files `vj-<game>-arms-gate` through the `--give-up` path and exits 3; with `VISUAL_JUDGE_ARMS_FILE=0` it exits 1 and files nothing. `--arms-only` (used for `swap_soak`) runs the gate with no judge. The suite is `examples/headless_arms_gate.tscn`.
 
 FC is the first user (`game-fatal-contact/tools/real_match.gd`; its docs/real-match-review.md covers the HUD-name check).

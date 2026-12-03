@@ -33,12 +33,17 @@
 # --max-rounds (env VISUAL_JUDGE_MAX_ROUNDS, default 0 = unlimited): at that round, or with --give-up, every
 #   unresolved defect (any severity) gets a nightly item (key written back into verdict.json) and the tool exits 3.
 # --no-judge builds the packs only (to look at them yourself; it never counts as a verdict).
+# The arms gate (docs/real-match.md "Arms gate") runs first in every pass, before any pack or judge: the capture logs'
+#   REALMATCH_ARMS lines (one per first-person frame of a real match) for the --only/--anims clips must all be within
+#   gs_game_arms_gate.py's limits. Any frame over (a view model covering the view, arms grown across swaps, a weapon not
+#   drawn) writes a deterministic verdict.json, files it like --give-up (VISUAL_JUDGE_ARMS_FILE=0: do not file, exit 1)
+#   and exits 3, no LLM. --arms-only stops after the gate (exit 0 clean): the swap soak's clip has no judge.
 # Exit: 0 production ready, 1 not ready (defects printed), 3 gave up (items filed), 2 usage, 4 llvmpipe/no clips,
 #   5 the judge wrote no valid verdict.
 set -uo pipefail
 self=$(readlink -f "$0")
 cd "$(dirname "$0")/../../.." || exit 2
-clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1 lab=0 asset= review=
+clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1 lab=0 asset= review= arms_only=0
 asset_pack=${VISUAL_JUDGE_ASSET_PACK:-}
 model=${VISUAL_JUDGE_MODEL:-opus}
 max_rounds=${VISUAL_JUDGE_MAX_ROUNDS:-0}
@@ -70,6 +75,7 @@ while (($#)); do
     --asset) asset=$2; shift 2 ;;
     --asset-pack) asset_pack=$2; shift 2 ;;
     --review) review=$2; shift 2 ;;
+    --arms-only) arms_only=1; shift ;;
     *) echo "gs_game_visual_judge.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -106,6 +112,8 @@ mkdir -p "$out"
 exec 9> "$out/.lock"
 flock -n 9 || die "another judge run holds $out/.lock: wait for it (one run per --out)"
 gate=$(dirname "$self")/gs_game_visual_verdict.py
+arms_gate=$(dirname "$self")/gs_game_arms_gate.py
+[[ -f $arms_gate ]] || die "no gs_game_arms_gate.py beside $self"
 [[ -f $gate ]] || die "no gs_game_visual_verdict.py beside $self"
 # The rubric lives in gs-game's docs; the addon is a symlink into a gs-game checkout.
 rubric=$(dirname "$self")/../../../docs/visual-judge-rubric.md
@@ -453,6 +461,17 @@ while :; do
     else
       mapfile -t logs < <(find "$clips" -maxdepth 2 -name '*.log' -not -path "$out/*" 2> /dev/null | head -20)
     fi
+    # The arms gate: fixed limits on the first-person arms and view model, before anything an LLM sees.
+    if ! python3 "$arms_gate" --only "$only" --anims "$anims" --verdict "$out/verdict.json" --round "$round" "${logs[@]}"; then
+      if [[ ${VISUAL_JUDGE_ARMS_FILE:-1} == 0 ]]; then
+        echo "gs_game_visual_judge.sh: NOT production ready: the arms gate failed (above; VISUAL_JUDGE_ARMS_FILE=0, not filed)" >&2
+        exit 1
+      fi
+      file_defects || code=1 die "the arms gate failed (above) and some defects could not be filed: file them, or fix and judge again"
+      echo "gs_game_visual_judge.sh: NOT production ready: the arms gate failed (above), no judge run; filed in nightly (see $out/verdict.json)" >&2
+      exit 3
+    fi
+    if ((arms_only)); then echo "gs_game_visual_judge.sh: arms gate clean (--arms-only: no judge)"; exit 0; fi
     check_gpu "${logs[@]}"
     mapfile -t rows < <(list_clips)
     ((${#rows[@]})) || code=4 die "no clips under $clips${only:+ for $only}${anims:+ / $anims}"

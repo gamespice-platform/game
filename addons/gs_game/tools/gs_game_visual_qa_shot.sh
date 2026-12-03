@@ -81,7 +81,7 @@ fi
 keep=${keep//\\|/|}
 xvfb-run -a -s "-screen 0 ${size}x24" "${run[@]}" "${GODOT:-godot}" --path . --resolution "$size" --fixed-fps "$fps" \
   --script "$script" -- --out="$out" --fps="$fps" "${rest[@]}" 2>&1 \
-  | grep -E "^VISUALQA|^REALMATCH_ROUTE |SCRIPT ERROR|ERROR: .*visual_qa|^visual_qa: ${keep:+|$keep}" || rc=$?
+  | grep -E "^VISUALQA|^REALMATCH_ROUTE |^REALMATCH_ARMS |SCRIPT ERROR|ERROR: .*visual_qa|^visual_qa: ${keep:+|$keep}" || rc=$?
 # A sheet cell every fps/rate frames (every frame when fps <= rate), cols to a row, each labelled with frame index and time.
 every=$((enc / rate))
 ((every >= 1)) || every=1

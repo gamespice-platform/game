@@ -189,7 +189,7 @@ expect 0 "--asset PACK/ID is written as asset" "" -- run --out "$t/as2" --only r
 python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["asset"]=="fc-weapons/rifle" and "assets" not in j' "$t/as2/verdict.json" && ok "--asset wins over --asset-pack" || bad "no asset in verdict.json"
 rmg=$t/rmgame; mkdir -p "$rmg/addons/gs_game/tools" "$rmg/tools" "$rmg/docs"
 cp "$repo/docs/visual-judge-rubric.md" "$rmg/docs/"
-cp "$repo/addons/gs_game/tools/"gs_game_visual_{judge.sh,verdict.py} "$rmg/addons/gs_game/tools/"
+cp "$repo/addons/gs_game/tools/"gs_game_{visual_judge.sh,visual_verdict.py,arms_gate.py} "$rmg/addons/gs_game/tools/"
 printf '#!/usr/bin/env bash\necho "REAL_MATCH_RAN $* active=${GS_REAL_MATCH_ACTIVE:-} passes=${VISUAL_JUDGE_PASSES:-}"\nexit 0\n' > "$rmg/tools/real_match.sh"
 rmj() { bash "$rmg/addons/gs_game/tools/gs_game_visual_judge.sh" "$@"; }
 expect 0 "a game with tools/real_match.sh: no --clips runs the real match" "REAL_MATCH_RAN --weapons rifle,pistol --review k1 active=1 passes=3" -- rmj --anims rifle,pistol --review k1
@@ -205,6 +205,27 @@ expect 1 "post (real match): no report.md needed, a weapon without its own verdi
 mkdir -p "$rmg/screenshots/real_match/map1/rifle"; cp -r "$t/o1" "$rmg/screenshots/real_match/map1/rifle/judge"
 expect 1 "post (real match): a verdict without its judge packs is still refused" "refusing map1 rifle: verdict .*not backed by fresh judges" -- bash "$rmg/addons/gs_game/tools/gs_game_visual_qa_post.sh" k1
 expect 2 "post --lab wants report.md again" "no screenshots/visual_qa/report.md" -- bash "$rmg/addons/gs_game/tools/gs_game_visual_qa_post.sh" k1 --lab
+
+# 12. the arms gate (docs/real-match.md "Arms gate"): fixed limits on the first-person layer, before any judge.
+ag=$repo/addons/gs_game/tools/gs_game_arms_gate.py
+arm() { # arm ITEM CLIP FRAME SLOT WEAPON COVERAGE DRIFT OK WHY
+  printf 'REALMATCH_ARMS {"item":"%s","clip":"%s","frame":%s,"slot":"%s","weapon":"%s","how":"settled","coverage":%s,"near":0.0,"drift":%s,"visible":true,"ok":%s,"why":"%s"}\n' "$@"
+}
+ca=$t/arms; mkdir -p "$ca"; cp -r "$c"/. "$ca"/
+{ arm rifle fire 0 1 rifle 0.2 0.0 true ""; arm rifle fire 1 2 derringer 0.71 0.62 false "slot 2 derringer: view model covers 71% of the view (max 35%)"; } >> "$ca/capture.log"
+expect 3 "an arms frame over a limit files a defect before any judge" "filed vj-game-arms-gate" -- bash "$judge" --clips "$ca" --out "$t/ag1" --only rifle --anims fire
+python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); d=j["items"][0]["defects"][0]; assert j["arms_gate"] and not j["production_ready"] and "slot 2 derringer" in d["what"] and "71%" in d["what"] and d["category"]=="arms-gate", j' "$t/ag1/verdict.json" \
+  && ok "the arms verdict names the slot, weapon and measured coverage" || bad "arms verdict.json lacks slot/weapon/value"
+[[ -z $(ls "$t/ag1"/pass* 2> /dev/null) ]] && ok "no judge pack was built after the arms gate failed" || bad "a pack was built after the arms gate failed"
+expect 1 "VISUAL_JUDGE_ARMS_FILE=0 fails without filing" "not filed" -- env VISUAL_JUDGE_ARMS_FILE=0 bash "$judge" --clips "$ca" --out "$t/ag2" --only rifle --anims fire
+expect 0 "a failing arms frame of another clip does not fail this one" "PRODUCTION READY" -- bash "$judge" --clips "$ca" --out "$t/ag3" --only rifle --anims reload
+cb=$t/arms_ok; mkdir -p "$cb"; cp -r "$c"/. "$cb"/; arm rifle fire 0 1 rifle 0.2 0.0 true "" >> "$cb/capture.log"
+expect 0 "--arms-only on clean arms frames stops after the gate" "arms gate clean" -- bash "$judge" --clips "$cb" --out "$t/ag4" --only rifle --anims fire --arms-only
+expect 3 "--arms-only still files a failing gate" "filed vj-game-arms-gate" -- bash "$judge" --clips "$ca" --out "$t/ag5" --only rifle --anims fire --arms-only
+for k in $(seq 0 4); do arm m1 swap_soak "$k" 1 rifle 0.2 0.0 true ""; done > "$t/soak.log"
+expect 1 "the soak needs its swaps measured (--soak-min)" "swap_soak measured 5 swaps .need 20." -- python3 "$ag" --soak-min 20 "$t/soak.log"
+expect 1 "no soak frames at all fail --soak-min" "no swap_soak frames" -- python3 "$ag" --soak-min 20 "$cb/capture.log"
+expect 0 "enough clean soak swaps pass" "5 frames measured, 0 over" -- python3 "$ag" --soak-min 5 "$t/soak.log" "$t/soak.log"
 
 echo "$((n - fails))/$n passed"
 ((fails == 0))
