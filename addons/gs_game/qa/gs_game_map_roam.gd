@@ -5,6 +5,7 @@ extends SceneTree
 ## At each stop it flags, with no judge, missing-texture fallbacks, untextured flat-colour props (blue ones as "blue-flat-prop"), navy-patch and known-bad wall textures and stretched UVs. Coverage is the share of walkable sample points seen from some stop. Tool-only: no API level.
 ## A game extends this in tools/map_roam.gd and overrides `_load_map` (and the other hooks); tools/map_roam.sh drives it: `godot --path . --script tools/map_roam.gd -- [--maps a,b] [--out DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7] [--local-packs DIR]` -> <out>/<map>/_frames/roam/f_NNN.jpg and report.json
 
+const BOT_NAV := "res://addons/gs_bot/runtime/gs_bot_nav.gd"
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
 const OPEN_VIEW := 3.0
@@ -200,23 +201,23 @@ func _roam(id: String) -> bool:
 
 ## The nav mesh's triangle centres thinned to one per metre-and-a-half cell, or a raycast grid when nothing bakes.
 func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
-	var nav := GSBotNav.new()
+	var nav = load(BOT_NAV).new()  # by path: gs-bot is not part of this addon's own CI
 	var res: GSResult = nav.bake(src if src != null else body, AGENT, 0, [])
 	if src != null and src != body:
 		src.queue_free()
 	var cells := {}
 	if res.ok and nav.mesh != null and nav.mesh.get_polygon_count() > 0:
-		var verts := nav.mesh.get_vertices()
+		var verts: PackedVector3Array = nav.mesh.get_vertices()
 		for p in nav.mesh.get_polygon_count():
-			var poly := nav.mesh.get_polygon(p)
+			var poly: PackedInt32Array = nav.mesh.get_polygon(p)
 			for t in range(1, poly.size() - 1):
-				var c := (verts[poly[0]] + verts[poly[t]] + verts[poly[t + 1]]) / 3.0
+				var c: Vector3 = (verts[poly[0]] + verts[poly[t]] + verts[poly[t + 1]]) / 3.0
 				cells[Vector3i(floori(c.x / 1.5), floori(c.y / 1.5), floori(c.z / 1.5))] = c
 		# Large triangles hold a lot of floor: their edge midpoints fill the gaps.
 		for p in nav.mesh.get_polygon_count():
-			var poly := nav.mesh.get_polygon(p)
+			var poly: PackedInt32Array = nav.mesh.get_polygon(p)
 			for t in poly.size():
-				var m := (verts[poly[t]] + verts[poly[(t + 1) % poly.size()]]) / 2.0
+				var m: Vector3 = (verts[poly[t]] + verts[poly[(t + 1) % poly.size()]]) / 2.0
 				var key := Vector3i(floori(m.x / 1.5), floori(m.y / 1.5), floori(m.z / 1.5))
 				if not cells.has(key):
 					cells[key] = m
@@ -228,7 +229,7 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
 
 ## Only the walkable cells joined to a spawn (or, with no spawn on the mesh, the largest island): a stray nav island far
 ## from the map sent the tour, and so the camera, out into the void past it.
-func _connected(cells: Dictionary, spawns: Array[Vector3], nav: GSBotNav) -> Array:
+func _connected(cells: Dictionary, spawns: Array[Vector3], nav: Variant) -> Array:
 	var comp := {}
 	var sizes: Array[int] = []
 	for start: Vector3i in cells:
@@ -251,7 +252,7 @@ func _connected(cells: Dictionary, spawns: Array[Vector3], nav: GSBotNav) -> Arr
 		sizes.append(count)
 	var keep := {}
 	for s in spawns:
-		var q := nav.closest(s)
+		var q: Vector3 = nav.closest(s)
 		var key := Vector3i(floori(q.x / 1.5), floori(q.y / 1.5), floori(q.z / 1.5))
 		for dy in range(-2, 3):
 			var k := key + Vector3i(0, dy, 0)
@@ -379,7 +380,7 @@ func _eye_pos(floor_at: Vector3) -> Vector3:
 
 
 func _snap(p: Vector3, nav: Variant) -> Vector3:
-	return (nav as GSBotNav).closest(p) if nav != null else p
+	return nav.closest(p) if nav != null else p
 
 
 func _tour(samples: PackedVector3Array, spawns: Array[Vector3], step: float) -> Array[Vector3]:
