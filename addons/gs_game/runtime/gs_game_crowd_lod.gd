@@ -1,13 +1,8 @@
 class_name GSGameCrowdLod
 extends RefCounted
 
-## What each member of a non-humanoid crowd (zombies, critters) costs to draw by where it is
-## from the camera: how often its clip is advanced, whether it casts a shadow and how far it
-## is drawn. One per world view, shared by its member views; [method refresh] once a frame.
-## Humanoids get the same from GameSpice Player Char's GSHumanoidFigure.
-##
-## `cl_crowd_lod` 0 turns it off (every clip every frame, shadows always, no draw limit).
-## A settings key (default `crowd_detail`) picks a preset: 0 low, 1 normal, 2 high.
+## What each member of a non-humanoid crowd (zombies, critters) costs to draw by where it is from the camera: how often its clip advances, whether it casts a shadow and how far it is drawn. One per world view, shared by its member views; [method refresh] once a frame.
+## Humanoids get the same from GSHumanoidFigure. `cl_crowd_lod` 0 turns it off (every clip every frame, shadows always, no draw limit); a settings key (default `crowd_detail`) picks a preset: 0 low, 1 normal, 2 high.
 
 const CHANNEL := "gs.game.crowd_lod"
 const CVAR := "cl_crowd_lod"

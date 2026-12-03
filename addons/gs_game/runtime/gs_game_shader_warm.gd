@@ -1,11 +1,8 @@
 class_name GSGameShaderWarm
 extends RefCounted
 
-## The boot-cover world shader warm-up for a game that draws converted (lightmapped) maps, moved out of Fatal Contact: GameSpice
-## Map's world and prop shaders compiled one a frame under the cover (the first world material otherwise held one frame 85 ms on
-## staging02, the first textured prop 89 ms). [GSGameClient] runs [method start] when [member GSGameClient.use_world_shader_warm] is
-## on; a client that times the warm itself (Fatal Contact, while its map builds) awaits [method warm_world_async].
-## The lightmap shader group is armed by [GSGameClient] itself ([member GSGameClient.arm_shader_group]).
+## The boot-cover world shader warm-up for a game that draws converted (lightmapped) maps: GameSpice Map's world and prop shaders compiled one a frame under the cover (the first world material otherwise held one frame 85 ms on staging02, the first textured prop 89 ms).
+## [GSGameClient] runs [method start] when [member GSGameClient.use_world_shader_warm] is on; a client that times the warm itself (Fatal Contact) awaits [method warm_world_async]. The lightmap shader group is armed by [GSGameClient] ([member GSGameClient.arm_shader_group]).
 
 const CHANNEL := "game.client.shaders"
 ## The gate reason held while the world shaders compile.

@@ -18,10 +18,8 @@ static func wire_gate(c: Node) -> void:
 		arm_shader_group(c)
 
 
-## Arms Forward+'s lightmap shader group under the loading cover with GameSpice Core's [GSShaderGroupArm], before the
-## level's shaders exist: the renderer otherwise enables it at the level's first lightmapped draw and compiles it for
-## every live shader in that frame (~1000 ms on FC's dm_box, 9 ms armed). Once per run; nothing headless or off
-## Forward+. Launch value `cl_shader_group_arm 0` leaves it to the first lightmapped frame, as before.
+## Arms Forward+'s lightmap shader group under the loading cover with [GSShaderGroupArm], before the level's shaders exist: the renderer otherwise enables it at the level's first lightmapped draw and compiles it for every live shader in that frame (~1000 ms on FC's dm_box, 9 ms armed).
+## Once per run; nothing headless or off Forward+. Launch value `cl_shader_group_arm 0` leaves it to the first lightmapped frame.
 static func arm_shader_group(c: Node) -> GSShaderGroupArm:
 	if _armed or GSLoadBudget.launch_value("cl_shader_group_arm") == "0":
 		return null

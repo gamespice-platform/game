@@ -1,10 +1,8 @@
 class_name GSGameGpuMem
 extends RefCounted
 
-## The GPU memory a bench reports next to its frame times: what the renderer holds for textures, buffers and the total, in MB.
-## A bench's `PERF` line (and a sidecar) merges [method snapshot] in, so `tools/perf_budget.sh` shows `texture_mb`, `buffer_mb` and
-## `video_mb` per case without budgeting them (they are not in `PERF_METRICS` unless a game adds them), which is how a texture
-## compression change is priced (fc-weapons: 2 GB of texture memory). Headless has no renderer, so every value reads 0 there.
+## The GPU memory a bench reports next to its frame times: what the renderer holds for textures, buffers and the total, in MB. A bench's `PERF` line merges [method snapshot] in, so `tools/perf_budget.sh` shows
+## `texture_mb`, `buffer_mb` and `video_mb` per case without budgeting them (how a texture compression change is priced: fc-weapons, 2 GB of texture memory). Headless has no renderer, so every value reads 0.
 ## [method from_bytes] takes the raw byte counts as parameters so the selftest can feed it.
 
 const KEYS: PackedStringArray = ["texture_mb", "buffer_mb", "video_mb"]

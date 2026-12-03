@@ -1,14 +1,9 @@
 class_name GSGameScenePrewarm
 extends Node
 
-## The first-spawn prewarm, one line in a game's client once its effects exist:
-## [code]GSGameScenePrewarm.start(platform, paths, fx.break_fx.warm_items())[/code]. Every spawnable scene a game names is loaded on the loader threads
-## (ResourceLoader.load_threaded_request, all at once) and kept; each unique mesh and material it draws is read from its scene state
-## (no instance, no script runs) and handed to the load gate ([method GSLoadGate.warm_up]) so its pipeline compiles under the cover.
-## A model or scene a prop's script loads at spawn from a res:// path property ([code]model_path[/code]) is followed and loaded too. The first crate in
-## smash-copter otherwise held a frame 165 ms, the first wood break in buses-from-hell 76 ms (staging02, perf-first-spawn-1).
-## Launch option `cl_prewarm 0` turns it off; `cl_prewarm_timeout_s` overrides the load wait (0 = unlimited). The node lives under the
-## client as `ScenePrewarm` and keeps what it loaded, so each first spawn finds its scene in the cache.
+## The first-spawn prewarm, one line in a game's client once its effects exist: [code]GSGameScenePrewarm.start(platform, paths, fx.break_fx.warm_items())[/code]. Every named spawnable scene is loaded on the loader threads and kept; each unique mesh and material it draws is read from its scene state and handed to the load gate ([method GSLoadGate.warm_up]) so its pipeline compiles under the cover.
+## A model a prop's script loads at spawn from a res:// property ([code]model_path[/code]) is followed too. The first crate in smash-copter otherwise held a frame 165 ms, the first wood break in buses-from-hell 76 ms (staging02, perf-first-spawn-1).
+## `cl_prewarm 0` turns it off; `cl_prewarm_timeout_s` overrides the load wait (0 = unlimited). The node lives under the client as `ScenePrewarm` and keeps what it loaded.
 
 const CHANNEL := "game.client.prewarm"
 ## The gate reason held while the scenes load.
@@ -65,10 +60,8 @@ static func of(client: GSGameClient) -> GSGameScenePrewarm:
 	return found
 
 
-## Loads [param paths] threaded under [param client] (kept by its prewarm node) and warms what they draw plus [param items] under
-## its gate, held as [constant HOLD] while it is still closed. With the gate already open the items are drawn by a
-## [GSRenderWarmup] under the viewport camera instead. Headless only loads (nothing is drawn). Fire and forget; the node's
-## [signal finished] says when it is done. Null when off or without a client.
+## Loads [param paths] threaded under [param client] (kept by its prewarm node) and warms what they draw plus [param items] under its gate, held as [constant HOLD] while closed. With the gate open the items are drawn by a [GSRenderWarmup] instead.
+## Headless only loads. Fire and forget; [signal finished] says when done. Null when off or without a client.
 static func start(client: GSGameClient, paths: PackedStringArray, items: Array[Resource] = []) -> GSGameScenePrewarm:
 	if client == null or not enabled():
 		return null

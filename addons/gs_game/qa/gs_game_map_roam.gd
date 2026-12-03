@@ -1,16 +1,9 @@
 class_name GSGameMapRoam
 extends SceneTree
 
-## The map roam every game shares (docs/map-roam.md): walks a map the way a player could and captures what the judge needs.
-## Follows a nav mesh baked from the map's brushes (a raycast grid when none bakes) through every spawn, room and
-## open area: a frame every --step metres at eye height, a spin at each spawn and chokepoint. At each stop it sweeps the
-## materials and props in view and flags, with no judge: missing-texture fallbacks, untextured flat-colour
-## props (blue ones as "blue-flat-prop"), navy-patch and known-bad wall textures, and stretched UVs. Coverage is the share
-## of the walkable sample points seen from some stop.
-## A game extends this in tools/map_roam.gd and overrides `_load_map` (and the other hooks); tools/map_roam.sh (gs_game_map_roam.sh) drives it.
-##   godot --path . --script tools/map_roam.gd -- [--maps a,b] [--out DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7] [--local-packs DIR]
-##   -> <out>/<map>/_frames/roam/f_NNN.jpg and <out>/<map>/report.json
-## Tool-only: no API level.
+## The map roam every game shares (docs/map-roam.md): walks a map as a player could and captures what the judge needs. Follows a nav mesh baked from the map's brushes (a raycast grid when none bakes) through every spawn, room and open area: a frame every --step metres at eye height, a spin at each spawn and chokepoint.
+## At each stop it flags, with no judge, missing-texture fallbacks, untextured flat-colour props (blue ones as "blue-flat-prop"), navy-patch and known-bad wall textures and stretched UVs. Coverage is the share of walkable sample points seen from some stop. Tool-only: no API level.
+## A game extends this in tools/map_roam.gd and overrides `_load_map` (and the other hooks); tools/map_roam.sh drives it: `godot --path . --script tools/map_roam.gd -- [--maps a,b] [--out DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7] [--local-packs DIR]` -> <out>/<map>/_frames/roam/f_NNN.jpg and report.json
 
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
@@ -64,10 +57,8 @@ func _default_maps() -> PackedStringArray:
 	return PackedStringArray()
 
 
-## Builds the map under holder (scene, lighting, collision) and returns
-## {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
-## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake)}. An empty dictionary: no such map.
-## May be a coroutine (a game awaits frames while its world builds); the roam awaits it.
+## Builds the map under holder (scene, lighting, collision) and returns {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
+## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake)}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
 func _load_map(_id: String, _holder: Node3D) -> Dictionary:
 	return {}
 
@@ -205,7 +196,7 @@ func _roam(id: String) -> bool:
 	return true
 
 
-# --- walkable points -------------------------------------------------------------------------------------------------
+# walkable points
 
 ## The nav mesh's triangle centres thinned to one per metre-and-a-half cell, or a raycast grid when nothing bakes.
 func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
@@ -305,7 +296,7 @@ func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
 	return out
 
 
-# --- route -----------------------------------------------------------------------------------------------------------
+# route
 
 ## Stops: every spawn (spun), chokepoints (spun), then a greedy nearest-first tour of the samples every _step metres.
 func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) -> Array[Dictionary]:
@@ -437,7 +428,7 @@ func _chokepoints(samples: PackedVector3Array) -> Array[Vector3]:
 	return out
 
 
-# --- coverage --------------------------------------------------------------------------------------------------------
+# coverage
 
 func _mark_seen(samples: PackedVector3Array, pos: Vector3) -> void:
 	for i in samples.size():
@@ -475,7 +466,7 @@ func _coverage_png(id: String, samples: PackedVector3Array, spawns: Array[Vector
 	img.save_png("%s/%s/coverage.png" % [_out, id])
 
 
-# --- material and prop sweep -----------------------------------------------------------------------------------------
+# material and prop sweep
 
 func _collect_meshes(node: Node) -> void:
 	# Shadow proxies (shadow_*) exist only to cast shadows: their flat white no-material surfaces are not content.
@@ -655,7 +646,7 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 			var l1 := e1.length()
 			var dot := e1.dot(e2) / l1
 			var h := sqrt(maxf(0.0, e2.length_squared() - dot * dot))
-			# World = a*u + b*v with a, b the tangent vectors; their lengths are the density per axis.
+			# A world point is a*u + b*v with a, b the tangent vectors; their lengths are the density per axis.
 			var a := (e1 * d2.y - e2 * d1.y) / det
 			var b := (e2 * d1.x - e1 * d2.x) / det
 			var la := a.length()

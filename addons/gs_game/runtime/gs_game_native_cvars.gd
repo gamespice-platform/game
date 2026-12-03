@@ -1,11 +1,8 @@
 class_name GSGameNativeCvars
 extends RefCounted
 
-## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Every one defaults on in
-## its addon; each cvar here sets that addon's static, so an operator can fall back to the script without a rebuild.
-## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code].
-## Each addon is looked up by path, so a game without GameSpice Bot, Player Controller, Player Char, NPC, NPC AI or Props gets only the ones it has,
-## and an addon older than its switch (no such static) gets no cvar. Every switch gives the same result to the bit either way.
+## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Each defaults on in its addon; each cvar here sets that addon's static, so an operator can fall back without a rebuild, with the same result to the bit either way.
+## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code]. Each addon is looked up by path, so a game without it gets only the cvars it has, and an addon older than its switch gets none.
 
 const CHANNEL := "game.native"
 

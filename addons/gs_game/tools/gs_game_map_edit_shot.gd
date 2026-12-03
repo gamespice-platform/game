@@ -1,10 +1,8 @@
 extends SceneTree
 
-## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs. Run through gs_game_map_edit_shot.sh on a GPU box.
-## The game's real client (offline) is loaded, F9 is pressed as a key event, and the editor is driven with real input events: a left click at the crosshair places a point, W and Z switch to weapon and zone points, mouse motion turns the view. Nothing is called on the editor that a player's hands do not reach, except the team pick (the number keys are sent as key events too).
-## Options after `--`: `--scene=res://x.tscn` (default: the main scene), `--size=1280x720`, `--out=res://screenshots/map_edit` (a folder), `--frames=N` (settle frames before each shot, default 40), `--ready=property` (default `player`), `--set=key=value` (a property of the scene root, repeatable), `--timeout=SEC` (default 120), `--wait=SEC` (real seconds to let a loading gate or spawn cover finish before the first shot, default 0), `--turn=PX` (relative mouse motion between placements in 3D, default 160), `--no-weapons`, `--no-zones`, `--no-spawns` (a game whose workbench has no spawn profile, such as Airdrift).
-## 2D games (the mode has a camera2d_fn and no camera_fn) get the same sequence on the plane: clicks beside the screen centre (the player sits there), no turning.
-## Files: 1_play (before F9), 2_edit_on, 3_spawn, 4_weapon, 5_zone, 6_final; the missing tools are skipped and say so. Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame (a null renderer), 5 when F9 did not start the editor.
+## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs; run through gs_game_map_edit_shot.sh on a GPU box. The game's real client (offline) is loaded, F9 pressed as a key event and the editor driven with real input events (clicks, W and Z, mouse motion; the team pick is sent as key events too). 2D games get the same sequence on the plane.
+## Options after `--`: `--scene=res://x.tscn`, `--size=1280x720`, `--out=res://screenshots/map_edit`, `--frames=N` (settle frames, default 40), `--ready=property` (default `player`), `--set=key=value` (repeatable), `--timeout=SEC` (120), `--wait=SEC` (0), `--turn=PX` (160), `--no-weapons`, `--no-zones`, `--no-spawns`.
+## Files: 1_play, 2_edit_on, 3_spawn, 4_weapon, 5_zone, 6_final (missing tools are skipped and say so). Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame, 5 when F9 did not start the editor.
 
 const DEFAULT_SIZE := Vector2i(1280, 720)
 

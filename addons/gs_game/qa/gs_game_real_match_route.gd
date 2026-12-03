@@ -1,9 +1,7 @@
 extends RefCounted
 
-## The real-match driver's route (docs/real-match.md): where the player walks next, so a clip shows someone crossing the map and never
-## someone pressed against a wall. Follows the navigation mesh under the player (any NavigationServer3D map the match baked, the bots' own
-## included) to a random far point, and, where no mesh is near, picks the most open heading from a ring of rays at chest height. Each step
-## returns how far to turn the view and whether to walk; [GSGameRealMatch] turns that into the look and move actions.
+## The real-match driver's route (docs/real-match.md): where the player walks next, so a clip shows someone crossing the map and never someone pressed against a wall. Follows the navigation mesh under the player (any NavigationServer3D map the match baked) to a random far point,
+## and where no mesh is near picks the most open heading from a ring of chest-height rays. Each step returns how far to turn and whether to walk; [GSGameRealMatch] turns that into look and move actions.
 ## Preloaded by path, no class_name (a new global class breaks every consumer until it re-imports). Tool-only: no API level.
 
 ## How close a nav map must come to the player's feet to be the one they stand on, and how near a waypoint counts as reached (metres, times

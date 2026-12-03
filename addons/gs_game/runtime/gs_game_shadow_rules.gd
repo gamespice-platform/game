@@ -1,15 +1,9 @@
 class_name GSGameShadowRules
 extends RefCounted
 
-## Two sun shadow cost rules for a client: props smaller than a size cast no sun shadow, and the
-## sun is drawn in a chosen number of cascades. Each cascade draws every caster in it again, and
-## a small prop's shadow is a draw call nobody reads (zombie-zone zs_verystill: 3006 draws to 1782).
-##
-## A game sets its own values with [method set_game_defaults]; `cl_prop_shadow_min` and
-## `cl_shadow_splits` override them (-1, the default, keeps the game's). 0 is the old behaviour:
-## every prop casts, the sun keeps the mode it was built with. `r_sun_shadow_splits` (render
-## quality) still caps the cascades afterwards. Sun distance is GameSpice Lighting's
-## (`GSLightProfile.sun_shadow_distance`); world chunk shadows are GameSpice Map's.
+## Two sun shadow cost rules for a client: props smaller than a size cast no sun shadow, and the sun is drawn in a chosen number of cascades (each cascade draws every caster again; a small prop's shadow is a draw call nobody reads: zombie-zone zs_verystill, 3006 draws to 1782).
+## A game sets its values with [method set_game_defaults]; `cl_prop_shadow_min` and `cl_shadow_splits` override them (-1 keeps the game's; 0 is the old behaviour). `r_sun_shadow_splits` still caps the cascades afterwards.
+## Sun distance is GameSpice Lighting's (`GSLightProfile.sun_shadow_distance`); world chunk shadows are GameSpice Map's.
 
 const CHANNEL := "gs.game.shadow_rules"
 const PROP_CVAR := "cl_prop_shadow_min"
@@ -48,10 +42,8 @@ static func mode_for(n: int) -> DirectionalLight3D.ShadowMode:
 	return DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if n == 2 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 
 
-## Turns off the sun shadow of every shadow-casting geometry under [param props] (in the tree)
-## whose longest world side is under [method prop_min]. Call once a map's props are built; returns how many.
-## A MultiMeshInstance3D (one prop placed many times) is measured by its largest instance, not by
-## the box round all of them, so a batch of small props is cut like the single ones.
+## Turns off the sun shadow of every shadow-casting geometry under [param props] (in the tree) whose longest world side is under [method prop_min]; call once a map's props are built; returns how many.
+## A MultiMeshInstance3D is measured by its largest instance, not the box round all of them, so a batch of small props is cut like single ones.
 static func trim_props(props: Node) -> int:
 	var limit := prop_min()
 	if props == null or limit <= 0.0:

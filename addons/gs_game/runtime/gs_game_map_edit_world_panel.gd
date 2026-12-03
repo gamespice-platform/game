@@ -196,13 +196,8 @@ func _queue_fit() -> void:
 	_fit.call_deferred()
 
 
-## Shrinks the text a pixel at a time, from [member font_size] down to [member min_font_size], until
-## the card fits the panel's height, so the findings and the keys show together without scrolling.
-## The height is worked out from the font, not read back from the containers: a wrapping label's
-## minimum size follows its last laid-out width, and a grid that was hidden or just rebuilt has none,
-## so reading it back made the size depend on whether H had been pressed (14 px one way, 16 the other).
-## It is always measured with the key table shown and with room for [member finding_lines] findings,
-## and with a three-line selection, so neither H, V nor selecting changes the text size.
+## Shrinks the text a pixel at a time, from [member font_size] down to [member min_font_size], until the card fits the panel's height, so findings and keys show together without scrolling. The height is worked out from the font, not read back from the containers
+## (a wrapping label's minimum size follows its last laid-out width, so reading it back made the size depend on whether H had been pressed). It is always measured with the key table shown, room for [member finding_lines] findings and a three-line selection.
 func _fit() -> void:
 	_fit_queued = false
 	if _card == null or size.y <= 0.0:

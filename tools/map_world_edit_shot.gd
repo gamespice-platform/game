@@ -1,9 +1,6 @@
 extends SceneTree
 
-## Frames of GSGameMapEditMode's world-doc editor (Shift+F9) on the suite's fixture world, for the visual judge.
-## A floor, a sun and a camera; the mode is driven by real input events pushed into the viewport (Shift+F9, a left click, P, Q, 1, 3, V, H).
-##   tools/map_world_edit_shot.sh                     1920x1080 into screenshots/map_world_edit/
-##   heavy -- timeout 600 tools/map_world_edit_shot.sh   (heavy routes tools/*_shot.sh to a GPU box)
+## Frames of GSGameMapEditMode's world-doc editor (Shift+F9) on the suite's fixture world, for the visual judge: a floor, a sun and a camera, the mode driven by real input events. `tools/map_world_edit_shot.sh` (1920x1080 into screenshots/map_world_edit/; `heavy -- timeout 600` routes it to a GPU box).
 ## Files: 1_open, 2_select, 3_place_tags, 4_check, 5_keys_back. Exit 0 with every shot written, 2 without GameSpice Spawn, 4 for a flat frame (a null renderer), 5 when Shift+F9 did not start the editor.
 
 const Suite := preload("res://examples/headless_map_world_edit.gd")

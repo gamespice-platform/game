@@ -1,9 +1,7 @@
 extends RefCounted
 
-## Where real-match's behind-right and opponent cameras stand (docs/real-match.md): a spring arm from the player toward each candidate spot that
-## stops short of the map's colliders and other bodies, then a sight check against what is drawn but not solid to physics (another
-## player's head, a tree's crown). The first candidate that is clear both ways wins; with none fully clear, the first the spring arm keeps
-## long enough. Preloaded by path, no class_name. Tool-only: no API level.
+## Where real-match's behind-right and opponent cameras stand (docs/real-match.md): a spring arm from the player toward each candidate spot that stops short of colliders and bodies, then a sight check against what is drawn but not solid (another player's head, a tree's crown).
+## The first candidate clear both ways wins; with none, the first the arm keeps long enough. Preloaded by path, no class_name. Tool-only: no API level.
 
 ## The camera's own size for the spring arm, and the gap it keeps from what it stops against (metres).
 const RADIUS := 0.3
@@ -92,16 +90,9 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 	return target + motion * maxf(0.0, frac - MARGIN / motion.length())
 
 
-## Picks the spot for a camera looking at [param target]: {"at", "index", "clear", "length"} for the best of [param spots], the first of the
-## best tier: 0 the arm is whole (WHOLE of its length), nothing drawn is in the way, ground lies below and ROOM is free on every side; 1 the same
-## with an arm the map cuts short but at least [param min_len] long; 2 whole but pressed against terrain; 3 cut and pressed; then ("clear" false)
-## the first the arm keeps long enough, else the longest arm. A whole arm wins over a cut one (a camera stopped half a metre from a cliff shows the
-## cliff magnified across half the frame), and one with room around it wins over one pressed into a slope or a wall.
-##
-## [param prev_off] (the camera's offset from the target last frame, INF for none) gives hysteresis: a road that hugs a cliff leaves every fresh
-## heading in a different tier from one frame to the next, and taking the best each frame pops the camera from side to side. The previous
-## spot stays when it is still clear and no more than one tier worse than the best, within KEEP_ANGLE of the first spot's heading (so a turn
-## of the player still brings the camera round); its "index" is the spot nearest its heading and "kept" is true.
+## Picks the spot for a camera looking at [param target]: {"at", "index", "clear", "length"} for the best of [param spots], the first of the best tier: 0 whole arm, nothing drawn in the way, ground below, ROOM free on every side; 1 the same with an arm the map cuts short but at least [param min_len] long;
+## 2 whole but pressed against terrain; 3 cut and pressed; then ("clear" false) the first long enough, else the longest. A whole arm beats a cut one, and room around beats a slope or wall. [param prev_off] (INF for none) gives hysteresis: the previous spot stays while clear and no more than one tier worse
+## than the best, within KEEP_ANGLE of the first spot's heading; its "index" is the spot nearest its heading and "kept" is true.
 static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float, prev_off: Vector3 = Vector3.INF) -> Dictionary:
 	var space := me.get_world_3d().direct_space_state
 	var world := me.get_world_3d()
@@ -163,10 +154,8 @@ static func heading_angle(a: Vector3, b: Vector3) -> float:
 	return absf(h1.angle_to(h2))
 
 
-## The camera's spot for this frame: [param want] (from [method choose]) reached from last frame's offset [param prev_off] (the camera's
-## position minus the target's) in half steps, so a side change or a pulled-in arm glides instead of teleporting. The halfway spot is used only
-## when it is itself usable (a whole arm, ground below, half of ROOM around it, nothing drawn in the way: a step beside a cliff may be tighter than the goal); otherwise [param want] cuts at once. A first
-## frame (prev_off INF) and a small change take [param want].
+## The camera's spot for this frame: [param want] (from [method choose]) reached from last frame's offset [param prev_off] in half steps, so a side change or a pulled-in arm glides instead of teleporting. The halfway spot is used only when it is itself usable
+## (a whole arm, ground below, half of ROOM around it, nothing drawn in the way); otherwise [param want] cuts at once. A first frame (prev_off INF) and a small change take [param want].
 static func glide(me: Node3D, target: Vector3, prev_off: Vector3, want: Vector3, scale: float = 1.0) -> Vector3:
 	var want_off := want - target
 	if prev_off == Vector3.INF or prev_off.distance_to(want_off) < GLIDE_MIN * scale:

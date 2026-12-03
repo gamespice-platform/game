@@ -1,15 +1,7 @@
 extends GSGameCheckSuite
-## A game's headless arms-gate suite (docs/real-match.md, "Arms gate"): runs the game's own real-match capture, tools/real_match.gd, headless
-## with only the weapon-swap soak clip, so its real client, its real loadout and its real swap path (the _swap_to the game overrides) are
-## what is measured. Every swap's REALMATCH_ARMS line must be ok (geometry coverage, near plane, drift from the weapon's first draw, held
-## weapon on screen), and at least [member min_swaps] must have been measured.
-##
-## A game's suite is examples/headless_arms_soak.tscn with this script as its root, listed in game.sh SUITES. The swap count is
-## REAL_MATCH_SOAK from tools/real_match.conf (the GPU capture's count, so both soak the same); user args after `--` go to the capture
-## (`-- --soak-seed=7` replays an order, `--maps=x` picks a map).
-##
-## The capture runs in a second process because GSGameRealMatch is a SceneTree: it cannot run inside this suite's tree. Headless it saves
-## no frames and measures no pixels, only geometry.
+## A game's headless arms-gate suite (docs/real-match.md, "Arms gate"): runs the game's own real-match capture (tools/real_match.gd) headless with only the weapon-swap soak clip, so its real client, loadout and swap path are measured.
+## Every swap's REALMATCH_ARMS line must be ok and at least [member min_swaps] measured. Root examples/headless_arms_soak.tscn with this script, list it in game.sh SUITES; REAL_MATCH_SOAK (tools/real_match.conf) sets the count, args after `--` go to the capture.
+## The capture runs in a second process because GSGameRealMatch is a SceneTree and cannot run inside this suite's tree. Headless it saves no frames and measures only geometry.
 
 ## The game's capture script.
 @export var capture_script := "res://tools/real_match.gd"
