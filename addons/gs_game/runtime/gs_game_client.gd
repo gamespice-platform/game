@@ -281,6 +281,10 @@ var _wired_menu: Object = null
 var _wired_signal: StringName = &""
 var _blocked: bool = false
 var _menu_open: bool = false
+var _settings_probe_of: Object = null  # is_open probes, resolved once per instance
+var _settings_probe: Callable = Callable()
+var _menu_probe_of: Object = null
+var _menu_probe: Callable = Callable()
 
 ## Test seam: when valid, the page-guard commands ("install", "arm", "disarm") go here and the client acts as if on the web.
 var web_guard_fn: Callable = Callable()
