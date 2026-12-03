@@ -170,9 +170,11 @@ func _process(_delta: float) -> void:
 		return
 	_bind()
 	slide.set(&"enabled", enabled)
-	slide.call(&"keep", bodies(), _sliding)
+	# One walk of the controllers a frame for both loops (bodies() refills the same array).
+	var followed := bodies()
+	slide.call(&"keep", followed, _sliding)
 	if surf != null:
-		surf.call(&"keep_surfers", bodies())
+		surf.call(&"keep_surfers", followed)
 
 
 func _bind() -> void:
