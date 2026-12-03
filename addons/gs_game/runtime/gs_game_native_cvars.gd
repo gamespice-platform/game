@@ -45,6 +45,10 @@ const SWITCHES: Array[Array] = [
 		"1: a net writer's bit fields (inputs, commands, snapshots) are packed in one gs-sim call per flush when its library is installed (the same bytes to the bit; far fewer native calls); 0: one script write_bits per field. Takes effect for the next writer; needs gs-net API 32"],
 	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",
 		"1: fast props and players are swept against a map's glass in gs-sim when its library is installed (the same hits to the bit); 0: in script. Without the library it is script either way; needs gs-props API 9"],
+	["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native",
+		"1: a humanoid figure plays its clips in gs-sim (GSSimClipPlayer) when its library is installed, its AnimationPlayer left inactive (the same pose to the bit; cheaper); 0: on the AnimationPlayer. Client-side looks only; takes effect for the next body built; without the library it is the AnimationPlayer either way"],
+	["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides",
+		"1: with figure_native_clips, a figure's stride-matched clip rate and advance are one gs-sim call a frame (GSSimClipPlayer.stride_step) when its library has it (the same pose, rate and stride fraction to the bit); 0: the stride tables are read in script. Without stride_step in the library it is script either way"],
 ]
 
 
