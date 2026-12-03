@@ -29,7 +29,8 @@ var typing_fn: Callable = Callable()
 ## Callable() -> bool: this process hosts a listen game. Unset means no.
 var listen_host_fn: Callable = Callable()
 ## Build the panel's nodes on the first open instead of at start (about 50 nodes a player who never presses the key pays for).
-var lazy_panel: bool = false
+## On by default on web: the workbench start with its panel took 1.1 s of hide-n-seek's one 11.9 s opening frame (web-6-18-s-single-1).
+var lazy_panel: bool = OS.has_feature("web")
 var _panel_pending := false
 ## True on a dedicated server, where no panel is built (HTTP can still run).
 var dedicated: bool = false
