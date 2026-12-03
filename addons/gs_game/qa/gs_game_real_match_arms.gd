@@ -80,8 +80,12 @@ func soak(item: String, count: int, rng_seed: int) -> void:
 			rm._steer(me)
 			await rm._seconds(0.1)
 			settled += 0.1
-		await RenderingServer.frame_post_draw
-		rm._save(dir, "f", i, rm.root)
+		# Headless draws nothing (no frame_post_draw, no image): the frame is the geometry alone (the arms soak suite).
+		if DisplayServer.get_name() == "headless":
+			await rm.process_frame
+		else:
+			await RenderingServer.frame_post_draw
+			rm._save(dir, "f", i, rm.root)
 		await measure(item, SOAK_CLIP, i, me, how)
 		counts[next] = int(counts.get(next, 0)) + 1
 	_hold_stance("stand", false)

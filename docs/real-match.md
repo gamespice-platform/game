@@ -44,4 +44,6 @@ Hooks for the soak: `_view_model_nodes` (default: the client's `view_model` and 
 
 Wiring: `gs_game_real_match.sh` runs `tools/gs_game_arms_gate.py` on the capture log after the HUD check, so the run fails on an arms failure. `gs_game_visual_judge.sh` runs the same script on `capture.log` before the GPU check and before any judge. On a failure it files `vj-<game>-arms-gate` through the `--give-up` path and exits 3; with `VISUAL_JUDGE_ARMS_FILE=0` it exits 1 and files nothing. `--arms-only` (used for `swap_soak`) runs the gate with no judge. The suite is `examples/headless_arms_gate.tscn`.
 
+**Headless soak suite**: `qa/gs_game_arms_soak_suite.gd` runs the game's own `tools/real_match.gd` headless in a child process with only the `swap_soak` clip and `REAL_MATCH_SOAK` swaps (at least 20), so every pre-push gate soaks the game's real loadout and real `_swap_to` path. It checks geometry only (coverage, near plane, drift, visible); pixels stay with the GPU capture. A game wires it with `examples/headless_arms_soak.tscn` (root node, this script) and `headless_arms_soak` in `game.sh` SUITES; `-- --soak-seed=N` replays an order.
+
 FC is the first user (`game-fatal-contact/tools/real_match.gd`; its docs/real-match-review.md covers the HUD-name check).
