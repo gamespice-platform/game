@@ -126,6 +126,9 @@ func _scan(node: Node) -> void:
 func _on_node_added(node: Node) -> void:
 	if (controller_fn.call(node) if controller_fn.is_valid() else is_controller(node)):
 		_controllers[node.get_instance_id()] = weakref(node)
+		_followed_dirty = true
+		if not node.tree_exiting.is_connected(_on_controller_leaving):
+			node.tree_exiting.connect(_on_controller_leaving, CONNECT_ONE_SHOT)
 
 
 ## Whether [param node] is a `GSFpsController` or a subclass of one, by script, so GameSpice Game names no GameSpice Player Controller class.
@@ -139,6 +142,15 @@ static func is_controller(node: Node) -> bool:
 
 
 var _bodies: Array = []
+## Whether the followed set may have changed since the last keep pass: a controller entered or is leaving the tree.
+## Clear (and the slide and surf nodes the same), the frame skips the controller walk and the two keeps.
+var _followed_dirty := true
+var _kept_slide: Node = null
+var _kept_surf: Node = null
+
+
+func _on_controller_leaving() -> void:
+	_followed_dirty = true
 
 
 ## The bodies being followed, one per live controller; the array is reused each call.
@@ -170,7 +182,12 @@ func _process(_delta: float) -> void:
 		return
 	_bind()
 	slide.set(&"enabled", enabled)
-	# One walk of the controllers a frame for both loops (bodies() refills the same array).
+	# The followed set only changes when a controller enters or leaves the tree: walk and keep then, not every frame.
+	if not _followed_dirty and slide == _kept_slide and surf == _kept_surf:
+		return
+	_followed_dirty = false
+	_kept_slide = slide
+	_kept_surf = surf
 	var followed := bodies()
 	slide.call(&"keep", followed, _sliding)
 	if surf != null:
