@@ -2,7 +2,9 @@
 # The scene matrix gate (docs/visual-qa.md#the-scene-matrix), from a game root: runs each capture scene in the preset with
 # --list (headless, no stage, no frames) into .godot/scene_matrix/plans/, then gs_game_scene_matrix.py over those plans.
 #   bash addons/gs_game/tools/gs_game_scene_matrix.sh [--preset tools/scene_matrix.preset.json] [--no-run] [-- <py args>]
-# --no-run reuses the plans already there. Exit: the python's (0 covered, 1 a pair has no scene, 2 a bad preset), 3 a scene's --list failed.
+# --no-run reuses the plans already there. Exit: 2 a bad preset, else 3 when a scene's --list failed (its pairs then read as
+# missing, so 3 wins over 1), else the python's (0 covered, 1 a pair has no scene). GS_SCENE_MATRIX_TIMEOUT (s, default 900:
+# heavy may offload a --list to the build VM, which uploads and imports the tree first; 0 = no limit).
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 preset=tools/scene_matrix.preset.json
@@ -28,7 +30,8 @@ if [ "$run" = 1 ]; then
   while IFS=$'\t' read -r script args; do
     log="$plans/$(basename "${script%.*}").log"
     # shellcheck disable=SC2086
-    timeout "${GS_SCENE_MATRIX_TIMEOUT:-300}" "${godot_cmd[@]}" --headless --path . --script "res://$script" -- --list $args > "$log" 2>&1
+    # </dev/null: an offloaded run goes over ssh, which would read the rest of the scene list from this loop's stdin.
+    timeout "${GS_SCENE_MATRIX_TIMEOUT:-900}" "${godot_cmd[@]}" --headless --path . --script "res://$script" -- --list $args < /dev/null > "$log" 2>&1
     code=$?
     if [ $code -ne 0 ] || ! grep -q '^VISUALQA_PLAN {' "$log"; then
       echo "gs_game_scene_matrix.sh: $script --list exited $code with no plan; tail of $log:" >&2
@@ -47,5 +50,6 @@ for s in json.load(open(sys.argv[1])).get("scenes", []):
 # shellcheck disable=SC2086
 python3 "$here/gs_game_scene_matrix.py" --preset "$preset" --plans "$plans" $logs --report .godot/scene_matrix/report.md "$@"
 py=$?
-[ $py -ne 0 ] && exit $py
-exit $rc
+[ $py -eq 2 ] && exit 2
+[ $rc -ne 0 ] && exit $rc
+exit $py
