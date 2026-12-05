@@ -13,3 +13,13 @@ fc       ded32     game-fatal-contact  20  60  1205  res://tools/scale128.tscn  
 
 # Playlot: the offline sandbox sim (zee NPCs, props, physics) on pgc_town with 16 bots and 60 props, headless, profiler off.
 playlot  town16    game-playlot        20  60  1205  res://tools/perf_bench.tscn  --map pgc_town --bots 16 --props 60 --seconds 200 --warmup 1 --profiler off
+
+# The solo-client benches of the other enabled games (tools/perf_bench.tscn, a GSGamePerfBench): the offline client with the
+# scene's own default bot count, headless, profiler off. A game without --map support runs its default map (named on each line).
+airdrift       surf15    game-airdrift        20  60  1205  res://tools/perf_bench.tscn  --map surf_mesa --bots 15 --seconds 200 --warmup 1 --profiler off
+deathrun       solo3     game-deathrun        20  60  1205  res://tools/perf_bench.tscn  --bots 3 --seconds 200 --warmup 1 --profiler off
+hide-n-seek    solo6     game-hide-n-seek     20  60  1205  res://tools/perf_bench.tscn  --bots 6 --seconds 200 --warmup 1 --profiler off
+hungario       solo6     game-hungario        20  60  1205  res://tools/perf_bench.tscn  --bots 6 --seconds 200 --warmup 1 --profiler off
+murder-mystery solo6     game-murder-mystery  20  60  1205  res://tools/perf_bench.tscn  --bots 6 --seconds 200 --warmup 1 --profiler off
+prop-hunt      solo5     game-prop-hunt       20  60  1205  res://tools/perf_bench.tscn  --bots 5 --seconds 200 --warmup 1 --profiler off
+zz             verystill3 game-zombie-zone    20  60  1205  res://tools/perf_bench.tscn  --map zs_verystill --bots 3 --seconds 200 --warmup 10 --profiler off

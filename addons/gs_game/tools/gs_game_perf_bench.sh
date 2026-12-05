@@ -84,6 +84,8 @@ run_one() {
 		[[ ${PERF_BENCH_ALLOW_MISSING_LINKS:-0} == 1 ]] || { echo "perf_bench: refusing $dir (exit 5)" >&2; return 5; }
 		echo "perf_bench: running $dir with links missing (PERF_BENCH_ALLOW_MISSING_LINKS=1)" >&2
 	fi
+	# A direct gpu.sh route must run on the pinned native libraries, as the frozen bench does (natives_pin.sh --link).
+	"${NATIVES_PIN_SH:-$(dirname "$gpu")/natives_pin.sh}" --link "$dir" || { echo "perf_bench: refusing $dir: a native library is not the pinned one (exit 6)" >&2; return 6; }
 	# gpu.sh takes a project under GODOT_ROOT by name: the checkout's parent and its own name.
 	local lb la
 	lb=$(box_load_sample "$box")

@@ -155,6 +155,7 @@ case "$platform/$role" in
 		export PERF_OUT=$out PERF_BOTS=$bots PERF_MAP=$map PERF_DURATION=$duration PERF_ROLE=$role
 		[[ -z ${PERF_WEB_UP:-} ]] || (cd "$here" && bash -c "$PERF_WEB_UP") > "$log" 2>&1 || { echo "perf: PERF_WEB_UP failed" >&2; tail -10 "$log" >&2; exit 1; }
 		serve=(); [[ -z ${PERF_WEB_SERVE:-} ]] || serve=(--serve "$PERF_WEB_SERVE")
+		"${NATIVES_PIN_SH:-$(dirname "${GPU_SH:-/home/gamedev/godot/gs-bootstrap/tools/gpu.sh}")/natives_pin.sh}" --link "$here" || { echo "perf: refusing $here: a native library is not the pinned one (exit 6)" >&2; exit 6; }
 		GPU_TIMEOUT=$tmo GPU_BOX=$box bash "${GPU_SH:-/home/gamedev/godot/gs-bootstrap/tools/gpu.sh}" cdp-run "${serve[@]}" -- bash -c "$webcmd" >> "$log" 2>&1; wrc=$?
 		[[ -z ${PERF_WEB_DOWN:-} ]] || (cd "$here" && bash -c "$PERF_WEB_DOWN") >> "$log" 2>&1 || true
 		[[ -s $out ]] && { stamp_load "$out"; echo "$out"; exit 0; }
