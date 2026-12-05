@@ -31,6 +31,10 @@ func _ready() -> void:
 
 
 func _pure() -> void:
+	const RM := preload("res://addons/gs_game/qa/gs_game_real_match.gd")
+	_check(is_equal_approx(RM.melee_delay(true, 0.12), 0.12), "a melee clip waits the melee wait before the first-person shot")
+	_check(RM.melee_delay(false, 0.12) == 0.0, "a gun clip does not wait")
+	_check(RM.melee_delay(true, -1.0) == 0.0 and is_equal_approx(RM.melee_delay(true, 5.0), 5.0), "the wait is never negative and has no cap")
 	var fwd := Vector3(0, 0, -1)
 	_check(is_equal_approx(Route.turn_angle(fwd, Vector3(-1, 0, 0)), 90.0), "a waypoint to the left is +90 (look_left)")
 	_check(is_equal_approx(Route.turn_angle(fwd, Vector3(1, 0, 0)), -90.0), "a waypoint to the right is -90 (look_right)")

@@ -9,6 +9,10 @@ extends SceneTree
 const FRAMES := 30
 const FRAME_GAP := 0.1
 const BEHIND_WAIT := 0.2
+## How long after the fire press a melee weapon's first-person frame waits (seconds), and which clips are melee by default: a swing is
+## still on its first frames one frame after the press, and the shot would catch the hand at rest. --melee-wait=0 turns the wait off.
+const MELEE_WAIT := 0.12
+const MELEE_CLIPS: Array[String] = ["knife"]
 ## An outside camera kept closer than this (metres, times _body_scale) to the chest is inside the player's own head: every planned spot was cut
 ## (a cabin, a corridor), so it looks along the most open heading instead (Placement.widest).
 const INSIDE := 0.9
@@ -67,6 +71,9 @@ var _route: RefCounted = Route.new()
 ## Swaps the swap_soak clip makes (0: no soak) and its seed (0: from the clock, printed so a failure replays).
 var soak := 0
 var soak_seed := 0
+## Seconds a melee clip waits after the press before its first-person frame (0: none), and the clips that are melee (--melee-wait, --melee-clips).
+var melee_wait := MELEE_WAIT
+var melee_clips: PackedStringArray = PackedStringArray(MELEE_CLIPS)
 var _arms: Arms = Arms.new(self)
 ## The weapon last asked for: what each REALMATCH_ARMS line reports by default.
 var _asked := ""
@@ -157,6 +164,16 @@ func _ready_to_film() -> bool:
 	if gate != null and gate.has_method(&"is_open") and not gate.is_open():
 		return false
 	return _is_live()
+
+
+## Whether [param clip] is a melee weapon, whose swing the first-person frame must wait for. Default: it is in [member melee_clips].
+func _is_melee(_me: Node, clip: String) -> bool:
+	return melee_clips.has(clip)
+
+
+## The seconds to wait between the fire press and the first-person shot: [param wait] for a melee clip, else none; never negative.
+static func melee_delay(is_melee: bool, wait: float) -> float:
+	return maxf(wait, 0.0) if is_melee else 0.0
 
 
 ## Whether [param me] is still in the state [method _arm] left it (alive, same weapon).
@@ -340,6 +357,8 @@ func _initialize() -> void:
 			"--weapons", "--clips": clips = next.split(",", false)
 			"--bots": bots = next.to_int()
 			"--local-packs": local_packs = next
+			"--melee-wait": melee_wait = next.to_float()
+			"--melee-clips": melee_clips = next.split(",", false)
 			"--soak": soak = next.to_int()
 			"--soak-seed": soak_seed = next.to_int()
 			"--poi":
@@ -487,6 +506,9 @@ func _clip(item: String, clip: String) -> void:
 					errors += 1
 					return
 		_drive(me, i)
+		var swing := melee_delay(_is_melee(me, clip), melee_wait)
+		if swing > 0.0:
+			await _seconds(swing)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)

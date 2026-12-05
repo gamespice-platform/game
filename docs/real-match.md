@@ -23,7 +23,9 @@ Cameras (`qa/gs_game_real_match_camera.gd`): both outside views use a spring arm
 
 Both cameras remember last frame's offset and keep it (`choose`'s `prev_off`, hysteresis) while it is clear and within one tier of the best and within about 110 degrees of the planned heading, so a road hugging a cliff does not pop the camera between sides.
 
-Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window itself (HUD as shipped), behind-right, opponent in front (both outside views are shot in third person, so they show the body and not a floating viewmodel). Args: `--maps --map-count --modes --tiers --weapons|--clips --bots --local-packs --poi --soak --soak-seed --out`.
+Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window itself (HUD as shipped), behind-right, opponent in front (both outside views are shot in third person, so they show the body and not a floating viewmodel). Args: `--maps --map-count --modes --tiers --weapons|--clips --bots --local-packs --poi --soak --soak-seed --melee-wait --melee-clips --out`.
+
+**Melee clips**: a swing is still on its first frames one frame after the press, so the first-person shot of a melee clip (`--melee-clips`, default `knife`; or the `_is_melee(me, clip)` hook) waits `--melee-wait` seconds (default 0.12, 0 turns it off, no upper limit) after the inputs are driven. Before this the frame caught the hand at rest and the judge reported "the knife never attacks".
 
 ## Arms gate
 
