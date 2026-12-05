@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One frozen server-tick benchmark any game shares: the same box, scene, bots, warmup, window and seed every time, so two
 # numbers from two dates (or an old tag and today's main) are comparable. Run as gamedev:
-#   gs_game_frozen_bench.sh <game> <preset> [-n 3] [--dir CHECKOUT] [--box staging02] [--label L] [--list]
+#   gs_game_frozen_bench.sh <game> <preset> [-n 3] [--dir CHECKOUT] [--box staging02] [--label L] [--ingest] [--list]
 # The preset line (gs_game_frozen_bench.presets beside this script: game, preset, repo, warmup, seconds, seed, scene, args)
 # fixes everything but the checkout. --dir picks the checkout (default: the repo under GODOT_ROOT, /home/gamedev/godot), e.g. a
 # worktree of an old tag. Each run is a release export on the box (gpu.sh run, GPU_RELEASE=1, headless) of
@@ -15,6 +15,10 @@
 # FROZEN_BENCH_ALLOW_MISSING_LINKS=1 (an old tag whose addons had other names: the fingerprint is still taken and compared).
 # Exit 6 when a native library the checkout loads is not the one its .gitignore pins (gs-bootstrap natives_pin.sh --link relinks
 # a stale link first): 2026-12-05 the fc bench exported gs-sim v0.2.12 under a v0.2.45 pin and ran the server tick in script.
+# --ingest (or FROZEN_BENCH_INGEST=1; off by default) then turns the result into a perf report v1.1 with gs-profiler's
+# tools/frozen_bench_to_perf.py (FROZEN_BENCH_CONVERTER; --role server, game id = <game>), saves it as <logs>/<stamp>-<game>-<preset>-<label>.perf.json
+# and runs `nightly perf ingest FILE --game <game> --role server` (FROZEN_BENCH_NIGHTLY names another command). The converter is checked
+# before the first run; a failed conversion or ingest exits 7 after the FROZEN_BENCH line is printed.
 # Logs: FROZEN_BENCH_LOGS (default /home/gamedev/perf-bench/frozen), one per run plus the summary.
 set -euo pipefail
 
@@ -26,6 +30,9 @@ logs=${FROZEN_BENCH_LOGS:-/home/gamedev/perf-bench/frozen}
 max_load=${FROZEN_BENCH_MAX_LOAD:-5}
 load_wait=${FROZEN_BENCH_LOAD_WAIT:-0}
 allow_missing=${FROZEN_BENCH_ALLOW_MISSING_LINKS:-0}
+ingest=${FROZEN_BENCH_INGEST:-0}
+converter=${FROZEN_BENCH_CONVERTER:-$root/gs-profiler/tools/frozen_bench_to_perf.py}
+nightly_cmd=${FROZEN_BENCH_NIGHTLY:-nightly}
 box=staging02 n=3 dir="" label=""
 
 usage() { sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -42,6 +49,7 @@ while [[ $# -gt 0 ]]; do
 		--dir) dir=$2; shift 2 ;;
 		--box) box=$2; shift 2 ;;
 		--label) label=$2; shift 2 ;;
+		--ingest) ingest=1; shift ;;
 		*) echo "frozen_bench: unknown option $1" >&2; usage ;;
 	esac
 done
@@ -53,6 +61,10 @@ read -ra scene_args <<< "${rest:-}"
 dir=$(cd "${dir:-$root/$repo}" && pwd)
 label=${label:-$(git -C "$dir" describe --tags --always 2>/dev/null || basename "$dir")}
 mkdir -p "$logs"
+if [[ $ingest == 1 && ! -f $converter ]]; then
+	echo "frozen_bench: --ingest needs the converter $converter (FROZEN_BENCH_CONVERTER)" >&2
+	exit 2
+fi
 
 # shellcheck source=gs_game_box_load.sh
 . "$self/gs_game_box_load.sh"
@@ -125,7 +137,9 @@ for i in $(seq 1 "$n"); do
 	runs+=("$log")
 done
 
-python3 -I - "$game" "$preset" "$label" "$box" "$dir" "$fp0" "$line" "${runs[@]}" <<'PY'
+summary=$(mktemp)
+trap 'rm -f "$summary"' EXIT
+python3 -I - "$game" "$preset" "$label" "$box" "$dir" "$fp0" "$line" "${runs[@]}" <<'PY' | tee "$summary"
 import json, statistics, sys
 game, preset, label, box, d, fp, line, *logs = sys.argv[1:]
 rows = []
@@ -153,3 +167,12 @@ out = {"game": game, "preset": preset, "label": label, "box": box, "dir": d, "n"
 	"fingerprint": json.loads(fp), "logs": [r["log"] for r in rows]}
 print("FROZEN_BENCH " + json.dumps(out))
 PY
+
+if [[ $ingest == 1 ]]; then
+	report=$logs/$stamp-$game-$preset-$label.perf.json
+	python3 -I "$converter" "$summary" --out "$report" --game-id "$game" --role server \
+		|| { echo "frozen_bench: --ingest: the converter failed on this result" >&2; exit 7; }
+	"$nightly_cmd" perf ingest "$report" --game "$game" --role server \
+		|| { echo "frozen_bench: --ingest: '$nightly_cmd perf ingest' failed (report kept: $report)" >&2; exit 7; }
+	echo "frozen_bench: ingested $report" >&2
+fi
