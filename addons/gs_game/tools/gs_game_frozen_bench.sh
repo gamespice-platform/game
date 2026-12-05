@@ -13,6 +13,8 @@
 # (gs_game_perf_bench_compare.py --tree: commit, dirty files, each addon/content link at its rev) changes during the runs:
 # an addon moved under it, so the runs measured two trees. Exit 5 when a link the main checkout has is missing, unless
 # FROZEN_BENCH_ALLOW_MISSING_LINKS=1 (an old tag whose addons had other names: the fingerprint is still taken and compared).
+# Exit 6 when a native library the checkout loads is not the one its .gitignore pins (gs-bootstrap natives_pin.sh --link relinks
+# a stale link first): 2026-12-05 the fc bench exported gs-sim v0.2.12 under a v0.2.45 pin and ran the server tick in script.
 # Logs: FROZEN_BENCH_LOGS (default /home/gamedev/perf-bench/frozen), one per run plus the summary.
 set -euo pipefail
 
@@ -54,6 +56,9 @@ mkdir -p "$logs"
 
 # shellcheck source=gs_game_box_load.sh
 . "$self/gs_game_box_load.sh"
+
+natives_pin=${NATIVES_PIN_SH:-$(dirname "$gpu")/natives_pin.sh}
+"$natives_pin" --link "$dir" || { echo "frozen_bench: refusing $dir: a native library is not the pinned one (exit 6)" >&2; exit 6; }
 
 # The probe the run starts: the checkout's own when its gs_game has it, else a copy in tools/ (cp -p keeps the mtime, so
 # gpu.sh's release cache key does not change from one bench to the next).
