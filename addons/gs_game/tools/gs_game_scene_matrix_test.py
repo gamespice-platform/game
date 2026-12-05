@@ -143,6 +143,23 @@ class SceneMatrix(unittest.TestCase):
         self.assertEqual(rc, 0, text)
         self.assertIn('SCENEMATRIX {"game": "demo"', text)
 
+    def test_forbid_fell_back(self):
+        self.preset["scenes"][1]["forbid"] = {"played": False}
+        lines = [self._plan_line("avatar_" + a, c) for a in ("scout", "heavy") for c in ("idle", "walk")]
+        lines += ['ANIMREVIEW {"weapon": "rifle", "anim": "draw", "played": true}', 'ANIMREVIEW {"weapon": "rifle", "anim": "fire", "played": false}',
+                  self._plan_line("pistol", "fire"), self._plan_line("pistol", "draw"), self._plan_line("zombie", "shamble")]
+        self._plan(lines)
+        rc, m, text = self._run()
+        self.assertEqual(rc, 1, text)
+        self.assertIn("Forbidden verdicts", text)
+        self.assertIn("rifle fire: played=false", text)
+        rifle_fire = [p for p in m["pairs"] if p["item"] == "rifle" and p["clip"] == "fire"][0]
+        self.assertEqual(rifle_fire["covered_by"], [], "a clip that fell back to idle covers nothing")
+        lines[5] = 'ANIMREVIEW {"weapon": "rifle", "anim": "fire", "played": true}'
+        self._plan(lines)
+        rc, _, text = self._run()
+        self.assertEqual(rc, 0, text)
+
     def test_empty_source_is_an_error(self):
         self.preset["categories"]["weapon"]["items"] = [{"from": "glob", "glob": "nowhere/*.tres"}]
         self._plan([])

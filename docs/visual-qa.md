@@ -110,6 +110,8 @@ A game that already has its own capture scene (FC's `tools/anim_review.gd`) can 
  "waive": [{"category": "weapon", "item": "knife", "clip": "reload", "why": "a knife has no reload"}]}
 ```
 
+A scene may carry `"forbid": {"played": false}` (any verdict key and value). A row of that scene holding a forbidden value, such as a capture that fell back to idle instead of playing the clip, covers nothing, is listed under "Forbidden verdicts" and fails the gate (exit 1). The shell runner imports the project once before the `--list` runs, so none of them imports the tree itself.
+
 Sources: `literal` (`values`), `glob` (file stems), `gd_const` (a GDScript const: array strings or dictionary keys), `json` (`file`, dotted `path` with `*`, optional `field`), `gltf_animations` (animation names in `.glb`/`.gltf`), `godot_animations` (`Animation` sub-resources in `.tscn`/`.tres`), `grep` (`glob`, a regex `pattern` whose first group is the name, `"case": "lower"`; an enum a brain sets, `Anim\.([A-Z_]+)`). Each takes `strip_prefix`, `strip_suffix`, `exclude`; `{id}` in a clip source makes the clips per item. A source that finds nothing fails the preset unless it says `"optional": true`, so a moved file cannot pass as zero required pairs. `scene_item` maps an inventory id to the scene's item name and `clip_map` a clip name to the scene's. A scene with `"list": false` is read from its `logs` (any line with its `prefix`); rows with `"status": "skip"` do not count. A waiver needs a `why`. `--evidence DIR` (on the python, after `--`) attaches `DIR/<item>/<clip>.*` files, such as judged clips, to each pair.
 
 ## Avatar, animation and view-model checks

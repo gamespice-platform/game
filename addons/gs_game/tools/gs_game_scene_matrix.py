@@ -5,7 +5,7 @@ A game's preset (tools/scene_matrix.preset.json, docs/visual-qa.md#the-scene-mat
 the plan logs of its capture scenes (`VISUALQA_PLAN` lines from `--list`, or a scene's own verdict lines) say what is
 covered. Writes the manifest (--out) and a coverage report (--report), and exits 1 when something used has no scene.
 
-Exit: 0 everything covered or waived, 1 a pair has no scene, 2 a bad preset or an inventory source that found nothing.
+Exit: 0 everything covered or waived, 1 a pair has no scene or a scene's verdict hit its `forbid`, 2 a bad preset or an inventory source that found nothing.
 """
 import argparse
 import fnmatch
@@ -213,17 +213,20 @@ def collect(root, sources, what, item=None):
 
 # Coverage
 
-def read_plans(paths, scenes):
-    """{(scene item, scene clip): sorted scene names} from plan or verdict lines; a `skip` status covers nothing."""
-    matchers = [(PLAN_PREFIX, "item", "clip", None)]
+def read_plans(paths, scenes, violations=None):
+    """{(scene item, scene clip): sorted scene names} from plan or verdict lines; a `skip` status covers nothing.
+
+    A scene with `"forbid": {"played": false}` makes any of its rows holding that value a violation (appended to
+    `violations` as text) and cover nothing: the clip fell back to idle instead of playing."""
+    matchers = [(PLAN_PREFIX, "item", "clip", None, {})]
     for sc in scenes:
         if "prefix" in sc:
-            matchers.append((sc["prefix"], sc.get("item_key", "item"), sc.get("clip_key", "clip"), sc["script"]))
+            matchers.append((sc["prefix"], sc.get("item_key", "item"), sc.get("clip_key", "clip"), sc["script"], sc.get("forbid", {})))
     covered = {}
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
-                for prefix, ik, ck, scene in matchers:
+                for prefix, ik, ck, scene, forbid in matchers:
                     if not line.startswith(prefix + " {"):
                         continue
                     try:
@@ -231,6 +234,11 @@ def read_plans(paths, scenes):
                     except ValueError:
                         continue
                     if row.get("status") == "skip" or ik not in row or ck not in row:
+                        continue
+                    bad = [k for k, v in forbid.items() if k in row and row[k] == v]
+                    if bad:
+                        if violations is not None:
+                            violations.append("%s %s: %s" % (row[ik], row[ck], ", ".join("%s=%s" % (k, json.dumps(row[k])) for k in bad)))
                         continue
                     name = row.get("scene") or scene or os.path.basename(path)
                     name = name.replace("res://", "")
@@ -370,7 +378,8 @@ def main(argv=None):
     try:
         with open(a.preset, encoding="utf-8") as f:
             preset = json.load(f)
-        plans = read_plans(plan_files(a.plans), preset.get("scenes", []))
+        forbidden = []
+        plans = read_plans(plan_files(a.plans), preset.get("scenes", []), forbidden)
         matrix = build(preset, root, plans, a.evidence)
     except (PresetError, OSError, ValueError) as e:
         print("scene_matrix: %s" % e, file=sys.stderr)
@@ -383,13 +392,15 @@ def main(argv=None):
     if a.report:
         with open(a.report, "w", encoding="utf-8") as f:
             f.write(text)
+    if forbidden:
+        text += "\nForbidden verdicts (the capture fell back, so the pair is not covered):\n\n" + "".join("- %s\n" % v for v in sorted(set(forbidden)))
     sys.stdout.write(text)
     miss = missing(matrix)
     tot = sum(s["required"] for s in matrix["summary"].values())
     print("SCENEMATRIX %s" % json.dumps({"game": matrix["game"], "required": tot, "missing": len(miss), "summary": matrix["summary"]}, sort_keys=True))
     if a.inventory_only:
         return 0
-    return 1 if miss else 0
+    return 1 if miss or forbidden else 0
 
 
 if __name__ == "__main__":

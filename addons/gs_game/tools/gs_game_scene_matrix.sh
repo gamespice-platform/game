@@ -26,6 +26,9 @@ command -v heavy > /dev/null && [ -z "${GS_SCENE_MATRIX_GODOT:-}" ] && godot_cmd
 rc=0
 if [ "$run" = 1 ]; then
   rm -f "$plans"/*.log
+  # Import once: every --list below would otherwise import the whole tree itself (a PH --list timed out doing that).
+  timeout "${GS_SCENE_MATRIX_TIMEOUT:-900}" "${godot_cmd[@]}" --headless --path . --import < /dev/null > "$plans/_import.out" 2>&1 \
+    || { echo "gs_game_scene_matrix.sh: import failed; tail of $plans/_import.out:" >&2; tail -n 15 "$plans/_import.out" >&2; }
   # Scenes with "list": false print their own lines in a real run; their "logs" globs are read instead.
   while IFS=$'\t' read -r script args; do
     log="$plans/$(basename "${script%.*}").log"
