@@ -14,7 +14,8 @@ Nothing here ships in a pack, so none of it bumps the API level.
 | `addons/gs_game/tools/gs_game_visual_qa.sh` | the driver: routes the shot tool to a GPU box (`gpu.sh shot --route --pull`), falls back to `heavy`, files the clips, writes `report.md` |
 | `addons/gs_game/tools/gs_game_visual_qa_post.sh` | posts clips (with `fps`, frames and verdict in `--metrics`) and first-person sheets to a nightly review item |
 | `examples/visual_qa_demo.gd` | a runnable capture (a capsule with a nose turning and walking a circle, plus a clip that skips): copy it to start |
-| `examples/headless_visual_qa.tscn` | the suite for the plan filter, the verdict, the T-pose distance and the camera placement |
+| `examples/headless_visual_qa.tscn` | the suite for the plan filter, the plan lines, the verdict, the T-pose distance and the camera placement |
+| `addons/gs_game/tools/gs_game_scene_matrix{.sh,.py}` | the scene matrix gate: every avatar, weapon and NPC clip a game uses against the pairs its capture scenes plan ([below](#the-scene-matrix)); `gs_game_scene_matrix_test.py` is its unit test |
 
 ## Adopting it in a game (a few minutes)
 
@@ -86,9 +87,27 @@ Add `screenshots/` to `.gitignore` if it is not there.
 | `_place_first_person(item)` | eyes at 1.6 m, looking down-forward | the game has its own player camera |
 | `_checks(item, clip, rows)` | rows unchanged | add the game's own rows: grip distance, muzzle offset, held-item offset |
 
-Args after `--`: `--out DIR` (default `screenshots/visual_qa`), `--fps N` (60), `--only a,b`, `--clips a,b` (`--anims` too), `--limits res://x.json` (a `GSClipMetrics.limits_for` file; add `"tpose_frames"` to allow some rest-pose frames). Layers: the outside cameras draw everything but layers 18 and 20 (bits 17 and 19); put the first-person arms there with `GSGameVisualQaViews.tag_layers(arms, 1 << 17)`, and your own body on another layer the first-person camera culls.
+Args after `--`: `--out DIR` (default `screenshots/visual_qa`), `--fps N` (60), `--only a,b`, `--clips a,b` (`--anims` too), `--limits res://x.json` (a `GSClipMetrics.limits_for` file; add `"tpose_frames"` to allow some rest-pose frames), `--list` (print the plan as `VISUALQA_PLAN {"scene","item","clip"}` lines and quit: no stage, no frames, so `_items` and `_clips` must name things without loading them). Layers: the outside cameras draw everything but layers 18 and 20 (bits 17 and 19); put the first-person arms there with `GSGameVisualQaViews.tag_layers(arms, 1 << 17)`, and your own body on another layer the first-person camera culls.
 
 A game that already has its own capture scene (FC's `tools/anim_review.gd`) can skip the class and use only `GSGameVisualQaViews` and the shot tool: anything that writes `<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg` (or `fp_<clip>` folders) gets the sheets and clips. Its own log lines survive the shot tool's filter with `--keep REGEX`, and the driver's `--no-report` leaves `report.md` to it.
+
+## The scene matrix
+
+`tools/scene_matrix.preset.json` in a game lists what the game uses and which scenes capture it; `bash addons/gs_game/tools/gs_game_scene_matrix.sh` from the game root runs each scene with `--list` (through `heavy --lane check`), crosses the plans with the inventory, writes `tools/scene_matrix.json` (inventory, every pair with the scenes that cover it, waivers, evidence, per-category summary) and `.godot/scene_matrix/report.md`, and prints one `SCENEMATRIX {json}` line. Exit 0 when every used pair has a scene or a waiver, 1 when one has neither, 2 on a bad preset, 3 when a scene's `--list` failed.
+
+```json
+{"game": "fc",
+ "categories": {
+  "avatar": {"items": [{"from": "gd_const", "file": "game/fc_avatars.gd", "name": "BODIES"}],
+             "clips": [{"from": "literal", "values": ["idle", "walk", "run"]}], "scene_item": "avatar_{id}"},
+  "weapon": {"items": [{"from": "glob", "glob": "addons/fc_weapons/weapons/*.tres", "exclude": ["fists"]}],
+             "clips": [{"from": "godot_animations", "glob": "addons/fc_weapons/anims/{id}.tres"}], "clip_map": {"fire_semi": "fire"}}},
+ "scenes": [{"script": "tools/visual_qa.gd"},
+            {"script": "tools/anim_review.gd", "list": false, "logs": ".godot/anim_review/*.log", "prefix": "ANIMREVIEW", "item_key": "weapon", "clip_key": "anim"}],
+ "waive": [{"category": "weapon", "item": "knife", "clip": "reload", "why": "a knife has no reload"}]}
+```
+
+Sources: `literal` (`values`), `glob` (file stems), `gd_const` (a GDScript const: array strings or dictionary keys), `json` (`file`, dotted `path` with `*`, optional `field`), `gltf_animations` (animation names in `.glb`/`.gltf`), `godot_animations` (`Animation` sub-resources in `.tscn`/`.tres`). Each takes `strip_prefix`, `strip_suffix`, `exclude`; `{id}` in a clip source makes the clips per item. A source that finds nothing fails the preset unless it says `"optional": true`, so a moved file cannot pass as zero required pairs. `scene_item` maps an inventory id to the scene's item name and `clip_map` a clip name to the scene's. A scene with `"list": false` is read from its `logs` (any line with its `prefix`); rows with `"status": "skip"` do not count. A waiver needs a `why`. `--evidence DIR` (on the python, after `--`) attaches `DIR/<item>/<clip>.*` files, such as judged clips, to each pair.
 
 ## Output and cost
 

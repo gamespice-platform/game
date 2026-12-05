@@ -3,7 +3,7 @@ extends Node
 ## The visual QA harness's pure parts: the --only/--clips plan, the verdict, the T-pose distance, the outside cameras' placement and layer tagging.
 ## The rendered capture itself runs on a GPU box (docs/visual-qa.md).
 
-const CHECKS := 16
+const CHECKS := 18
 
 var _passed := 0
 var _failed := 0
@@ -48,6 +48,11 @@ func _plan() -> void:
 	_check(one.size() == 1 and one[0] == PackedStringArray(["pistol", "fire"]), "plan: --only and --clips combine, got %s" % str(one))
 	var none := GSGameVisualQaCapture.plan(by_item, PackedStringArray(["knife"]), PackedStringArray())
 	_check(none.is_empty(), "plan: an unknown --only item plans nothing")
+	var lines := GSGameVisualQaCapture.plan_lines("res://tools/visual_qa.gd", one)
+	var row: Variant = JSON.parse_string(lines[0].trim_prefix("VISUALQA_PLAN ")) if lines.size() == 1 else null
+	_check(lines.size() == 1 and lines[0].begins_with("VISUALQA_PLAN {"), "plan_lines: one VISUALQA_PLAN line per pair, got %s" % str(lines))
+	_check(row is Dictionary and row.get("scene") == "res://tools/visual_qa.gd" and row.get("item") == "pistol" and row.get("clip") == "fire",
+		"plan_lines: the line carries scene, item and clip, got %s" % str(row))
 
 
 func _verdict() -> void:

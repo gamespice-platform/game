@@ -3,7 +3,7 @@ extends SceneTree
 
 ## The visual QA test scene (docs/visual-qa.md): for each item (weapon, avatar, NPC) and clip it stages the subject, then saves every frame at --fps from the first-person camera (f_NNN.jpg), behind-right (t_NNN.jpg) and an opponent in front (o_NNN.jpg) into <out>/<item>/_frames/<clip>/, and prints one `VISUALQA {json}` verdict line per clip.
 ## A game extends this in tools/<name>.gd and overrides the hooks below; gs_game_visual_qa_shot.sh runs it under xvfb.
-## Args: --out DIR, --fps N, --only item,item, --clips clip,clip (or --anims), --limits res://x.json. Tool-only: no API level.
+## Args: --out DIR, --fps N, --only item,item, --clips clip,clip (or --anims), --limits res://x.json, --list (print the plan as `VISUALQA_PLAN {json}` lines and quit, no stage, no frames). Tool-only: no API level.
 
 ## Frames whose every bone sits within this many degrees of its rest pose count as a T-pose (no animation applied).
 const TPOSE_DEG := 1.0
@@ -13,6 +13,7 @@ var fps := 60
 var only: PackedStringArray = []
 var only_clips: PackedStringArray = []
 var limits_path := ""
+var list_only := false
 var views := GSGameVisualQaViews.new()
 ## The stage this class builds when [method _build] is not overridden (floor, light, sky); null otherwise.
 var stage: Node3D = null
@@ -144,6 +145,14 @@ static func plan(clips_by_item: Dictionary, only_items: PackedStringArray, wante
 	return pairs
 
 
+## One `VISUALQA_PLAN {"scene","item","clip"}` line per pair: what gs_game_scene_matrix.py counts as covered.
+static func plan_lines(scene: String, pairs: Array[PackedStringArray]) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for pair in pairs:
+		out.append("VISUALQA_PLAN " + JSON.stringify({"scene": scene, "item": pair[0], "clip": pair[1]}))
+	return out
+
+
 ## The worst angle in degrees between [param rotations] (one per bone) and [param skeleton]'s rest pose.
 static func rest_distance_deg(skeleton: Skeleton3D, rotations: Array) -> float:
 	var worst := 0.0
@@ -186,6 +195,7 @@ func _initialize() -> void:
 			"--only": only = next.split(",", false)
 			"--clips", "--anims": only_clips = next.split(",", false)
 			"--limits": limits_path = next
+			"--list": list_only = true
 	if fps < 1:
 		printerr("visual_qa: --fps must be a whole number of at least 1")
 		quit(2)
@@ -195,20 +205,37 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	if list_only:
+		_list()
+		return
 	_build()
 	views.setup(root, root.world_3d)
-	var by_item := {}
-	for item in _items():
-		by_item[item] = _clips(item)
-	var pairs := plan(by_item, only, only_clips)
+	var pairs := plan(_clips_by_item(), only, only_clips)
 	if pairs.is_empty():
-		printerr("visual_qa: nothing to capture (items %s, --only %s, --clips %s)" % [str(by_item.keys()), str(only), str(only_clips)])
+		printerr("visual_qa: nothing to capture (items %s, --only %s, --clips %s)" % [str(_items()), str(only), str(only_clips)])
 		quit(2)
 		return
 	for pair in pairs:
 		await _capture(pair[0], pair[1])
 	print("VISUALQA_DONE %d clips, %d errors" % [pairs.size(), errors])
 	quit(1 if errors > 0 else 0)
+
+
+func _clips_by_item() -> Dictionary:
+	var by_item := {}
+	for item in _items():
+		by_item[item] = _clips(item)
+	return by_item
+
+
+## --list: the plan without building the stage, so _items and _clips must name things without loading them.
+func _list() -> void:
+	var pairs := plan(_clips_by_item(), only, only_clips)
+	var script := get_script() as Script
+	for line in plan_lines(script.resource_path if script != null else "", pairs):
+		print(line)
+	print("VISUALQA_DONE %d planned" % pairs.size())
+	quit(0 if not pairs.is_empty() else 2)
 
 
 func _capture(item: String, clip: String) -> void:
