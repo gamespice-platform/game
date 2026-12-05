@@ -135,6 +135,34 @@ func _drift() -> void:
 	var other: Array = g.drift("lmg", ArmsGate.signature(_nodes()))
 	_check(float(other[0]) == 0.0, "each weapon is held to its own first draw")
 	_clear()
+	_pulled()
+
+
+# The revolver bug: a view model pulled out of a wall is scaled about the eye (same pixels), and a first draw by a wall made every later
+# draw read as +73% growth. The pull it reports (duck-typed world_pull_share) is divided out.
+func _pulled() -> void:
+	var g := ArmsGate.new()
+	var script := GDScript.new()
+	script.source_code = "extends Node3D\nvar share := 1.0\nfunc world_pull_share() -> float:\n\treturn share\n"
+	script.reload()
+	var model := Node3D.new()
+	model.set_script(script)
+	_hands.add_child(model)
+	var animated := Node3D.new()
+	model.add_child(animated)
+	var gun := _box(Vector3(0.08, 0.06, 0.2), Vector3(0.2, -0.2, -0.4), animated)
+	model.set(&"share", 0.58)
+	animated.scale = Vector3.ONE * 0.58
+	_check(is_equal_approx(ArmsGate.pull_share(gun), 0.58), "a mesh under a pulled view model reads its pull")
+	g.drift("revolver", ArmsGate.signature(_nodes()))
+	model.set(&"share", 1.0)
+	animated.scale = Vector3.ONE
+	var dr: Array = g.drift("revolver", ArmsGate.signature(_nodes()))
+	_check(absf(float(dr[0])) < 0.01, "first drawn by a wall, then clear of it: no drift (%.2f)" % float(dr[0]))
+	animated.scale = Vector3.ONE * 1.3
+	dr = g.drift("revolver", ArmsGate.signature(_nodes()))
+	_check(float(dr[0]) > 0.25, "real growth on an unpulled model still drifts (%.2f)" % float(dr[0]))
+	_clear()
 
 
 func _skinned() -> void:

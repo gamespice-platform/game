@@ -199,27 +199,41 @@ static func _differ(p: Color, q: Color) -> bool:
 
 
 ## The layer's size: the largest world scale of any mesh, the largest world scale of any bone, and the summed bone length (a figure whose
-## bones grow without a scale reads as longer).
+## bones grow without a scale reads as longer). Each is divided by the world pull of the nearest ancestor that reports one
+## ([method pull_share]): a view model pulled out of a wall is scaled about the eye, which keeps every pixel where it was, so it is not drift.
 static func signature(nodes: Array[Node3D]) -> Dictionary:
 	var mesh_scale := 0.0
 	for mi in meshes(nodes):
-		var s := mi.global_transform.basis.get_scale()
+		var s := mi.global_transform.basis.get_scale() / pull_share(mi)
 		mesh_scale = maxf(mesh_scale, (absf(s.x) + absf(s.y) + absf(s.z)) / 3.0)
 	var bone_scale := 0.0
 	var reach := 0.0
 	for sk in skeletons(nodes):
+		var share := pull_share(sk)
 		for b in sk.get_bone_count():
 			var pose := sk.get_bone_global_pose(b)
-			var s := (sk.global_transform.basis * pose.basis).get_scale()
+			var s := (sk.global_transform.basis * pose.basis).get_scale() / share
 			bone_scale = maxf(bone_scale, (absf(s.x) + absf(s.y) + absf(s.z)) / 3.0)
 			var parent := sk.get_bone_parent(b)
 			if parent >= 0:
-				reach += (sk.global_transform * pose.origin).distance_to(sk.global_transform * sk.get_bone_global_pose(parent).origin)
+				reach += (sk.global_transform * pose.origin).distance_to(sk.global_transform * sk.get_bone_global_pose(parent).origin) / share
 	var out := {"mesh_scale": mesh_scale}
 	if bone_scale > 0.0:
 		out["bone_scale"] = bone_scale
 		out["reach"] = reach
 	return out
+
+
+## The scale a view model applies about the eye to pull out of the world, from the nearest ancestor of [param n] (itself included) with a
+## [code]world_pull_share()[/code] method (duck-typed); 1.0 when none has one or it reports nothing usable.
+static func pull_share(n: Node) -> float:
+	var at := n
+	while at != null:
+		if at.has_method(&"world_pull_share"):
+			var share := float(at.call(&"world_pull_share"))
+			return share if share > 0.001 else 1.0
+		at = at.get_parent()
+	return 1.0
 
 
 ## Relative drift of [param sig] from the first signature recorded under [param key] (recording it when new): the largest relative change
