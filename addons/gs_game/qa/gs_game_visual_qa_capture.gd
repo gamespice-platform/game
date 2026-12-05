@@ -19,6 +19,9 @@ var views := GSGameVisualQaViews.new()
 var stage: Node3D = null
 var first_person: Camera3D = null
 var errors := 0
+## The clip being captured: each frame's bone pose rotations (Arrays of Quaternion, skeleton order) and its limits, for [method _checks].
+var poses: Array = []
+var clip_limits := {}
 
 
 # Hooks a game overrides
@@ -260,6 +263,7 @@ func _capture(item: String, clip: String) -> void:
 	var metrics := GSClipMetrics.new()
 	var skeleton := _skeleton(item)
 	var tpose := 0
+	poses = []
 	# The outside views draw one frame behind the first staging: one staged draw before frame 0 is saved.
 	_drive(item, clip, 0.0, 0)
 	await RenderingServer.frame_pre_draw
@@ -273,6 +277,7 @@ func _capture(item: String, clip: String) -> void:
 		var subject := _subject(item)
 		var sample := metrics.pose_sample(t, skeleton, subject.global_position if subject != null else Vector3.ZERO, _grounded(item, clip, t))
 		metrics.add(sample)
+		poses.append(sample.get("rotations", []))
 		if skeleton != null and skeleton.get_bone_count() > 0 and rest_distance_deg(skeleton, sample.get("rotations", [])) < TPOSE_DEG:
 			tpose += 1
 		await RenderingServer.frame_post_draw
@@ -288,6 +293,7 @@ func _capture(item: String, clip: String) -> void:
 		rows.append({"check": "tpose", "pass": true, "skip": true, "value": "-", "limit": "-", "note": "no skeleton"})
 	else:
 		rows.append({"check": "tpose", "pass": tpose < tpose_limit, "value": str(tpose), "limit": str(tpose_limit), "note": "frames in rest pose"})
+	clip_limits = limits
 	rows = _checks(item, clip, rows)
 	var result := verdict(rows)
 	result.merge({"item": item, "clip": clip, "fps": fps, "frames": count, "checks": rows})

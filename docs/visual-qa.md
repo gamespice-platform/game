@@ -16,6 +16,9 @@ Nothing here ships in a pack, so none of it bumps the API level.
 | `examples/visual_qa_demo.gd` | a runnable capture (a capsule with a nose turning and walking a circle, plus a clip that skips): copy it to start |
 | `examples/headless_visual_qa.tscn` | the suite for the plan filter, the plan lines, the verdict, the T-pose distance and the camera placement |
 | `addons/gs_game/tools/gs_game_scene_matrix{.sh,.py}` | the scene matrix gate: every avatar, weapon and NPC clip a game uses against the pairs its capture scenes plan ([below](#the-scene-matrix)); `gs_game_scene_matrix_test.py` is its unit test |
+| `addons/gs_game/qa/gs_game_avatar_qa_capture.gd` | the avatar capture: a turntable and each clip per avatar, with the avatar and smoothness rows ([below](#avatar-animation-and-view-model-checks)); `examples/avatar_qa_demo.gd` runs it |
+| `addons/gs_game/qa/gs_game_{avatar_check,anim_smoothness,viewmodel_check}.gd` | the avatar, non-smooth animation and first-person view-model rows; `examples/headless_avatar_qa.tscn` is their suite |
+| `addons/gs_game/tools/gs_game_qa_results.py`, `gs_game_qa_nightly.sh` | the checks' JSON results, exit code and Nightly note; the scheduled run (`gs_game_qa_results_test.py` is the unit test) |
 
 ## Adopting it in a game (a few minutes)
 
@@ -108,6 +111,53 @@ A game that already has its own capture scene (FC's `tools/anim_review.gd`) can 
 ```
 
 Sources: `literal` (`values`), `glob` (file stems), `gd_const` (a GDScript const: array strings or dictionary keys), `json` (`file`, dotted `path` with `*`, optional `field`), `gltf_animations` (animation names in `.glb`/`.gltf`), `godot_animations` (`Animation` sub-resources in `.tscn`/`.tres`), `grep` (`glob`, a regex `pattern` whose first group is the name, `"case": "lower"`; an enum a brain sets, `Anim\.([A-Z_]+)`). Each takes `strip_prefix`, `strip_suffix`, `exclude`; `{id}` in a clip source makes the clips per item. A source that finds nothing fails the preset unless it says `"optional": true`, so a moved file cannot pass as zero required pairs. `scene_item` maps an inventory id to the scene's item name and `clip_map` a clip name to the scene's. A scene with `"list": false` is read from its `logs` (any line with its `prefix`); rows with `"status": "skip"` do not count. A waiver needs a `why`. `--evidence DIR` (on the python, after `--`) attaches `DIR/<item>/<clip>.*` files, such as judged clips, to each pair.
+
+## Avatar, animation and view-model checks
+
+Numeric rows for the faults a sheet shows but `GSClipMetrics` does not catch. They have the same row shape (`{check, pass, value, limit, note}`), so they land in the same `VISUALQA` line, `report.md` and judge input. Every limit is configurable, and 0 (or an empty list) turns a check off. The game owns its preset: which avatars, which clips, what each should look like.
+
+**Avatar capture.** `gs_game_avatar_qa_capture.gd` extends `GSGameVisualQaCapture`. A preset extends it by path and overrides `_avatars()`, `_avatar_clips(id)` (names only: `--list` calls it), `_spawn(id)` (a fresh instance, feet at the origin, facing -Z) and `_expect(id)`. `_player(id)` and `_turntable_clip(id)` are optional. Per avatar it plans a `turntable` clip: the avatar spins once in `turntable_seconds` (default 4, 0 = no turntable) inside a fixed pivot, playing its idle. Then it plans each clip; the shot tool's sheets of those clips are the pose strip. On the turntable, `foot_slide` is skipped because the spin slides the feet on purpose, and the avatar rows are added. On every other clip, the smoothness rows are added.
+
+| Row | Fails when | Keys in `_expect` (default) |
+| --- | --- | --- |
+| `avatar_meshes` | fewer visible meshes than expected (a missing body) | `min_meshes` (1) |
+| `avatar_materials` | a surface has no material at all (drawn engine grey) | none |
+| `avatar_placeholder` | an untextured material (a flat colour such as plain blue) or a material or mesh named like a placeholder, on any mesh not in `flat_ok` | `flat_ok` (globs of mesh names allowed flat, such as eyes), `placeholder_names` (`*placeholder*`, `*default*`, `*missing*`, `*dummy*`) |
+| `avatar_parts` | a named part is missing, untextured, or flatter than `min_part_depth` of its largest side (a white disc where a helmet should be) | `parts` (globs of mesh names, such as `["Helmet", "Body_*"]`), `min_part_depth` (0.15) |
+| `avatar_height` | the world bounding box height is off the expected height | `height_m` (0 = off), `height_tolerance` (0.1, a fraction) |
+| `avatar_scale` | the avatar's global scale is off the expected scale (a model imported at 100x or 0.01x) | `scale` (1), `scale_tolerance` (0.05) |
+
+T-pose stays on `GSClipMetrics`'s `tpose_frames` count, which every clip gets.
+
+**Non-smooth animation.** `gs_game_anim_smoothness.gd` reads each frame's bone pose rotations, which the capture records in `poses`. You can also sample a clip directly with `sample(player, clip, skeleton, fps)`. `evaluate(poses, bone_names, fps, limits, untracked)` returns four rows:
+
+- `smooth_pop`: a frame off the path its neighbours draw by more than `smooth_pop_deg` (12). `smooth_pops_allowed` (0) of them may pass.
+- `smooth_snap`: one step more than `smooth_snap_ratio` (5) times both neighbouring steps and at least `smooth_snap_min_deg` (6).
+- `smooth_speed`: a bone turning faster than `smooth_max_dps` (0 = off).
+- `smooth_bones`: a track names a bone the skeleton lacks (a rig rename), or a bone named in `bones` is missing.
+
+`ignore_bones` drops bones from every row. A looping clip's last-to-first step counts too: the avatar capture reads this from the clip's loop mode. Put the limits in the `--limits` file, globally or per clip. For a clip that is quick on purpose (a swing, a recoil kick), set `"fast": true`; the degree limits are then multiplied by `smooth_fast_tolerance` (2).
+
+**First-person view-model.** `gs_game_viewmodel_check.gd` checks one frame: `inspect(cam, weapons, arms, limits)`, called from a game's `_checks` or its own capture. `weapons` lists every node that could be a drawn weapon, with the held one first. The checks next to it are coverage, near plane and drift, which stay in `gs_game_arms_gate.gd`.
+
+| Row | Fails when | Limits (default) |
+| --- | --- | --- |
+| `vm_weapons` | more weapons drawn than allowed (a second weapon in view) | `max_weapons` (1) |
+| `vm_grip` | a hand bone is farther than `grip_m` from the held weapon's meshes, or from its grip markers when `grip_nodes` names them | `hand_bones` (empty = off), `grip_nodes`, `grip_m` (0.08) |
+| `vm_screen` | the held weapon's screen box covers more of the view than allowed (an oversized stock) | `max_screen` (0.45 of the area), `max_screen_w`, `max_screen_h` (fractions, 0 = off) |
+| `vm_aim` | the barrel axis is more than `max_aim_deg` off the camera's forward, or rolled more than `max_roll_deg` | `forward` (`-z`, the weapon's barrel axis), `max_aim_deg` (25), `max_roll_deg` (0 = off) |
+| `vm_float` | a mesh is more than `float_m` from every other mesh of its weapon or arms (a sight or magazine left floating) | `float_m` (0.1) |
+
+**Results and Nightly.** `python3 addons/gs_game/tools/gs_game_qa_results.py LOG... [--out results.json] [--checks avatar_,smooth_,vm_] [--label T] [--ingest ITEM]` reads the `VISUALQA` lines of capture logs and writes one `gs-qa-checks/1` document. It holds each clip's rows and verdict, the failing and skipped clips, and pass, fail and skip counts per check. It prints a short summary, and `--ingest` posts that summary as a note on the Nightly item. Exit codes:
+
+- 0: every kept row passed.
+- 1: a row failed or a clip was skipped.
+- 2: there were no verdict lines.
+- 3: the note failed.
+
+`bash addons/gs_game/tools/gs_game_qa_nightly.sh --shot tools/avatar_qa_shot.sh --item ITEM` runs the whole thing from a game checkout: the capture through `gs_game_visual_qa.sh`, then `<out>/qa_checks.json` (default out `screenshots/avatar_qa`) and the note. It exits 75 (skipped) while the game has no such shot tool. The Nightly job `avatar-qa.sh` (schedule "Avatar QA") runs it for each game in its `REPOS` and notes the results on `fc-test-scenes-all-1`.
+
+The suite is `examples/headless_avatar_qa.tscn`. `examples/avatar_qa_demo.gd` is a runnable preset: a box figure with a good helmet and a flat-disc one, a smooth idle, a wave with a planted pop, and a clip on a renamed bone.
 
 ## Output and cost
 
