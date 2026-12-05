@@ -156,6 +156,21 @@ def godot_animations(root, src):
     return out
 
 
+def grep_source(root, src):
+    """Every match of `pattern` (its first group, else the whole match) in the files of `glob`, in file order; `"case":
+    "lower"` lowercases them (an enum's names as clip names)."""
+    pattern = re.compile(src["pattern"])
+    out = []
+    for path in _files(root, src["glob"]):
+        with open(path, encoding="utf-8") as f:
+            for m in pattern.finditer(f.read()):
+                n = m.group(1) if pattern.groups else m.group(0)
+                n = n.lower() if src.get("case") == "lower" else n
+                if n not in out:
+                    out.append(n)
+    return out
+
+
 def glob_source(root, src):
     return [os.path.splitext(os.path.basename(p))[0] for p in _files(root, src["glob"])]
 
@@ -167,6 +182,7 @@ SOURCES = {
     "json": json_source,
     "gltf_animations": gltf_animations,
     "godot_animations": godot_animations,
+    "grep": grep_source,
 }
 
 

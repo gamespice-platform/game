@@ -113,6 +113,15 @@ class SceneMatrix(unittest.TestCase):
         _, m, _ = self._run("--inventory-only")
         self.assertEqual(m["inventory"]["weapon"]["items"], ["rifle", "pistol"])
 
+    def test_grep_source(self):
+        self._w("game/brain.gd", "func f():\n\tanim = Anim.RUN\n\tif x: anim = Anim.STRIKE_DOWN\n\tanim = Anim.RUN\n")
+        self.preset["categories"]["npc"]["clips"] = [
+            {"from": "grep", "glob": "game/brain.gd", "pattern": r"Anim\.([A-Z_]+)", "case": "lower"},
+            {"from": "grep", "glob": "game/{id}_brain.gd", "pattern": "Anim", "optional": True}]
+        self._plan([])
+        _, m, _ = self._run("--inventory-only")
+        self.assertEqual(m["inventory"]["npc"]["clips"]["zombie"], ["run", "strike_down"])
+
     def test_gate(self):
         lines = [self._plan_line("avatar_" + a, c) for a in ("scout", "heavy") for c in ("idle", "walk")]
         lines += ['ANIMREVIEW {"weapon": "rifle", "anim": "draw", "pass": true}', 'ANIMREVIEW {"weapon": "rifle", "anim": "fire", "pass": false}',
