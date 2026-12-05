@@ -30,6 +30,21 @@ The sidecar also holds the bench's own clock, which does not depend on the profi
 
 **First-use hitch:** `--first-use 1` calls the game's `_first_use(game)` hook after `_select` and before the pilot. The hook calls `time_first_use(name, action, after, after_at, frames)` once per thing it wants priced (equip a weapon, fire it, fire it again). Each call takes the median of a baseline of frames, runs the action, and records the worst frame after it (`worst_ms`, `over_ms` above the baseline, its frame index `at`) together with the pipeline compiles in that window (`pipeline_compiles()`, the engine's mesh, surface, draw and specialization compile counters). The rows go into the sidecar's `first_use` list. `--check` and `--ab` print them per name (mean worst ms, the per-run values, mean compiles), and `--ab` prints them even for an inert `--bots 0` run, because bots make the frame too noisy to blame one shot. A cold first use reads as compiles above 0 and a worst frame well above the second use. FC prices its weapon prewarm with `tools/perf_bench.sh --box staging02 --ab "$PWD" "$PWD::--prewarm 0" -n 3 -- --first-use 1 --bots 0`.
 
+## Frozen server-tick bench: `gs_game_frozen_bench.sh`
+
+One benchmark whose numbers stay comparable across dates and tags: `addons/gs_game/tools/gs_game_frozen_bench.sh <game> <preset> [-n 3] [--dir CHECKOUT] [--box staging02] [--label L]`, run as gamedev. A preset line in `gs_game_frozen_bench.presets` sets the game's repo, warmup, window, seed, scene and that scene's arguments; only the checkout varies. The presets live in gs-game rather than in each game, so an old tag of a game that predates its preset is benched with the same line. To add a game, add one line. `--list` prints the presets. Current presets: Fatal Contact `ded64`, `ded64fine`, `ded32` (scale128 dedicated server, client-less); Playlot `town16` (perf_bench, pgc_town, 16 bots).
+
+| Step | What it does |
+| --- | --- |
+| Probe | Every run is a headless release export on the box (gpu.sh, `GPU_RELEASE=1`) of `qa/gs_game_tick_probe.tscn`. The probe loads the scene beside itself, seeds the global RNG, waits out the warmup, then prints `TICK_PROBE {json}` with the engine's physics-tick ms (p50/p95/p99/mean/max), idle-frame ms, process CPU ms per tick (every thread), RSS and peak RSS. A checkout whose gs_game lacks this probe gets a copy in its `tools/`. |
+| Load gate | Exit 3 when the box's load1 is above `FROZEN_BENCH_MAX_LOAD` (5) before a run. `FROZEN_BENCH_LOAD_WAIT=S` waits for the load to drop first. |
+| Fingerprint | Taken with `gs_game_perf_bench_compare.py --tree` before and after each run. It covers the commit, dirty files and each link at its rev. A change exits 4: an addon moved during the run. A missing link exits 5, unless `FROZEN_BENCH_ALLOW_MISSING_LINKS=1` is set (old tags whose addons had other names). |
+| Pinning | The shared `~/godot` addons carry other agents' uncommitted edits, so a bench of a checkout linked there exits 4 within a run or two. Bench a worktree whose links are pinned first: `gs_game_pin_links.sh CHECKOUT PINS_DIR` (as gamedev) re-points each addon link at a detached worktree of its repository's committed HEAD. Links outside git, and targets the repository does not track, stay as they are. |
+| Probe arguments | The bench passes `--probe-scene=res://...` as one token: gpu.sh's release mode drops every bare `res://*.tscn` argument, the ones after `--` included. The probe takes each option as `--key value` or `--key=value`. |
+| Output | One line per run, then `FROZEN_BENCH {json}`: the medians, the load before and after each run, the fingerprint, and the logs (`FROZEN_BENCH_LOGS`, default `/home/gamedev/perf-bench/frozen`). |
+
+For where the time goes (per function, native frames included), use GameSpice Profiler's `tools/perf_native_capture.sh` and `perf_native.py` (its docs/deep-mode.md).
+
 ## Visual QA of weapons, avatars and NPCs: `GSGameVisualQaCapture`
 
 A test scene per item with a first-person and two outside cameras, 60 fps capture to contact sheets and side-by-side clips, a numeric verdict per clip, the "does it look like a real game?" checklist, and posting to the nightly viewer at the clip's own rate. [visual-qa](visual-qa.md)

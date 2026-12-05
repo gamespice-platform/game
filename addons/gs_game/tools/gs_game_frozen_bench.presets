@@ -1,0 +1,15 @@
+# Frozen-bench presets (gs_game_frozen_bench.sh <game> <preset>). One line each, fields split by whitespace:
+#   game  preset  repo  warmup_s  seconds  seed  scene  [the scene's own arguments...]
+# repo is the checkout's directory name under the Godot root (or --dir). The scene runs headless beside gs_game_tick_probe
+# in a release export on the pinned box. A scene that ends itself must outlive warmup + seconds; give it room.
+# A preset is frozen once it has published numbers: change one only with a new preset name, or old and new runs differ.
+# A preset lives here, not in the game, so an old tag that predates it can still be benched with the same line.
+
+# Fatal Contact: dedicated server, 64 bots, client-less, 66 Hz, spawn on, fine laps off.
+fc       ded64     game-fatal-contact  20  60  1205  res://tools/scale128.tscn  --role server --bots 64 --tick 66 --spawn 1 --seconds 200
+# The same with FcFrameProbe's fine laps (per-section timing; costs about 0.5-1 ms/tick itself).
+fc       ded64fine game-fatal-contact  20  60  1205  res://tools/scale128.tscn  --role server --bots 64 --tick 66 --spawn 1 --fine 1 --seconds 200
+fc       ded32     game-fatal-contact  20  60  1205  res://tools/scale128.tscn  --role server --bots 32 --tick 66 --spawn 1 --seconds 200
+
+# Playlot: the offline sandbox sim (zee NPCs, props, physics) on pgc_town with 16 bots and 60 props, headless, profiler off.
+playlot  town16    game-playlot        20  60  1205  res://tools/perf_bench.tscn  --map pgc_town --bots 16 --props 60 --seconds 200 --warmup 1 --profiler off
