@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gs_game_frozen_bench.sh --ingest: off by default (no converter or nightly call), on it converts the FROZEN_BENCH result with
-# frozen_bench_to_perf.py and runs `nightly perf ingest FILE --game G --role server`; a missing converter is refused before any
+# frozen_bench_to_perf.py and runs `nightly perf ingest - --game G --role server` (report on stdin); a missing converter is refused before any
 # run (exit 2), a failing ingest exits 7. Everything outside the script is faked (gpu.sh, natives pin, converter, nightly; box
 # "local"), so no GPU box, Godot or ledger is touched.
 set -u
@@ -29,6 +29,7 @@ G
 cat > "$tmp/nightly" <<'G'
 #!/usr/bin/env bash
 echo "$*" > "$NIGHTLY_CALLS"
+cat > "$NIGHTLY_CALLS.stdin"
 [[ -z ${NIGHTLY_FAIL:-} ]]
 G
 chmod +x "$tmp/gpu.sh" "$tmp/pin.sh" "$tmp/nightly"
@@ -46,7 +47,7 @@ check "--ingest: the run passes (rc $rc)" "[ $rc -eq 0 ]"
 rep=$(ls "$tmp"/logs/*-tg-quick-L.perf.json 2>/dev/null | head -1)
 check "--ingest: the report is saved beside the logs" "[ -n '$rep' ]"
 check "--ingest: the converter gets role server and the game id" "grep -q -- '--game-id tg --role server' '$tmp/conv.py.called'"
-check "--ingest: nightly perf ingest gets the report, game and role" "[ \"\$(cat '$tmp/calls')\" = \"perf ingest $rep --game tg --role server\" ]"
+check "--ingest: nightly perf ingest reads the report on stdin (the CLI cannot open files)" "[ \"\$(cat '$tmp/calls')\" = \"perf ingest - --game tg --role server --platform native --label L\" ] && grep -q tg '$tmp/calls.stdin'"
 
 rm -f "$tmp/calls"; FROZEN_BENCH_INGEST=1 run; rc=$?
 check "FROZEN_BENCH_INGEST=1 ingests too (rc $rc)" "[ $rc -eq 0 ] && [ -e '$tmp/calls' ]"

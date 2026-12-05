@@ -172,7 +172,7 @@ if [[ $ingest == 1 ]]; then
 	report=$logs/$stamp-$game-$preset-$label.perf.json
 	python3 -I "$converter" "$summary" --out "$report" --game-id "$game" --role server \
 		|| { echo "frozen_bench: --ingest: the converter failed on this result" >&2; exit 7; }
-	"$nightly_cmd" perf ingest "$report" --game "$game" --role server \
+	"$nightly_cmd" perf ingest - --game "$game" --role server --platform native --label "$label" < "$report" \
 		|| { echo "frozen_bench: --ingest: '$nightly_cmd perf ingest' failed (report kept: $report)" >&2; exit 7; }
 	echo "frozen_bench: ingested $report" >&2
 fi
