@@ -8,7 +8,7 @@ const SMOOTH := preload("res://addons/gs_game/qa/gs_game_anim_smoothness.gd")
 const AVATAR := preload("res://addons/gs_game/qa/gs_game_avatar_check.gd")
 const VIEWMODEL := preload("res://addons/gs_game/qa/gs_game_viewmodel_check.gd")
 const DEMO := preload("res://examples/avatar_qa_demo.gd")
-const CHECKS := 37
+const CHECKS := 39
 
 var _passed := 0
 var _failed := 0
@@ -133,6 +133,13 @@ func _avatars() -> void:
 	_check(_failing(rows, "avatar_placeholder") and "Body_spine" in str(row(rows, "avatar_placeholder")["note"]), "a flat blue body is a placeholder")
 	_check(_failing(rows, "avatar_parts"), "the flat blue part fails avatar_parts")
 	_check(_passing(AVATAR.inspect(good, {"flat_ok": ["Body_spine"]}), "avatar_placeholder"), "flat_ok allows a flat-shaded part")
+	var named := DEMO.checker().duplicate() as StandardMaterial3D
+	named.resource_name = "02___Default"
+	body.material_override = named
+	_check(_passing(AVATAR.inspect(good, want), "avatar_placeholder"), "a textured material an exporter named Default is not a placeholder")
+	blue.resource_name = "02___Default"
+	body.material_override = blue
+	_check(_failing(AVATAR.inspect(good, want), "avatar_placeholder"), "an untextured material named Default still fails")
 	body.material_override = null
 	_check(_failing(AVATAR.inspect(good, want), "avatar_materials"), "a surface without material fails")
 	body.material_override = DEMO.checker()

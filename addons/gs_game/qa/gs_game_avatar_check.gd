@@ -13,7 +13,8 @@ const DEFAULTS := {
 	"parts": [],
 	"min_part_depth": 0.15,
 	"flat_ok": [],
-	"placeholder_names": ["*placeholder*", "*default*", "*missing*", "*dummy*"],
+	# Not "*default*": exporters name real, textured materials that ("02___Default"); an untextured one fails as flat anyway.
+	"placeholder_names": ["*placeholder*", "*missing*", "*dummy*"],
 }
 
 const ARMS_GATE := preload("res://addons/gs_game/qa/gs_game_arms_gate.gd")

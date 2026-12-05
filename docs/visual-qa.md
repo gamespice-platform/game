@@ -124,7 +124,7 @@ Numeric rows for the faults a sheet shows but `GSClipMetrics` does not catch. Th
 | --- | --- | --- |
 | `avatar_meshes` | fewer visible meshes than expected (a missing body) | `min_meshes` (1) |
 | `avatar_materials` | a surface has no material at all (drawn engine grey) | none |
-| `avatar_placeholder` | an untextured material (a flat colour such as plain blue) or a material or mesh named like a placeholder, on any mesh not in `flat_ok` | `flat_ok` (globs of mesh names allowed flat, such as eyes), `placeholder_names` (`*placeholder*`, `*default*`, `*missing*`, `*dummy*`) |
+| `avatar_placeholder` | an untextured material (a flat colour such as plain blue) or a material or mesh named like a placeholder, on any mesh not in `flat_ok` | `flat_ok` (globs of mesh names allowed flat, such as eyes), `placeholder_names` (`*placeholder*`, `*missing*`, `*dummy*`; a textured material named `Default` by its exporter is fine, an untextured one fails as flat) |
 | `avatar_parts` | a named part is missing, untextured, or flatter than `min_part_depth` of its largest side (a white disc where a helmet should be) | `parts` (globs of mesh names, such as `["Helmet", "Body_*"]`), `min_part_depth` (0.15) |
 | `avatar_height` | the world bounding box height is off the expected height | `height_m` (0 = off), `height_tolerance` (0.1, a fraction) |
 | `avatar_scale` | the avatar's global scale is off the expected scale (a model imported at 100x or 0.01x) | `scale` (1), `scale_tolerance` (0.05) |
