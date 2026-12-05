@@ -133,15 +133,16 @@ for path in logs:
 			load = json.loads(l[16:])
 	ld = lambda k: load[k]["load1"] if load and isinstance(load.get(k), dict) else None
 	r = {"tick_p50": probe["tick_ms"]["p50"], "tick_p99": probe["tick_ms"]["p99"], "tick_mean": probe["tick_ms"]["mean"],
+		"script_p50": probe.get("script_ms", {}).get("p50", -1.0),
 		"cpu_ms_per_tick": probe["cpu_ms_per_tick"], "tick_hz": probe["tick_hz"], "rss_mb": probe["rss_mb"],
 		"rss_peak_mb": probe["rss_peak_mb"], "load_before": ld("before"), "load_after": ld("after"), "log": path}
 	rows.append(r)
-	print("frozen_bench: run %d  tick p50 %.2f  p99 %.2f  mean %.2f ms  cpu %.2f ms/tick  %.1f Hz  rss %.0f MB  load %s -> %s" % (
-		len(rows), r["tick_p50"], r["tick_p99"], r["tick_mean"], r["cpu_ms_per_tick"], r["tick_hz"], r["rss_mb"],
+	print("frozen_bench: run %d  tick p50 %.2f  p99 %.2f  mean %.2f ms  scripts p50 %.2f ms  cpu %.2f ms/tick  %.1f Hz  rss %.0f MB  load %s -> %s" % (
+		len(rows), r["tick_p50"], r["tick_p99"], r["tick_mean"], r["script_p50"], r["cpu_ms_per_tick"], r["tick_hz"], r["rss_mb"],
 		r["load_before"], r["load_after"]))
 med = lambda k: round(statistics.median(r[k] for r in rows), 3)
 out = {"game": game, "preset": preset, "label": label, "box": box, "dir": d, "n": len(rows), "preset_line": line,
-	"tick_p50_ms": med("tick_p50"), "tick_p99_ms": med("tick_p99"), "tick_mean_ms": med("tick_mean"),
+	"tick_p50_ms": med("tick_p50"), "tick_p99_ms": med("tick_p99"), "tick_mean_ms": med("tick_mean"), "script_p50_ms": med("script_p50"),
 	"cpu_ms_per_tick": med("cpu_ms_per_tick"), "tick_hz": med("tick_hz"), "rss_mb": med("rss_mb"), "rss_peak_mb": med("rss_peak_mb"),
 	"load_before": [r["load_before"] for r in rows], "load_after": [r["load_after"] for r in rows],
 	"fingerprint": json.loads(fp), "logs": [r["log"] for r in rows]}
