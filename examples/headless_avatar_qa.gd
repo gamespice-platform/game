@@ -8,7 +8,7 @@ const SMOOTH := preload("res://addons/gs_game/qa/gs_game_anim_smoothness.gd")
 const AVATAR := preload("res://addons/gs_game/qa/gs_game_avatar_check.gd")
 const VIEWMODEL := preload("res://addons/gs_game/qa/gs_game_viewmodel_check.gd")
 const DEMO := preload("res://examples/avatar_qa_demo.gd")
-const CHECKS := 39
+const CHECKS := 42
 
 var _passed := 0
 var _failed := 0
@@ -90,6 +90,13 @@ func _smoothness() -> void:
 	_check(_failing(rows, "smooth_speed"), "180 deg/s over a 120 deg/s cap fails")
 	_check(_passing(SMOOTH.evaluate(track(ramp(30, 2.0)), names, 60.0, {"loop": false}), "smooth_snap"), "an open 0..58 deg clip has no seam")
 	_check(_failing(SMOOTH.evaluate(track(ramp(30, 2.0)), names, 60.0, {"loop": true}), "smooth_snap"), "the same clip looping snaps at its seam")
+	var start: Array = [0.0]
+	for i in 30:
+		start.append(10.0 + i)
+	_check(_failing(SMOOTH.evaluate(track(start), names, 60.0, {"loop": false}), "smooth_snap"), "a 10 deg step into frame 1 with no lead snaps")
+	var lead: Array = track([-10.0])[0]
+	_check(_passing(SMOOTH.evaluate(track(start), names, 60.0, {"loop": false}, PackedStringArray(), lead), "smooth_snap"), "the same step after a 10 deg lead step is the motion going on")
+	_check(_failing(SMOOTH.evaluate(track(start), names, 60.0, {"loop": false}, PackedStringArray(), track([0.0])[0]), "smooth_snap"), "a still lead keeps the snap")
 	rows = SMOOTH.evaluate(track(ramp(10, 1.0)), names, 60.0, {"bones": ["arm", "tail"]}, PackedStringArray(["wing"]))
 	_check(_failing(rows, "smooth_bones") and "tail" in str(row(rows, "smooth_bones")["note"]) and "wing" in str(row(rows, "smooth_bones")["note"]), "missing named and track bones fail")
 	var broken := track(ramp(10, 1.0))

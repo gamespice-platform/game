@@ -21,6 +21,9 @@ var first_person: Camera3D = null
 var errors := 0
 ## The clip being captured: each frame's bone pose rotations (Arrays of Quaternion, skeleton order) and its limits, for [method _checks].
 var poses: Array = []
+## The staged pose drawn one frame before [member poses]' first (the same rotations), so a check can judge the step into frame 0
+## against the motion that led into it; empty when the item has no skeleton.
+var lead_pose: Array = []
 var clip_limits := {}
 
 
@@ -285,10 +288,12 @@ func _capture(item: String, clip: String) -> void:
 	var skeleton := _skeleton(item)
 	var tpose := 0
 	poses = []
+	lead_pose = []
 	# The outside views draw one frame behind the first staging: one staged draw before frame 0 is saved.
 	_drive(item, clip, 0.0, 0)
 	await RenderingServer.frame_pre_draw
 	_place(item, clip, 0)
+	lead_pose = metrics.pose_sample(0.0, skeleton, Vector3.ZERO, true).get("rotations", [])
 	await RenderingServer.frame_post_draw
 	for i in count:
 		var t := float(i) / float(fps)

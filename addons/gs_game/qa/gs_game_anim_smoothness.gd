@@ -64,13 +64,15 @@ static func track_bones(anim: Animation, skeleton: Skeleton3D) -> PackedStringAr
 
 ## The check rows ({check, pass, value, limit, note}) of [param poses] (Arrays of Quaternion per bone, in [param names] order) sampled
 ## at [param fps]: smooth_pop, smooth_snap, smooth_speed, smooth_bones. [param untracked] lists bones the clip drives but the rig lacks.
-static func evaluate(poses: Array, names: PackedStringArray, fps: float, limits: Dictionary, untracked := PackedStringArray()) -> Array[Dictionary]:
+## [param lead] is the pose one frame before the first (a capture's staged frame, [code]lead_pose[/code]): with it the step into
+## frame 1 is judged against the step that led into frame 0, as every later step is; without it that side counts as still.
+static func evaluate(poses: Array, names: PackedStringArray, fps: float, limits: Dictionary, untracked := PackedStringArray(), lead: Array = []) -> Array[Dictionary]:
 	var lim := settings(limits)
 	var bones := _checked(names, lim)
 	var frames := _frames(poses, bool(lim["loop"]))
 	var rows: Array[Dictionary] = []
 	rows.append(_pops(frames, bones, names, lim))
-	rows.append(_snaps(frames, bones, names, lim))
+	rows.append(_snaps(frames, bones, names, lim, lead))
 	rows.append(_speed(frames, bones, names, fps, lim))
 	rows.append(_bones(poses, names, lim, untracked))
 	return rows
@@ -136,7 +138,7 @@ static func _pops(frames: Array, bones: Array[int], names: PackedStringArray, li
 
 # A snap: one step turns over smooth_snap_ratio times the larger of the steps beside it (and over smooth_snap_min_deg), a jump in an
 # otherwise slow motion.
-static func _snaps(frames: Array, bones: Array[int], names: PackedStringArray, lim: Dictionary) -> Dictionary:
+static func _snaps(frames: Array, bones: Array[int], names: PackedStringArray, lim: Dictionary, lead: Array = []) -> Dictionary:
 	var ratio := float(lim["smooth_snap_ratio"])
 	var floor_deg := float(lim["smooth_snap_min_deg"])
 	if ratio <= 0.0 or frames.size() < 3:
@@ -149,13 +151,20 @@ static func _snaps(frames: Array, bones: Array[int], names: PackedStringArray, l
 			var step := _angle(frames, s, s + 1, b)
 			if step <= floor_deg:
 				continue
-			var side := maxf(_angle(frames, s - 1, s, b) if s > 0 else 0.0, _angle(frames, s + 1, s + 2, b) if s + 2 < frames.size() else 0.0)
+			var side := maxf(_angle(frames, s - 1, s, b) if s > 0 else _lead_step(lead, frames[0], b), _angle(frames, s + 1, s + 2, b) if s + 2 < frames.size() else 0.0)
 			if step > ratio * side:
 				hit = true
 				if step > float(worst[0]):
 					worst = [step, names[b], s + 1]
 		count += 1 if hit else 0
 	return _row("smooth_snap", count, int(lim["smooth_pops_allowed"]), "steps; worst %s %.1f deg into frame %d" % [worst[1], worst[0], worst[2]], "%.1fx neighbours, over %.1f deg" % [ratio, floor_deg])
+
+
+# The step from [param lead] (the pose before the first frame, or empty) into [param first] for bone [param b]; 0 without one.
+static func _lead_step(lead: Array, first: Array, b: int) -> float:
+	if b >= lead.size() or b >= first.size():
+		return 0.0
+	return rad_to_deg((lead[b] as Quaternion).angle_to(first[b] as Quaternion))
 
 
 static func _speed(frames: Array, bones: Array[int], names: PackedStringArray, fps: float, lim: Dictionary) -> Dictionary:
