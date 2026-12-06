@@ -136,6 +136,26 @@ func build_stage() -> Node3D:
 	return stage
 
 
+## Counts the capture's cameras (first person, behind, opponent) as cameras for gs-player-char's figure level of detail
+## (`GSHumanoidFrames.watchers`, looked up by name so gs-game needs no gs-player-char): a figure only the behind or opponent view
+## sees would otherwise be stepped as off-screen, skipping frames and catching them up at a multiplied turn cap, a snap the
+## smoothness checks then blame on the clip. Called before every stage; a no-op without gs-player-char.
+func watch_cameras() -> void:
+	var frames: GDScript = null
+	for c: Dictionary in ProjectSettings.get_global_class_list():
+		if str(c.get("class", "")) == "GSHumanoidFrames":
+			frames = load(str(c["path"])) as GDScript
+			break
+	if frames == null:
+		return
+	var watchers: Variant = frames.get(&"watchers")
+	if not watchers is Array:
+		return
+	for camera: Camera3D in [first_person, views.behind_camera, views.opponent_camera]:
+		if camera != null and not (watchers as Array).has(camera):
+			(watchers as Array).append(camera)
+
+
 ## The run's (item, clip) pairs after --only and --clips, in order. Static so a suite can check the filter.
 static func plan(clips_by_item: Dictionary, only_items: PackedStringArray, wanted: PackedStringArray) -> Array[PackedStringArray]:
 	var pairs: Array[PackedStringArray] = []
@@ -242,6 +262,7 @@ func _list() -> void:
 
 
 func _capture(item: String, clip: String) -> void:
+	watch_cameras()
 	var staged := _stage(item, clip)
 	if not staged.ok:
 		print("VISUALQA " + JSON.stringify({"item": item, "clip": clip, "status": "skip", "why": staged.error.message}))
