@@ -20,6 +20,9 @@
 # production_ready, or when each blocker/major defect has a filed nightly item; its look text is the verdict and the
 # item's review verdict is the judge's. VISUAL_JUDGE_GIVE_UP=1 files the open defects (one nightly item each) so they
 # can be posted as open.
+# Exit: 0 every clip passed (or nothing to do), 3 findings (the judge gave up: every defect is filed in nightly and the
+# clips are posted as open; the schedule reports it as findings), 1 a clip is missing, was refused (a defect without a
+# nightly key) or something failed, 2 usage.
 set -uo pipefail
 SHARED=$(cd "$(dirname "$0")" && pwd)
 ROOT=$PWD
@@ -140,4 +143,6 @@ done
 echo "reviews: posted to $key ($([ $fail = 0 ] && echo ok || echo "with failures"); $refused clips refused without a passing or filed verdict): ${QA_URL:-http://x-tmc-dev01:3010}/reviews"
 [ "$refused" = 0 ] || fail=1
 [ "$missing" = 0 ] || fail=1
+# The judge gave up (exit 3) and every clip was posted: the defects are in nightly, so this is a finding, not a failure.
+[ "$fail" = 0 ] && [ "$jrc" = 3 ] && exit 3
 exit $fail
