@@ -105,6 +105,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 OUT=${OUT:-$ROOT/.godot/netchaos/$(date +%Y%m%d-%H%M%S)}
+OUT=$(realpath -m "$OUT")
 mkdir -p "$OUT"
 
 # Boxes that answer, in order; remote clients are spread over them.
@@ -205,6 +206,8 @@ for prof in ${PROFILES//,/ }; do
 	START=$(python3 -c "import time; print(round(time.time() + $LEAD, 3))")
 	FINISH=$(python3 -c "print($START + $ACTIVE + $SETTLE)")
 	python3 -c "print($FINISH - 1.5)" >"$RUN/srv/truth_at"
+	# The out/seq paths are relative to each client's cwd on purpose: an absolute value after a flag the game does not
+	# declare (--out) is read by gs-map's command-line drop as a dropped map and fails the stderr check.
 	CLIENT_PIDS=()
 	NAMES=()
 	idx=0
@@ -215,16 +218,16 @@ for prof in ${PROFILES//,/ }; do
 		s_box=$(python3 -c "print(round($START + ${BOXOFF[$b]}, 3))")
 		# --clip: the first remote client renders (xvfb, Vulkan) and leaves a "$prof-R0.seq" for the post's mp4 clip.
 		render=--headless seqarg="" xv=""
-		if ((CLIP && i == 0)); then render="--rendering-driver vulkan"; seqarg="--seq /tmp/netchaos/$prof-$n.seq"; xv='xvfb-run -a -s "-screen 0 1280x720x24"'; fi
-		rssh "$b" "flock -s -w 300 ~/gpu/.lock timeout $((LEAD + ACTIVE + SETTLE + 90)) $xv ~/gpu/bin/godot $render --path ~/gpu/godot/$GAME res://tools/netchaos_client.tscn -- --server ${BOXSRV[$b]}:$PORT --name $n --start-at $s_box --active $ACTIVE --settle $SETTLE --fire ${NC_FIRE:-1} --out /tmp/netchaos/$prof-$n.json $seqarg" \
+		if ((CLIP && i == 0)); then render="--rendering-driver vulkan"; seqarg="--seq $prof-$n.seq"; xv='xvfb-run -a -s "-screen 0 1280x720x24"'; fi
+		rssh "$b" "mkdir -p /tmp/netchaos && cd /tmp/netchaos && flock -s -w 300 ~/gpu/.lock timeout $((LEAD + ACTIVE + SETTLE + 90)) $xv ~/gpu/bin/godot $render --path ~/gpu/godot/$GAME res://tools/netchaos_client.tscn -- --server ${BOXSRV[$b]}:$PORT --name $n --start-at $s_box --active $ACTIVE --settle $SETTLE --fire ${NC_FIRE:-1} --out $prof-$n.json $seqarg" \
 			>"$RUN/client-$n.log" 2>&1 &
 		CLIENT_PIDS+=($!)
 	done
 	for ((i = 0; i < LOCAL_N; i++)); do
 		n="L$i"
 		NAMES+=("$n:local")
-		timeout $((LEAD + ACTIVE + SETTLE + 90)) "$GODOT" --headless --path "$ROOT" res://tools/netchaos_client.tscn -- \
-			--server "127.0.0.1:$PORT" --name "$n" --start-at "$START" --active "$ACTIVE" --settle "$SETTLE" --fire "${NC_FIRE:-1}" --transport "${NC_TRANSPORT:-udp}" --out "$RUN/client-$n.json" \
+		(cd "$RUN" && timeout $((LEAD + ACTIVE + SETTLE + 90)) "$GODOT" --headless --path "$ROOT" res://tools/netchaos_client.tscn -- \
+			--server "127.0.0.1:$PORT" --name "$n" --start-at "$START" --active "$ACTIVE" --settle "$SETTLE" --fire "${NC_FIRE:-1}" --transport "${NC_TRANSPORT:-udp}" --out "client-$n.json") \
 			>"$RUN/client-$n.log" 2>&1 &
 		CLIENT_PIDS+=($!)
 	done
