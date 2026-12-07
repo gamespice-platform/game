@@ -170,7 +170,9 @@ for b in "${USE[@]}"; do
 	say "syncing the project to $b"
 	GPU_BOX=$b "$ROOT/../gpu.sh" sync "$GAME" >/dev/null || die "sync to $b failed"
 	# Every run, not only without a cache: a class that moved addon leaves a stale cache.
-	rssh "$b" "(cd ~/gpu/godot/$GAME && timeout 900 ~/gpu/bin/godot --headless --path . --import >/dev/null 2>&1 </dev/null); mkdir -p /tmp/netchaos"
+	# Twice: the first pass can leave new textures un-imported (the weekly's clip
+	# client then fails on a missing ctex); the second is a cheap no-op otherwise.
+	rssh "$b" "(cd ~/gpu/godot/$GAME && for i in 1 2; do timeout 900 ~/gpu/bin/godot --headless --path . --import >/dev/null 2>&1 </dev/null; done); mkdir -p /tmp/netchaos"
 done
 
 # Clock offsets: a box's unix time minus this machine's, corrected for half the ssh round trip.
