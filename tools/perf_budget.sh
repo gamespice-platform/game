@@ -221,7 +221,7 @@ if [ "$post" = 1 ] && [ -s "$out" ]; then
     # The payload is the result plus the /api/qa summary; qa-post.sh lives with the panel on dev01.
     # Any "<name>.seq" frame dirs a case left in "<out>.media" go up as mp4 clips beside the numbers.
     vid=$(mktemp -d); "$(dirname "$0")/seq_to_mp4.sh" "${out%.json}.media" "$vid"
-    python3 -I - "$out" "$vid" <<'PY' | ssh dev01 "f=\$(mktemp) && cat >\$f && QA_URL=http://127.0.0.1:3010 QA_COMMIT=$commit ~/stack/nightly/scripts/qa-post.sh perf $GAME \$f; r=\$?; rm -f \$f; exit \$r"
+    python3 -I - "$out" "$vid" <<'PY' | ssh dev01 "f=\$(mktemp) && cat >\$f && QA_COMMIT=$commit ~/stack/nightly/scripts/qa-post.sh perf $GAME \$f; r=\$?; rm -f \$f; exit \$r"
 import base64, glob, json, os, sys
 r = json.load(open(sys.argv[1]))
 clips = [{"name": os.path.basename(f), "data": base64.b64encode(open(f, "rb").read()).decode()} for f in sorted(glob.glob(sys.argv[2] + "/*.mp4"))]

@@ -112,6 +112,6 @@ if [ $post -eq 1 ] && [ $update -eq 0 ]; then
     echo "$summary" >>"$log"
     rm -f "$out"/*.mp4; "$SHARED/seq_to_mp4.sh" screenshots "$out"
     tar -C "$out" -cf - summary.log $(cd "$out" && ls *_diff.png *.mp4 2>/dev/null) \
-        | ssh dev01 "d=\$(mktemp -d) && tar -C \$d -xf - && QA_URL=http://127.0.0.1:3010 QA_COMMIT=$(git rev-parse HEAD 2>/dev/null) ~/stack/nightly/scripts/qa-post.sh visual $GAME \$d/summary.log \$d; r=\$?; rm -rf \$d; exit \$r"
+        | ssh dev01 "d=\$(mktemp -d) && tar -C \$d -xf - && QA_COMMIT=$(git rev-parse HEAD 2>/dev/null) ~/stack/nightly/scripts/qa-post.sh visual $GAME \$d/summary.log \$d; r=\$?; rm -rf \$d; exit \$r"
 fi
 [ $failed -eq 0 ]
