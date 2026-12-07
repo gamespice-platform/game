@@ -219,7 +219,7 @@ for prof in ${PROFILES//,/ }; do
 		# --clip: the first remote client renders (xvfb, Vulkan) and leaves a "$prof-R0.seq" for the post's mp4 clip.
 		render=--headless seqarg="" xv=""
 		if ((CLIP && i == 0)); then render="--rendering-driver vulkan"; seqarg='--seq $(realpath -m --relative-to=$P /tmp/netchaos/'"$prof-$n"'.seq)'; xv='xvfb-run -a -s "-screen 0 1280x720x24"'; fi
-		rssh "$b" "P=~/gpu/godot/$GAME; flock -s -w 300 ~/gpu/.lock timeout $((LEAD + ACTIVE + SETTLE + 90)) $xv ~/gpu/bin/godot $render --path ~/gpu/godot/$GAME res://tools/netchaos_client.tscn -- --server ${BOXSRV[$b]}:$PORT --name $n --start-at $s_box --active $ACTIVE --settle $SETTLE --fire ${NC_FIRE:-1} --out \$(realpath -m --relative-to=\$P /tmp/netchaos/$prof-$n.json) $seqarg" \
+		rssh "$b" "P=~/gpu/godot/$GAME; rm -f /tmp/netchaos/$prof-$n.json; flock -s -w 300 ~/gpu/.lock timeout $((LEAD + ACTIVE + SETTLE + 90)) $xv ~/gpu/bin/godot $render --path ~/gpu/godot/$GAME res://tools/netchaos_client.tscn -- --server ${BOXSRV[$b]}:$PORT --name $n --start-at $s_box --active $ACTIVE --settle $SETTLE --fire ${NC_FIRE:-1} --out \$(realpath -m --relative-to=\$P /tmp/netchaos/$prof-$n.json) $seqarg" \
 			>"$RUN/client-$n.log" 2>&1 &
 		CLIENT_PIDS+=($!)
 	done
