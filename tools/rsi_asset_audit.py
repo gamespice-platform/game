@@ -35,7 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Measurement constants (how a model is read), not budgets; budgets come from the config.
 THRESHOLDS = {"faceted_vpt": 1.6, "flat_albedo_std": 16.0, "primitive_tris": 64, "mag_epsilon": 0.01,
-              "uncompressed_bytes": 1 << 20, "tex_blotch": 15.0}
+              "uncompressed_bytes": 1 << 20, "tex_blotch": 15.0,
+              "lowpoly_fp_density": 12000}
 SEVERITY_COST = {"error": 20, "warn": 7, "info": 2}
 DEFAULT_MODELS = ["**/*.glb", "**/*.gltf"]
 
@@ -583,6 +584,11 @@ def kind_flags(rec, B, tier):
     tex_flags(rec, B, tier, add)
     rig_flags(rec, B, add)
     longest = max(m["bbox"])
+    if rec.get("kind") == "weapon" and longest > 0.3:  # held first-person weapons, not rounds or small props
+        dens = t / (longest * longest)
+        if dens < THRESHOLDS["lowpoly_fp_density"]:
+            add("LOWPOLY_FP", "error", "%d tris over a %.2f m model (%d per m2 < %d): chunky when held up close"
+                % (t, longest, dens, THRESHOLDS["lowpoly_fp_density"]))
     if B.get("min_size") is not None and 0 < longest < B["min_size"]:
         add("SCALE_SMALL", "warn", "largest edge %s m < %s m: wrong scale?" % (longest, B["min_size"]))
     if B.get("max_size") is not None and longest > B["max_size"]:

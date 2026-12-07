@@ -11,6 +11,8 @@ nightly assets ingest rsi-assets/audit.json         # schema rsi-assets/2: an `a
 
 Each model is classified by the source's kind rules, then the kinds' `match` regexes, then the source's default kind. Checks per kind come from that kind's budget: poly range, texture resolution per video tier, normal/ORM maps, rig (skin, bone range, required clips), scale, pivot, LODs. Flag codes match `lib/assets-checks.mjs` in Nightly. Measurement constants (faceted vertices per triangle, flat-albedo deviation) live in `THRESHOLDS` in the script.
 
+`LOWPOLY_FP` (error) fails a `weapon` model longer than 0.3 m whose triangle count per m2 of its longest edge is under `lowpoly_fp_density` (12,000): chunky and faceted when held up close in first person. Calibration: the old Polyy LMG (6,040) fails, the M60 (45,763) and the Poly Haven sniper (17,312) pass. Never raise the limit; replace the model.
+
 `TEXTURE_QUALITY` (warn) flags a blotched albedo: soft mid-frequency patches (AI-generated or voronoi mottling) instead of crisp detail. `texture_blotch` measures luminance at 1024 px over the texels the mesh samples (`uv_cover` rasterises the TEXCOORD_0 triangles; the island padding is never seen):
 
 | Term | Meaning |
