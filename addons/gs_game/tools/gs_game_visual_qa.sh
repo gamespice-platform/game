@@ -4,12 +4,15 @@
 # <out>/<item>/<clip>.mp4 next to its sheets, and writes <out>/report.md from the VISUALQA lines. Run it as gamedev
 # (who holds the box key) from the game checkout or a ~/wt worktree:
 #   bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/visual_qa_shot.sh [--out DIR] [--fps 60] [--fresh all|a,b]
-#        [--soft] [--no-report] [--timeout 3500] [-- capture args, e.g. --only rifle --clips fire,reload]
+#        [--soft] [--require-gpu] [--no-report] [--timeout 3500] [-- capture args, e.g. --only rifle --clips fire,reload]
 # --fresh deletes those items' old sheets and clips first; --soft stays here on software rendering (slow; llvmpipe can
 # crash on big scenes); --no-report leaves report.md to the game (FC writes its own). The log is <out>/capture.log.
+# --require-gpu never renders on the CPU: when no GPU box takes the shot it waits (GPU_SHOT_WAIT per try, GPU_TRIES tries,
+# default 1500 s x 1, so a shard stays inside the heavy cap) and then exits 76 with a message, instead of the llvmpipe fallback. GPU_SHOT_BOXES orders the boxes
+# (default "staging staging02"; the nightly shards set "staging02 staging").
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-shot= out=screenshots/visual_qa fps=60 fresh= soft=0 report=1 limit=3500
+shot= out=screenshots/visual_qa fps=60 fresh= soft=0 report=1 limit=3500 need_gpu=0
 while (($#)); do
   case $1 in
     --shot) shot=$2; shift 2 ;;
@@ -18,6 +21,7 @@ while (($#)); do
     --fresh) fresh=$2; shift 2 ;;
     --soft) soft=1; shift ;;
     --no-report) report=0; shift ;;
+    --require-gpu) need_gpu=1; shift ;;
     --timeout) limit=$2; shift 2 ;;
     --) shift; break ;;
     *) echo "gs_game_visual_qa.sh: unknown option $1 (capture arguments go after --)" >&2; exit 2 ;;
@@ -40,7 +44,10 @@ elif [[ -n $fresh ]]; then
     [[ -n $w && $w != */* && $w != .* ]] && rm -f "$out/$w"/*_sheet.png "$out/$w"/*_metrics.json "$out/$w"/*.mp4
   done
 fi
-[[ $soft == 1 ]] && export GPU_OFFLOAD=0
+if [[ $soft == 1 ]]; then
+  ((need_gpu == 0)) || { echo "gs_game_visual_qa.sh: --soft and --require-gpu contradict each other" >&2; exit 2; }
+  export GPU_OFFLOAD=0
+fi
 # Software rendering must never happen quietly (nightly #11234: a user without the laptop ssh key got llvmpipe frames
 # and no word of it). Says why on stderr and in the capture log, so a builder cannot miss it.
 warn_soft() {
@@ -56,13 +63,23 @@ cmd=("$shot" --out "$out" --clip-dir "$clips" --fps "$fps" "$@")
 run=(timeout "$limit")
 ((limit > 0)) || run=()
 gpu=$(dirname "$PWD")/gpu.sh
+tries=1
+((need_gpu == 0)) || tries=${GPU_TRIES:-1}
 rc=75
 # --route: exit 75 when no box takes it (then heavy queues it here), else the tool's own exit code.
 if [[ $soft == 0 && -x $gpu ]]; then
-  rc=0
   route=(--timeout "$limit")
   ((limit > 0)) || route=()
-  SHOT_DIR=$PWD GPU_SHOT_WAIT=${GPU_SHOT_WAIT:-1500} "$gpu" shot --route "${route[@]}" --pull "$clips" "$(basename "$PWD")" "${cmd[@]}" > "$log" 2>&1 || rc=$?
+  for ((try = 1; try <= tries; try++)); do
+    rc=0
+    SHOT_DIR=$PWD GPU_SHOT_WAIT=${GPU_SHOT_WAIT:-1500} "$gpu" shot --route "${route[@]}" --pull "$clips" "$(basename "$PWD")" "${cmd[@]}" > "$log" 2>&1 || rc=$?
+    [[ $rc == 75 ]] || break
+  done
+fi
+if [[ $rc == 75 ]] && ((need_gpu == 1)); then
+  msg="gs_game_visual_qa.sh: no GPU box took the shot after $tries tries of ${GPU_SHOT_WAIT:-1500}s (or no executable gpu.sh at $gpu): NOT falling back to llvmpipe (--require-gpu); free a box (gpu.sh status) and rerun"
+  echo "$msg" | tee -a "$log" >&2
+  exit 76
 fi
 if [[ $rc == 75 ]]; then
   rc=0
