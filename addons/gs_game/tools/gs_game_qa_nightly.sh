@@ -9,6 +9,7 @@
 #   ... --out DIR --reset                                  forget the old shards
 #   ... --out DIR --shard NAME -- capture args             one shard into DIR/shards/NAME; exit 0, 1 clips failed, 3 the capture
 #                                                          gave no verdict or timed out (infrastructure), 76 no GPU box took it
+#   ... --boxes "staging staging02"                        (with --shard) the GPU box order for this shard, to run two lanes at once
 #   ... --out DIR --aggregate [--expect N] [--item ITEM]   judge every shard's verdicts, write DIR/qa_checks.json, post the note;
 #                                                          exit 1 only for failing or skipped clips, 3 when fewer than N shards ran
 # The game's tools/avatar_qa_shards.sh prints one shard per line: NAME then its capture arguments (see that file).
@@ -16,7 +17,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 here=addons/gs_game/tools
-shot= item= out=screenshots/avatar_qa checks= ingest=1 mode=all shard= expect=0
+shot= item= out=screenshots/avatar_qa checks= ingest=1 mode=all shard= expect=0 boxes=
 while (($#)); do
   case $1 in
     --shot) shot=$2; shift 2 ;;
@@ -28,6 +29,7 @@ while (($#)); do
     --shard) mode=shard; shard=$2; shift 2 ;;
     --aggregate) mode=aggregate; shift ;;
     --expect) expect=$2; shift 2 ;;
+    --boxes) boxes=$2; shift 2 ;;
     --) shift; break ;;
     *) echo "gs_game_qa_nightly.sh: unknown option $1 (capture arguments go after --)" >&2; exit 2 ;;
   esac
@@ -41,7 +43,7 @@ if [[ $mode == shard ]]; then
   sdir=$out/shards/$shard
   rc=0
   # staging02 (RTX 2070) first, the shared laptop second; --require-gpu: no box means exit 76, never llvmpipe.
-  GPU_SHOT_BOXES=${GPU_SHOT_BOXES:-staging02 staging} bash "$here/gs_game_visual_qa.sh" --shot "$shot" --out "$sdir" --fresh all --no-report --require-gpu -- "$@" || rc=$?
+  GPU_SHOT_BOXES=${boxes:-${GPU_SHOT_BOXES:-staging02 staging}} bash "$here/gs_game_visual_qa.sh" --shot "$shot" --out "$sdir" --fresh all --no-report --require-gpu -- "$@" || rc=$?
   ((rc == 76)) && exit 76
   verdicts=$(grep -c '^VISUALQA {' "$sdir/capture.log" 2> /dev/null || true)
   # A timeout (124) or a crash leaves clips unjudged that the aggregate cannot know are missing: infrastructure, not a finding.
