@@ -4,9 +4,14 @@ The shared wiring for a multiplayer Godot 4 game. Every server game in the famil
 
 > This is a [GameSpice](https://gamespice.net) addon (MIT, built with Claude Code) and it ships a headless suite, `examples/game_selftest.tscn`. Every game in [Zee's Games](https://zeesgames.com) starts from it. Those games run on live servers, so the code here gets real use.
 
-## Install
+## Install / Getting started
 
 Copy `addons/gs_game/` into your project with [GameSpice Core](https://github.com/gamespice-platform/core), [GameSpice Server](https://github.com/gamespice-platform/server) and [GameSpice Net](https://github.com/gamespice-platform/net) (all three are required), and enable gs-game under **Project > Project Settings > Plugins**. [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap) does this for a whole project.
+
+```bash
+git clone https://github.com/gamespice-platform/game
+cp -r game/addons/gs_game your-project/addons/   # also copy core, server and net, then enable the plugin
+```
 
 Optional pieces (a map director, a vote, a services layer, gs-platform) are reached without being named, so you only need them if you use them.
 
@@ -38,6 +43,18 @@ func _game_load() -> GSResult:
 ```
 
 `examples/fixtures/test_module.gd` is a complete working module.
+
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Server module setup in order (netcode, bridge, identity, services) and teardown in reverse (`GSGameModule`) | Works, covered by `examples/game_selftest.tscn` |
+| Roster of who is in the game, driven by server events (`GSGameRoster`) | Works, covered by the selftest |
+| One authoritative tick reaching the bridge before the game | Works, covered by the selftest |
+| Client platform layer: loading cover, menus, console, HUD, scoreboard (`GSGameClient`) | Works, covered by the selftest with stand-ins |
+| Services layer: relay, rules, voice range, admin abilities | Works, used by every game in Zee's Games |
+| Avatar actions, per-map settings, config binder, noblock, touch controls, Workbench host | Works, used by the games; see the docs links below |
+| Game rules (rounds, teams, objectives) | Not here by design, see [Match](https://github.com/gamespice-platform/match) and [Objective](https://github.com/gamespice-platform/objective) |
 
 ## What is in it
 
