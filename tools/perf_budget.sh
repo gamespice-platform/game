@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Frame-time, memory and load budget per map, measured on the family's GPU box (the GTX 1660 Ti laptop by default).
 #   tools/perf_budget.sh [--maps a,b,c] [--runs 3] [--seconds 20] [--tolerance 0.10] [--out FILE]
-#                        [--update] [--post] [--from-runs DIR]
+#                        [--update] [--post] [--from-runs DIR] [--present xvfb|xorg]
 # The shared script (gs-game/tools); a game's tools/perf_budget.sh cds to its root and execs it, and tools/qa.conf says
 # what to run: PERF_CASES (default cases), perf_run_case CASE SECONDS (prints one `PERF {json}` line with p50_ms, p95_ms,
 # p99_ms, stall_ms, load_s, rss_mb, gpu, resolution plus the game's own metrics), PERF_METRICS ("name:slack:cap ..."),
@@ -14,6 +14,10 @@
 # The result carries "box_load" (addons/gs_game/tools/gs_game_box_load.sh: loadavg, godot/heavy procs and GPU % on the box, sampled
 # before the import and after the last case, plus the binary and a noisy flag when load1 > cores/2); the summary prints it.
 # The box is GPU_BOX (default staging, gpu.sh's own default).
+# --present (or PERF_PRESENT) picks how the window is presented: xvfb (default, gpu.sh's Xvfb: every frame is an XPutImage copy,
+# which dominates a client's p50, 5 ms vs 16 ms on FC dm_pit) or xorg (GPU_XORG=1, a headless Xorg on the card, the real present path).
+# Each mode has its own baseline: xvfb in tests/perf_budget.json "maps" (unchanged), xorg under "present": {"xorg": {gpu, recorded,
+# commit, maps}}. The caps, slack and tolerance are shared by both and --update never touches them: a cap is never raised to fit a mode.
 # Exit 0 pass, 1 regression, 2 a run failed, 3 GPU mismatch, 75 skipped. Result JSON: --out, default .godot/perf/<timestamp>.json.
 # A case that prints no PERF line (the GPU box stayed busy past gpu.sh's GPU_TIMEOUT, the usual cause, not a defect of the map)
 # is retried PERF_RETRIES times (default 2, 0 = no retry), PERF_RETRY_WAIT seconds apart (default 600). Still nothing: it is
@@ -27,6 +31,7 @@ GAME=$(basename "$ROOT")
 # shellcheck disable=SC1091
 . tools/qa.conf
 retries=${PERF_RETRIES:-2}; retry_wait=${PERF_RETRY_WAIT:-600}; skipped=()
+present=${PERF_PRESENT:-xvfb}
 maps=${PERF_CASES:?tools/qa.conf must set PERF_CASES}; runs=3; seconds=${PERF_SECONDS:-20}; tol=""; out=""; update=0; post=0; from=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -38,10 +43,16 @@ while [ $# -gt 0 ]; do
         --update) update=1; shift ;;
         --post) post=1; shift ;;
         --from-runs) from=$2; shift 2 ;;
+        --present) present=$2; shift 2 ;;
         -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
 done
+case "$present" in
+    xvfb) unset GPU_XORG ;;
+    xorg) export GPU_XORG=1 ;;
+    *) echo "perf: --present is xvfb or xorg, not '$present'" >&2; exit 2 ;;
+esac
 stamp=$(date +%Y%m%d-%H%M%S)
 work=${from:-.godot/perf/$stamp.runs}
 out=${out:-.godot/perf/$stamp.json}
@@ -97,7 +108,7 @@ fi
 commit=$(git rev-parse HEAD 2>/dev/null || true)
 dirty=$([ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && echo 1 || echo 0)
 PERF_METRICS="${PERF_METRICS:-p50_ms:0.5:25 p95_ms:2:33.3 p99_ms:2:40 stall_ms:10:120 load_s:1:20 rss_mb:50:3000 pack_mb:0.2:100}" \
-PERF_PACK_DIRS="${PERF_PACK_DIRS:-}" PERF_GAME="$GAME" PERF_SKIPPED="${skipped[*]:-}" \
+PERF_PACK_DIRS="${PERF_PACK_DIRS:-}" PERF_GAME="$GAME" PERF_PRESENT="$present" PERF_SKIPPED="${skipped[*]:-}" \
 python3 -I - "$work" "$out" "$maps" "$update" "$tol" "$commit" "$dirty" <<'PY'
 import glob, json, os, statistics, subprocess, sys, time
 work, out, maps, update, tol, commit, dirty = sys.argv[1:8]
@@ -118,9 +129,16 @@ def pack_mb(m):
             total += sum(os.path.getsize(os.path.join(d, f)) for f in fs)
     return total / 1048576.0
 
-base = json.load(open(BASE)) if os.path.exists(BASE) else {}
+PRESENT = os.environ["PERF_PRESENT"]
+full = json.load(open(BASE)) if os.path.exists(BASE) else {}
+# xvfb is the file's own top level; any other mode keeps gpu/recorded/commit/maps under "present"; caps, slack, tolerance are shared.
+if PRESENT == "xvfb":
+    base = full
+else:
+    base = {k: full[k] for k in ("tolerance", "caps", "slack") if k in full}
+    base.update(full.get("present", {}).get(PRESENT, {}))
 tolerance = float(tol) if tol else float(base.get("tolerance", 0.10))
-result = {"game": os.environ["PERF_GAME"], "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": commit, "dirty": dirty == "1",
+result = {"game": os.environ["PERF_GAME"], "present": PRESENT, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": commit, "dirty": dirty == "1",
           "tolerance": tolerance, "maps": {}, "failures": [], "skipped": os.environ["PERF_SKIPPED"].split()}
 gpus = set()
 for m in maps.split(","):
@@ -155,15 +173,21 @@ slack = dict(base.get("slack", {}))
 for k, (s, c) in METRICS.items():
     caps.setdefault(k, c); slack.setdefault(k, s)
 if update:
-    new = {"gpu": result["gpu"], "resolution": result["resolution"], "tolerance": tolerance, "caps": caps, "slack": slack,
-           "recorded": result["time"], "commit": commit, "maps": dict(base.get("maps", {}))}
+    new = {"gpu": result["gpu"], "resolution": result["resolution"], "recorded": result["time"], "commit": commit,
+           "maps": dict(base.get("maps", {}))}
     if base.get("gpu") not in (None, result["gpu"]):
         new["maps"] = {}
     for m, r in result["maps"].items():
         new["maps"][m] = {k: round(v, 3) for k, v in r["median"].items()}
-    json.dump(new, open(BASE, "w"), indent=2); open(BASE, "a").write("\n")
+    if PRESENT == "xvfb":
+        full.update({"tolerance": tolerance, "caps": caps, "slack": slack}); full.update(new)
+    else:  # only this mode's block changes; the file's top level (the xvfb baseline, caps) stays as it was
+        for k, v in (("tolerance", tolerance), ("caps", caps), ("slack", slack)):
+            full.setdefault(k, v)
+        full.setdefault("present", {})[PRESENT] = new
+    json.dump(full, open(BASE, "w"), indent=2); open(BASE, "a").write("\n")
     result["updated_baseline"] = True
-    base = new
+    base = {**{k: full[k] for k in ("tolerance", "caps", "slack")}, **new}
 mismatch = bool(base) and base.get("gpu") != result["gpu"]
 result["gpu_mismatch"] = mismatch
 result["baseline_gpu"] = base.get("gpu", "")
@@ -193,7 +217,7 @@ result["total"] = checks
 result["ok"] = not result["failures"] and not mismatch
 json.dump(result, open(out, "w"), indent=2); open(out, "a").write("\n")
 
-print(f"perf: {result['gpu']} {result['resolution']}, median of {len(next(iter(result['maps'].values()))['runs'])}, tolerance {tolerance:.0%}")
+print(f"perf: {result['gpu']} {result['resolution']} present {PRESENT}, median of {len(next(iter(result['maps'].values()))['runs'])}, tolerance {tolerance:.0%}")
 print(f"  {'map':<14}" + "".join(f"{k:>10}" for k in METRICS))
 for m, r in result["maps"].items():
     print(f"  {m:<14}" + "".join(f"{r['metrics'][k]['value']:>10.2f}" for k in METRICS))
@@ -228,7 +252,7 @@ clips = [{"name": os.path.basename(f), "data": base64.b64encode(open(f, "rb").re
 metrics = {m: {k: {x: v[x] for x in ("value", "baseline", "budget", "cap", "noise_pct", "status") if x in v} for k, v in d["metrics"].items()} for m, d in r["maps"].items()}
 print(json.dumps({"ok": r["ok"], "timestamp": r["time"], "failures": r["failures"] + ([{"name": "GPU mismatch", "reasons": [f"baseline on {r['baseline_gpu']}, run on {r['gpu']}"]}] if r["gpu_mismatch"] else []),
     "summary": {"total": r["total"], "failed": len(r["failures"]) + int(r["gpu_mismatch"]), "gpu": r["gpu"], "tolerance": r["tolerance"],
-                "resolution": r["resolution"], "dirty": r["dirty"], "metrics": metrics, "box_load": r.get("box_load")}, "attachments": clips}))
+                "resolution": r["resolution"], "present": r.get("present", "xvfb"), "dirty": r["dirty"], "metrics": metrics, "box_load": r.get("box_load")}, "attachments": clips}))
 PY
 fi
 exit $rc
