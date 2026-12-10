@@ -66,6 +66,17 @@ rm -rf "${work:?}"/*
 review_capture "$work" "${want[@]}" 2>&1 | tee "$work/capture.log"
 [ "${PIPESTATUS[0]}" = 0 ] || echo "reviews: capture reported a failure, judging what exists" >&2
 shopt -s nullglob
+# A weapon the game's class loadout does not carry logs "<item>: not in hand, skipped": that is a deliberate skip, not a
+# missing clip. Remember its fingerprint so it is not retried (and failed) every night, and judge only the rest.
+kept=()
+for it in "${want[@]}"; do
+    if grep -qx -- "$it: not in hand, skipped" "$work/capture.log"; then
+        echo "reviews: $it not carried by this game, skipped" >&2
+        echo "${sha[$it]}" > "$state/$it.sha"
+    else kept+=("$it"); fi
+done
+want=("${kept[@]}")
+[ ${#want[@]} -gt 0 ] || { echo "reviews: nothing left to judge after the deliberate skips"; exit 0; }
 [ -n "$(echo "$work"/*.mp4)" ] || { echo "reviews: no clips produced" >&2; exit 1; }
 for it in "${want[@]}"; do
     f=("$work/${it}__reload.mp4"); [ -f "${f[0]}" ] || f=("$work/${it}__"*.mp4)
