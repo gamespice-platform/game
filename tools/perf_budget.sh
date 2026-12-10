@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Frame-time, memory and load budget per map, measured on the family's GPU box (the GTX 1660 Ti laptop by default).
 #   tools/perf_budget.sh [--maps a,b,c] [--runs 3] [--seconds 20] [--tolerance 0.10] [--out FILE]
-#                        [--update] [--post] [--from-runs DIR] [--present xvfb|xorg]
+#                        [--update] [--post] [--from-runs DIR] [--present xvfb|xorg] [--wall SECONDS]
 # The shared script (gs-game/tools); a game's tools/perf_budget.sh cds to its root and execs it, and tools/qa.conf says
 # what to run: PERF_CASES (default cases), perf_run_case CASE SECONDS (prints one `PERF {json}` line with p50_ms, p95_ms,
 # p99_ms, stall_ms, load_s, rss_mb, gpu, resolution plus the game's own metrics), PERF_METRICS ("name:slack:cap ..."),
@@ -23,7 +23,11 @@
 # is retried PERF_RETRIES times (default 2, 0 = no retry), PERF_RETRY_WAIT seconds apart (default 600). Still nothing: it is
 # reported as "perf: SKIPPED <case>" (never FAILED), left out of the comparison and named in the result's "skipped" list; with
 # nothing else failing the exit is 75 (skipped), so a run that measured nothing never reads as a pass. The import is retried
-# the same way. Callers (the nightly job scripts) just call this; they keep no retry loop of their own.
+# the same way. --wall SECONDS (or PERF_WALL_S; 0 = unlimited) is the wall-clock budget of the whole script: unset, it is derived from
+# HEAVY_JOB_MAX_MIN (the heavy queue's kill time) minus PERF_WALL_MARGIN_S (default 600), and unlimited when that is unset too. Before each
+# map the time left is shared out over the maps still to do: a map gets fewer runs (at least 1, never more than --runs) when the full
+# count would not fit, and a map that cannot fit even one run is reported "perf: SKIPPED <case>" (wall budget) and named in "skipped",
+# so the job ends 0/1/75 instead of being killed (exit 124). Budgets, tolerances and caps are never touched. Callers (the nightly job scripts) just call this; they keep no retry loop of their own.
 set -uo pipefail
 ROOT=$PWD
 GAME=$(basename "$ROOT")
@@ -32,6 +36,12 @@ GAME=$(basename "$ROOT")
 . tools/qa.conf
 retries=${PERF_RETRIES:-2}; retry_wait=${PERF_RETRY_WAIT:-600}; skipped=()
 present=${PERF_PRESENT:-xvfb}
+start_s=$SECONDS; wall=${PERF_WALL_S:-}
+if [ -z "$wall" ]; then
+    if [ "${HEAVY_JOB_MAX_MIN:-0}" -gt 0 ] 2>/dev/null; then
+        wall=$((HEAVY_JOB_MAX_MIN * 60 - ${PERF_WALL_MARGIN_S:-600})); [ "$wall" -gt 0 ] || wall=1
+    else wall=0; fi
+fi
 maps=${PERF_CASES:?tools/qa.conf must set PERF_CASES}; runs=3; seconds=${PERF_SECONDS:-20}; tol=""; out=""; update=0; post=0; from=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -44,6 +54,7 @@ while [ $# -gt 0 ]; do
         --post) post=1; shift ;;
         --from-runs) from=$2; shift 2 ;;
         --present) present=$2; shift 2 ;;
+        --wall) wall=$2; shift 2 ;;
         -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -86,16 +97,32 @@ if [ -z "$from" ]; then
     # The box keeps its own class cache; a stale one fails every script with "not declared".
     if declare -F perf_prepare >/dev/null; then imp=perf_import_custom; else imp=perf_import_default; fi
     perf_retry "the import" "$imp" || { echo "perf: import on the GPU box failed after $retries retries, see $work/import.log" >&2; exit 2; }
-    kept=()
-    for m in ${maps//,/ }; do
-        got=1
-        for ((i = 1; i <= runs; i++)); do
-            echo "perf: $m run $i/$runs"
+    kept=(); read -ra todo <<<"${maps//,/ }"; ndone=0; nruns=0; runs_s=0
+    [ "$wall" -gt 0 ] && echo "perf: wall budget ${wall}s ($((SECONDS - start_s))s used by the import)"
+    for m in "${todo[@]}"; do
+        got=1; want=$runs
+        if [ "$wall" -gt 0 ]; then
+            left=$((wall - (SECONDS - start_s))); est=$((nruns > 0 ? runs_s / nruns : 0))
+            if [ "$est" -gt 0 ]; then
+                want=$((left / (${#todo[@]} - ndone) / est)); [ "$want" -gt "$runs" ] && want=$runs
+                if [ "$left" -lt "$est" ]; then want=0; elif [ "$want" -lt 1 ]; then want=1; fi
+            elif [ "$left" -le 0 ]; then want=0; fi
+            if [ "$want" -lt 1 ]; then
+                echo "perf: SKIPPED $m: wall budget ${wall}s used up (${left}s left, a run takes ~${est}s), not a regression" >&2
+                skipped+=("$m"); ndone=$((ndone + 1)); continue
+            fi
+            [ "$want" -lt "$runs" ] && echo "perf: $m gets $want of $runs runs to fit the wall budget (${left}s left, ~${est}s a run)" >&2
+        fi
+        for ((i = 1; i <= want; i++)); do
+            t0=$SECONDS
+            echo "perf: $m run $i/$want"
             if ! perf_retry "$m run $i" perf_one "$m" "$seconds" "$i"; then
                 echo "perf: SKIPPED $m: run $i printed no PERF line after $retries retries (infrastructure, see $work/$m.$i.log), not a regression" >&2
                 skipped+=("$m"); got=0; break
             fi
+            nruns=$((nruns + 1)); runs_s=$((runs_s + SECONDS - t0))
         done
+        ndone=$((ndone + 1))
         [ "$got" = 1 ] && kept+=("$m")
         # A case that wrote ".godot/perf_media/<case>.seq" (client_bench --seq) on the box has its frames fetched for the post's clip.
         [ "$got" = 1 ] && { ../gpu.sh pull "$GAME" ".godot/perf_media/$m.seq" "${out%.json}.media" >/dev/null 2>&1 || true; }
