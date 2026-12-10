@@ -7,6 +7,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+export VISUAL_JUDGE_REPOS=game  # stubs file under vj-game; a real run names its repo or origin
 judge=$repo/addons/gs_game/tools/gs_game_visual_judge.sh
 gate=$repo/addons/gs_game/tools/gs_game_visual_verdict.py
 post=$repo/addons/gs_game/tools/gs_game_visual_qa_post.sh
@@ -78,15 +79,15 @@ expect 5 "a judge with no transcript is invalid" "no transcript" -- env STUB_MOD
 expect 5 "odd verdict types are invalid, not a crash" "defects is not a list" -- env STUB_MODE=badtypes bash "$judge" --clips "$c" --out "$t/o3" --only pistol
 expect 5 "a hung judge is killed at the timeout" "killed" -- env STUB_MODE=hang VISUAL_JUDGE_TIMEOUT=2 bash "$judge" --clips "$c" --out "$t/o3" --only pistol
 
-# 4. a defect: exit 1, refused until filed; --give-up files one stable key per category naming the session; refiling reuses it.
+# 4. a defect: exit 1, refused until filed; --give-up files one stable key per game (category at the head of the note) naming the session; refiling reuses it.
 expect 1 "a defective clip is not ready" "NOT production ready" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire bash "$judge" --clips "$c" --out "$t/o4"
 expect 1 "an unfiled defect is refused" "not filed" -- python3 "$gate" "$t/o4/verdict.json" rifle fire
-expect 3 "--give-up files the defect" "filed vj-game-hands" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire bash "$judge" --clips "$c" --out "$t/o4" --give-up
-expect 0 "a filed defect posts as wrong" "^OK	wrong.*vj-game-hands" -- python3 "$gate" "$t/o4/verdict.json" rifle fire
+expect 3 "--give-up files the defect" "filed vj-game" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire bash "$judge" --clips "$c" --out "$t/o4" --give-up
+expect 0 "a filed defect posts as wrong" "^OK	wrong.*vj-game" -- python3 "$gate" "$t/o4/verdict.json" rifle fire
 expect 1 "a clean clip of a failed round is not good" "clean passes and no defects" -- python3 "$gate" "$t/o4/verdict.json" pistol fire
-sed -i 's/^status: .*/status: done/' "$STUB_NIGHTLY_DIR/vj-game-hands"
-expect 3 "a done defect item is reopened, same key" "filed vj-game-hands" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire bash "$judge" --clips "$c" --out "$t/o4" --give-up
-expect 0 "the reopened item is queued again" "" -- grep -q '^status: queue' "$STUB_NIGHTLY_DIR/vj-game-hands"
+sed -i 's/^status: .*/status: done/' "$STUB_NIGHTLY_DIR/vj-game"
+expect 3 "a done defect item is reopened, same key" "filed vj-game" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire bash "$judge" --clips "$c" --out "$t/o4" --give-up
+expect 0 "the reopened item is queued again" "" -- grep -q '^status: queue' "$STUB_NIGHTLY_DIR/vj-game"
 cp "$t/o4/verdict.json" "$t/o4/verdict.keep"; python3 -c '
 import json,sys; p=sys.argv[1]; j=json.load(open(p))
 for it in j["items"]:
@@ -213,6 +214,7 @@ arm() { # arm ITEM CLIP FRAME SLOT WEAPON COVERAGE DRIFT OK WHY
 }
 ca=$t/arms; mkdir -p "$ca"; cp -r "$c"/. "$ca"/
 { arm rifle fire 0 1 rifle 0.2 0.0 true ""; arm rifle fire 1 2 derringer 0.71 0.62 false "slot 2 derringer: view model covers 71% of the view (max 35%)"; } >> "$ca/capture.log"
+expect 2 "no real game name (origin gives game) dies, files nothing" "no real game name" -- env VISUAL_JUDGE_REPOS= bash "$judge" --clips "$ca" --out "$t/ag0" --only rifle --anims fire
 expect 3 "an arms frame over a limit files a defect before any judge" "filed vj-game-arms-gate" -- bash "$judge" --clips "$ca" --out "$t/ag1" --only rifle --anims fire
 python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); d=j["items"][0]["defects"][0]; assert j["arms_gate"] and not j["production_ready"] and "slot 2 derringer" in d["what"] and "71%" in d["what"] and d["category"]=="arms-gate", j' "$t/ag1/verdict.json" \
   && ok "the arms verdict names the slot, weapon and measured coverage" || bad "arms verdict.json lacks slot/weapon/value"

@@ -106,7 +106,14 @@ for n in max_rounds cameras peaks strip passes judge_timeout; do [[ ${!n} =~ ^[0
 clips=$(readlink -f "$clips")
 out=$(readlink -m "${out:-$clips/judge}")
 # The repo's own name (from origin), not the worktree's directory (~/wt/<repo>-<task>), so nightly keys are stable.
-game=$(basename "$(git remote get-url origin 2> /dev/null || echo "$PWD")" .git)
+# --repos (or VISUAL_JUDGE_REPOS) names the game; else the origin's name, but never the generic "game" that gs-game's own
+# origin gives: nightly items are vj-<game>, and 12 mixed vj-game-* items came from that.
+repos=${repos:-${VISUAL_JUDGE_REPOS:-}}
+game=${repos%%,*}
+if [[ -z $game ]]; then
+  game=$(basename "$(git remote get-url origin 2> /dev/null || true)" .git)
+  [[ -n $game && $game != game ]] || die "no real game name (origin gives '${game:-nothing}'): pass --repos <repo>, nightly items are vj-<game>"
+fi
 repos=${repos:-$game}
 mkdir -p "$out"
 exec 9> "$out/.lock"
@@ -390,8 +397,8 @@ list_clips() {
   done < <(find "$clips" -maxdepth 2 -name '*.mp4' -not -path "*/judge/*" | sort)
 }
 
-# Files every open defect of the last pass: one nightly item per game and category (vj-<game>-<category>, reopened when
-# it was done), each defect a note naming its clip, pack, round and judge session (the gate checks that the key names
+# Files every open defect of the last pass: one nightly item per game (vj-<game>, reopened when it was
+# done), each defect a note starting with its category and naming its clip, pack, round and judge session (the gate checks that the key names
 # the session). Writes the keys back into verdict.json after each one. Exit 1 when any defect could not be filed.
 file_defects() {
   python3 - "$out/verdict.json" "$game" "$repos" "$nightly" << 'PY'
@@ -411,11 +418,11 @@ for it in j.get("items") or []:
     for d in it.get("defects") or []:
         if not isinstance(d, dict) or d.get("nightly"): continue  # every severity: a pass needs zero defects
         cat = str(d.get("category") or "other")
-        key = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]+", "-", ("vj-%s-%s" % (game, cat)).lower())).strip("-")
+        key = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]+", "-", ("vj-%s-arms-gate" % game if cat == "arms-gate" else "vj-%s" % game).lower())).strip("-")
         frames = d.get("frames")
         frames = ", ".join(map(str, frames)) if isinstance(frames, list) else str(frames or "?")
-        line = "[%s] %s %s, %s camera, frames %s: %s\nFix hint: %s\nPack: %s round %s judge session %s" % (
-            d.get("severity"), it.get("item"), it.get("clip"), d.get("camera", "?"), frames, d.get("what", ""),
+        line = "%s: [%s] %s %s, %s camera, frames %s: %s\nFix hint: %s\nPack: %s round %s judge session %s" % (
+            cat, d.get("severity"), it.get("item"), it.get("clip"), d.get("camera", "?"), frames, d.get("what", ""),
             d.get("fix_hint", ""), it.get("pack", ""), j.get("round", "?"), it.get("judge_session", "?"))
         shown = run("show", key)
         if shown.returncode == 0:
@@ -423,9 +430,9 @@ for it in j.get("items") or []:
                 run("set", key, "--status", "queue")
             r = run("note", key, "--by", "session", line)
         else:
-            body = ("Unresolved %s defects from the fresh visual judge (gs_game_visual_judge.sh); one per note. "
-                    "Done when a fresh judge finds no %s defect in these clips.\n\n%s" % (cat, cat, line))
-            r = run("add", "--title", "%s visual: %s defects (judge)" % (game, cat), "--key", key, "--kind", "issue",
+            body = ("Unresolved defects from the fresh visual judge (gs_game_visual_judge.sh); one per note, category first. "
+                    "Done when a fresh judge finds no defect in these clips.\n\n%s" % line)
+            r = run("add", "--title", "%s visual: defects (judge)" % game, "--key", key, "--kind", "issue",
                     "--repos", repos, "--by", "session", "--body", body)
         if r.returncode != 0:
             print("could not file %s: %s" % (key, (r.stderr or r.stdout).strip()[:300]), file=sys.stderr); failed += 1; continue
