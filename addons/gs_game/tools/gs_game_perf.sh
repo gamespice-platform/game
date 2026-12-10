@@ -137,6 +137,9 @@ case "$platform/$role" in
 		if [[ -n ${PERF_SERVER_BOTS_ARG:-} ]]; then read -ra w <<< "$(printf -- "$PERF_SERVER_BOTS_ARG" "$bots")"; sargs+=("${w[@]}"); fi
 		# shellcheck disable=SC2059
 		if [[ -n $map && -n ${PERF_SERVER_MAP_ARG:-} ]]; then read -ra w <<< "$(printf -- "$PERF_SERVER_MAP_ARG" "$map")"; sargs+=("${w[@]}"); fi
+		# A fresh worktree has no .godot cache: the headless run then fails with 'GSPaths not declared' (class_name registry empty).
+		# Import once first (client and web runs import through gpu.sh on the GPU box; this path runs on this machine).
+		[[ -f $here/.godot/global_script_class_cache.cfg ]] || (cd "$here" && heavy -- timeout "$tmo" godot --headless --path . --import) > "$log.import" 2>&1 || true
 		fn_d=() fn_a=()
 		[[ $fn_run == 1 ]] && { fn_d=(-d); fn_a=(--profile-script-top "$fn_top"); }
 		(cd "$here" && heavy -- timeout "$tmo" godot --headless "${fn_d[@]}" --path . res://addons/gs_profiler/tools/gs_profiler_run.tscn -- \
