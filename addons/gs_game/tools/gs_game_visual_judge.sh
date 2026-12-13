@@ -398,7 +398,7 @@ list_clips() {
 }
 
 # Files every open defect of the last pass: one nightly item per game (vj-<game>, reopened when it was
-# done), each defect a note starting with its category and naming its clip, pack, round and judge session (the gate checks that the key names
+# done), one note per run listing the defects (category first, clip, pack, round) and every judge session (the gate checks that the key names
 # the session). Writes the keys back into verdict.json after each one. Exit 1 when any defect could not be filed.
 file_defects() {
   python3 - "$out/verdict.json" "$game" "$repos" "$nightly" << 'PY'
@@ -413,32 +413,50 @@ def save():
     with open(v + ".tmp", "w") as f: json.dump(j, f, indent=2)
     import os; os.replace(v + ".tmp", v)
 filed = failed = 0
+# One show and one note (or add) per key per run, not per defect: ~650 defects a round made ~1300 remote CLI calls
+# (most of the 180-min heavy budget) and 650 notes a day on one item that every agent then had to read (2026-12-13).
+groups = {}
 for it in j.get("items") or []:
     if not isinstance(it, dict): continue
     for d in it.get("defects") or []:
         if not isinstance(d, dict) or d.get("nightly"): continue  # every severity: a pass needs zero defects
         cat = str(d.get("category") or "other")
         key = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]+", "-", ("vj-%s-arms-gate" % game if cat == "arms-gate" else "vj-%s" % game).lower())).strip("-")
+        groups.setdefault(key, []).append((it, d))
+SEV = {"blocker": 0, "major": 1, "minor": 2}
+SHOW = 40  # defect lines written into the note; the rest are counted, the full list stays in verdict.json
+for key, rows in groups.items():
+    lines, cats, sessions = [], {}, []
+    for it, d in sorted(rows, key=lambda r: SEV.get(str(r[1].get("severity")), 3)):
+        cat = str(d.get("category") or "other")
+        cats[cat] = cats.get(cat, 0) + 1
+        sid = str(it.get("judge_session", "?"))
+        if sid not in sessions: sessions.append(sid)
         frames = d.get("frames")
         frames = ", ".join(map(str, frames)) if isinstance(frames, list) else str(frames or "?")
-        line = "%s: [%s] %s %s, %s camera, frames %s: %s\nFix hint: %s\nPack: %s round %s judge session %s" % (
-            cat, d.get("severity"), it.get("item"), it.get("clip"), d.get("camera", "?"), frames, d.get("what", ""),
-            d.get("fix_hint", ""), it.get("pack", ""), j.get("round", "?"), it.get("judge_session", "?"))
-        shown = run("show", key)
-        if shown.returncode == 0:
-            if re.search(r"^status: (done|dropped|wontfix)", shown.stdout, re.M):
-                run("set", key, "--status", "queue")
-            r = run("note", key, "--by", "session", line)
-        else:
-            body = ("Unresolved defects from the fresh visual judge (gs_game_visual_judge.sh); one per note, category first. "
-                    "Done when a fresh judge finds no defect in these clips.\n\n%s" % line)
-            r = run("add", "--title", "%s visual: defects (judge)" % game, "--key", key, "--kind", "issue",
-                    "--repos", repos, "--by", "session", "--body", body)
-        if r.returncode != 0:
-            print("could not file %s: %s" % (key, (r.stderr or r.stdout).strip()[:300]), file=sys.stderr); failed += 1; continue
-        d["nightly"] = key; filed += 1
-        save()
-        print("filed %s" % key)
+        lines.append("- %s: [%s] %s %s, %s camera, frames %s: %s (fix hint: %s)" % (
+            cat, d.get("severity"), it.get("item"), it.get("clip"), d.get("camera", "?"), frames,
+            str(d.get("what", ""))[:240], str(d.get("fix_hint", ""))[:160]))
+    head = "%d defect(s) round %s, by category: %s. Full list: %s" % (
+        len(rows), j.get("round", "?"), ", ".join("%s %d" % kv for kv in sorted(cats.items(), key=lambda kv: -kv[1])), v)
+    more = "\n- ... and %d more (see the verdict.json above)" % (len(lines) - SHOW) if len(lines) > SHOW else ""
+    note = "%s\n%s%s\nJudge sessions: %s" % (head, "\n".join(lines[:SHOW]), more, " ".join(sessions))
+    shown = run("show", key)
+    if shown.returncode == 0:
+        if re.search(r"^status: (done|dropped|wontfix)", shown.stdout, re.M):
+            run("set", key, "--status", "queue")
+        r = run("note", key, "--by", "session", note)
+    else:
+        body = ("Unresolved defects from the fresh visual judge (gs_game_visual_judge.sh); one note per judge run, category first. "
+                "Done when a fresh judge finds no defect in these clips.\n\n%s" % note)
+        r = run("add", "--title", "%s visual: defects (judge)" % game, "--key", key, "--kind", "issue",
+                "--repos", repos, "--by", "session", "--body", body)
+    if r.returncode != 0:
+        print("could not file %s: %s" % (key, (r.stderr or r.stdout).strip()[:300]), file=sys.stderr); failed += len(rows); continue
+    for _, d in rows: d["nightly"] = key
+    filed += len(rows)
+    save()
+    print("filed %s (%d defect(s))" % (key, len(rows)))
 print("%d defects filed, %d failed" % (filed, failed))
 sys.exit(1 if failed else 0)
 PY
