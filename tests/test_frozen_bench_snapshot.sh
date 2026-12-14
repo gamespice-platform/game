@@ -20,7 +20,9 @@ rev1=$(g "$tmp/arena" rev-parse --short=12 HEAD)
 g "$tmp/root/game" init -q -b main
 echo game > "$tmp/root/game/g.txt"
 ln -s "$tmp/arena/addons/fc_weapons" "$tmp/root/game/addons/fc_weapons"
-printf '/addons/fc_weapons\n' > "$tmp/root/game/.gitignore"
+mkdir -p "$tmp/natives"; echo bin > "$tmp/natives/lib.so"
+ln -s "$tmp/natives" "$tmp/root/game/addons/nat"
+printf '/addons/nat\n/addons/fc_weapons\n' > "$tmp/root/game/.gitignore"
 g "$tmp/root/game" add -A; g "$tmp/root/game" commit -q -m init
 
 printf 'tg quick game 1 2 7 res://x.tscn --bots 2\n' > "$tmp/presets"
@@ -30,6 +32,7 @@ cat > "$tmp/gpu.sh" <<G
 cat "\$GODOT_ROOT/game/addons/fc_weapons/w.txt" >> "$tmp/seen"
 echo "root=\$GODOT_ROOT project=\$2" >> "$tmp/seen"
 echo dirty >> "$tmp/arena/addons/fc_weapons/w.txt"
+echo uid > "$tmp/natives/new\$RANDOM.uid"   # Godot writes a .uid next to a gdextension through the link
 [[ -e "$tmp/arena/second" ]] || { echo v2 > "$tmp/arena/addons/fc_weapons/other.txt"; g() { git -C "$tmp/arena" -c user.name=t -c user.email=t@t "\$@"; }; g add -A; g commit -q -m two; touch "$tmp/arena/second"; }
 echo 'TICK_PROBE {"ticks": 100, "tick_hz": 60.0, "tick_ms": {"p50": 2.0, "p95": 3.0, "p99": 4.0, "mean": 2.1, "max": 9.0}, "script_ms": {"p50": 1.5}, "cpu_ms_per_tick": 5.0, "rss_mb": 300.0, "rss_peak_mb": 310.0}'
 G
@@ -45,6 +48,7 @@ check "both runs saw the pinned rev, not the edits" "[ \"\$(grep -c '^v1\$' '$tm
 check "the run is handed the snapshot, not the live checkout" "grep -q 'project=game' '$tmp/seen' && ! grep -q 'root=$tmp/root\$' '$tmp/seen'"
 check "the fingerprint names the benched repo@rev" "grep -q '\"addons/fc_weapons\": \"arena@$rev1\"' '$tmp/out'"
 check "the fingerprint keeps what was linked live" "grep -q 'live_links' '$tmp/out'"
+check "a non-git link (natives) written during the runs does not refuse them, it is copied in" "grep -q 'copy:' '$tmp/out'"
 check "the snapshot is removed afterwards" "[ -z \"\$(ls -A '$tmp/logs' | grep '^.snap')\" ]"
 check "the live checkout is untouched (no staged probe)" "[ ! -e '$tmp/root/game/tools' ]"
 

@@ -82,6 +82,22 @@ def export_link(target, cache, want_rev):
                   "live": live}
 
 
+COPY_MAX = int(os.environ.get("FROZEN_BENCH_COPY_MAX_MB", "400")) * 1024 * 1024
+
+
+def dir_bytes(d):
+    total = 0
+    for root, _dirs, names in os.walk(d, followlinks=True):
+        for n in names:
+            try:
+                total += os.stat(os.path.join(root, n)).st_size
+            except OSError:
+                pass
+        if total > COPY_MAX:
+            break
+    return total
+
+
 def build(checkout, outdir, cache, want_rev):
     checkout = os.path.realpath(checkout)
     snap = os.path.join(outdir, os.path.basename(checkout))
@@ -104,8 +120,14 @@ def build(checkout, outdir, cache, want_rev):
             continue
         got = export_link(real, cache, want_rev)
         if got is None:
-            os.symlink(real, dst)
-            links[n] = {"state": "path:" + real}
+            # Not in git (a natives cache, a store dir): copied in, because a link keeps moving (Godot writes .uid files next
+            # to a gdextension through it), and the fingerprint then changes mid-run. Too big to copy stays a live link.
+            if os.path.isdir(real) and dir_bytes(real) <= COPY_MAX:
+                shutil.copytree(real, dst, symlinks=False)
+                links[n] = {"state": "copy:" + real}
+            else:
+                os.symlink(real, dst)
+                links[n] = {"state": "path:" + real}
         else:
             os.symlink(got[0], dst)
             links[n] = got[1]
