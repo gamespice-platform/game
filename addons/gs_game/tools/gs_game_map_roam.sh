@@ -5,13 +5,16 @@
 #   MAP_ROAM_NAME="the FC maps"  MAP_ROAM_REPOS=game-x   MAP_ROAM_ASSET_PACK=fc-dm-maps   (asset = pack/map)
 # Run as gamedev from the checkout or a ~/wt worktree (staging01/02 through gpu.sh, never Chrome here):
 #   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
-#        [--no-capture] [--no-judge] [--asset-pack P]
+#        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]]
+# --orig-packs DIR stages the unconverted `<id>_orig` pack folders (gs-map-convert `regen --orig-textures`) the game's `_load_original` builds for the roam of the original.
+# --publish puts every roam under screenshots/map_roam (the converted map and its `<id>_orig` original, same camera coordinates) on the Nightly
+# review item KEY (default map-roams) through gs-map-convert/tools/roam_publish.py ($ROAM_PUBLISH, else ../gs-map-convert, else the gamedev checkout).
 # Exit: 0 clean sweep and production-ready verdicts, 1 sweep flags or a judge defect, 2 usage.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/map_roam.conf ]] && source tools/map_roam.conf
 out=screenshots/map_roam
-cap=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps=
+cap=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams
 while (($#)); do
   case $1 in
     --maps | --map) maps=$2; cap+=(--maps "$2"); shift 2 ;;
@@ -20,7 +23,14 @@ while (($#)); do
       [[ -d $2 ]] || { echo "map_roam.sh: --local-packs $2 is not a directory" >&2; exit 2; }
       rm -rf local_packs && mkdir local_packs && cp -a "$2"/. local_packs/ || exit 2
       cap+=("$1" local_packs); shift 2 ;;
+    --orig-packs)
+      [[ -d $2 ]] || { echo "map_roam.sh: --orig-packs $2 is not a directory" >&2; exit 2; }
+      rm -rf orig_packs && mkdir orig_packs && cp -a "$2"/. orig_packs/ || exit 2
+      cap+=("$1" orig_packs); shift 2 ;;
     --asset-pack) pack=$2; shift 2 ;;
+    --publish)
+      publish=1; shift
+      if [[ ${1:-} && $1 != --* ]]; then pub_key=$1; shift; fi ;;
     --no-capture) capture=0; shift ;;
     --no-judge) judge=0; shift ;;
     *) echo "map_roam.sh: unknown argument $1" >&2; exit 2 ;;
@@ -55,7 +65,20 @@ for f in r["flags"]:
 sys.exit(1 if r["flags"] else 0)
 PY
 done
-((judge)) || exit "$rc"
+publish_roams() {
+  ((publish)) || return 0
+  local tool
+  for tool in "${ROAM_PUBLISH:-}" "$PWD/../gs-map-convert/tools/roam_publish.py" /home/gamedev/godot/gs-map-convert/tools/roam_publish.py; do
+    [[ -n $tool && -f $tool ]] && break
+    tool=
+  done
+  [[ -n $tool ]] || { echo "map_roam.sh: --publish: roam_publish.py (gs-map-convert) not found; set ROAM_PUBLISH" >&2; return 1; }
+  python3 "$tool" "$out" --key "$pub_key" ${maps:+--maps "$maps"}
+}
+if ! ((judge)); then
+  publish_roams || rc=1
+  exit "$rc"
+fi
 repos=${MAP_ROAM_REPOS:-}${pack:+${MAP_ROAM_REPOS:+,}$pack}
 for dir in "$out"/*/; do
   item=$(basename "$dir")
@@ -76,4 +99,5 @@ PY
   echo "map_roam.sh: $item judge exit $j"
   ((j == 0)) || rc=1
 done
+publish_roams || rc=1
 exit "$rc"

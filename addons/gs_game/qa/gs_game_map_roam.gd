@@ -17,9 +17,13 @@ const STRETCH_AREA := 0.25
 const BAD_PICK := "(?i)(facade\\d+|coral_fort_wall)"
 const VEHICLE := "(?i)(car|truck|van|vehicle|bus|jeep|taxi|sedan)"
 
+const ORIG_SUFFIX := "_orig"
+
 var _out := "screenshots/map_roam"
 var _maps: PackedStringArray = []
 var _local_packs := ""
+## Where the unconverted `<id>_orig` packs are staged (`--orig-packs DIR`, each `<id>_orig/` a folder); a game's [method _load_original] reads from it.
+var _orig_packs := ""
 var _map_count := 2
 var _step := 4.0
 var _spin := 8
@@ -51,6 +55,12 @@ func _is_stand_in(tex: Texture2D) -> bool:
 ## Mounts one staged pack the way a fetched one is (--local-packs DIR holds <id>/ folders). Return an ok result.
 func _mount_pack(_id: String, _dir: String) -> GSResult:
 	return GSResult.fail("no_mount_pack", "this game's map_roam.gd does not override _mount_pack")
+
+
+## Builds the ORIGINAL (unconverted, its own textures and models) of map [param _id] under holder, same return as [method _load_map], at the
+## same world coordinates as the converted map. An empty dictionary: this game has no original of it (the roam of `<id>_orig` is then skipped).
+func _load_original(_id: String, _holder: Node3D) -> Dictionary:
+	return {}
 
 
 ## The maps to roam when --maps is absent.
@@ -98,6 +108,8 @@ func _parse_args() -> void:
 				_eye = float(v)
 			"--local-packs":
 				_local_packs = v
+			"--orig-packs":
+				_orig_packs = v
 			"--map-count":
 				_map_count = maxi(1, int(v))
 		i += 2
@@ -107,6 +119,8 @@ func _run() -> void:
 	var _keep: Variant = _scratch()
 	if _local_packs != "":
 		for id in DirAccess.get_directories_at(_local_packs):
+			if id.ends_with(ORIG_SUFFIX):
+				continue
 			var res: GSResult = _mount_pack(id, _local_packs.path_join(id))
 			if not res.ok:
 				printerr("map_roam: mounting %s failed: %s" % [id, str(res.error)])
@@ -114,7 +128,9 @@ func _run() -> void:
 				return
 	if _maps.is_empty():
 		if _local_packs != "":
-			_maps = DirAccess.get_directories_at(_local_packs)
+			for id in DirAccess.get_directories_at(_local_packs):
+				if not id.ends_with(ORIG_SUFFIX):
+					_maps.append(id)
 		else:
 			_maps = _default_maps()
 			if _maps.size() > _map_count:
@@ -125,19 +141,28 @@ func _run() -> void:
 	for id in _maps:
 		var ok: bool = await _roam(id)
 		failed += int(not ok)
+		if ok and not id.ends_with(ORIG_SUFFIX):
+			# The original beside the converted one, from the same camera coordinates; a game with no original pack of it skips this.
+			var orig_ok: bool = await _roam(id + ORIG_SUFFIX, id)
+			if not orig_ok:
+				print("map_roam: no original of %s, only the converted roam is written" % id)
 	quit(1 if failed > 0 else 0)
 
 
-func _roam(id: String) -> bool:
+## [param plan_of]: the converted map this one (`<id>_orig`, loaded by [method _load_original]) replays; its recorded
+## camera positions and yaws are used as they are, so both roams look from the same coordinates.
+func _roam(id: String, plan_of: String = "") -> bool:
 	_seen_pts.clear()
 	_flags.clear()
 	_swept.clear()
 	_meshes.clear()
 	var holder := Node3D.new()
 	root.add_child(holder)
-	var loaded: Dictionary = await _load_map(id, holder)
+	var replay: Dictionary = _read_plan(plan_of) if plan_of != "" else {}
+	var loaded: Dictionary = await (_load_original(plan_of, holder) if plan_of != "" else _load_map(id, holder))
 	if loaded.is_empty():
-		push_error("map_roam: no map %s" % id)
+		if plan_of == "":
+			push_error("map_roam: no map %s" % id)
 		holder.queue_free()
 		return false
 	var scene: Node = loaded.scene
@@ -154,17 +179,48 @@ func _roam(id: String) -> bool:
 	_space = root.world_3d.direct_space_state
 	_collect_meshes(scene)
 
-	var pts := await _walkable(loaded.get("nav_source"), body, spawns)
-	var source: String = pts.source
-	var samples: PackedVector3Array = pts.points
-	var stops := _plan(samples, spawns, pts.nav)
+	var source := "replay"
+	var samples := PackedVector3Array()
+	var stops: Array[Dictionary] = []
+	var shots: Array[Dictionary] = []
+	if replay.is_empty():
+		var pts := await _walkable(loaded.get("nav_source"), body, spawns)
+		source = pts.source
+		samples = pts.points
+		stops = _plan(samples, spawns, pts.nav)
+	else:
+		samples = replay.samples
+		shots.assign(replay.shots)
+		var seen_stops := {}
+		for sh: Dictionary in shots:
+			seen_stops[sh.stop] = true
+		stops.resize(seen_stops.size())
 	print("ROAM %s: %d spawns, %d walkable samples (%s), %d stops" % [id, spawns.size(), samples.size(), source, stops.size()])
 
+	var frames_dir := _fresh_frames_dir(id)
+	if replay.is_empty():
+		shots = _stop_shots(stops)
+	var n := await _capture_shots(shots, samples, frames_dir)
+	if replay.is_empty():
+		_write_plan(id, samples, shots)
+	_finish_report(id, plan_of, source, samples, stops.size(), n, spawns)
+	holder.queue_free()
+	await process_frame
+	return true
+
+
+func _fresh_frames_dir(id: String) -> String:
 	var frames_dir := "%s/%s/_frames/roam" % [_out, id]
 	DirAccess.make_dir_recursive_absolute(frames_dir)
 	for old in DirAccess.get_files_at(frames_dir):
 		DirAccess.remove_absolute(frames_dir.path_join(old))
-	var n := 0
+	return frames_dir
+
+
+## One shot per yaw of every stop; a spin stop gets `_spin` evenly spaced yaws.
+func _stop_shots(stops: Array[Dictionary]) -> Array[Dictionary]:
+	var shots: Array[Dictionary] = []
+	var si := 0
 	for stop: Dictionary in stops:
 		var yaws: Array[float] = [stop.yaw]
 		if stop.spin:
@@ -172,19 +228,33 @@ func _roam(id: String) -> bool:
 			for k in _spin:
 				yaws.append(float(stop.yaw) + TAU * k / maxf(1.0, _spin))
 		for yaw in yaws:
-			var pos := _eye_pos(stop.pos)
-			_cam.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)), pos)
-			await process_frame
-			await RenderingServer.frame_post_draw
-			var img := root.get_viewport().get_texture().get_image()
-			if img != null:
-				img.save_jpg("%s/f_%03d.jpg" % [frames_dir, n], 0.9)
-			n += 1
-			_mark_seen(samples, pos)
-			_sweep(pos, n - 1, stop.kind)
-	var seen := _seen_pts.size()
-	var cov := 100.0 * seen / maxf(1.0, samples.size())
-	var report := _report(id, source, samples.size(), cov, stops.size(), n, spawns.size())
+			shots.append({"pos": _eye_pos(stop.pos), "yaw": yaw, "kind": stop.kind, "stop": si})
+		si += 1
+	return shots
+
+
+## Renders every shot to a jpg, marks what it saw and sweeps for flags; returns the frame count.
+func _capture_shots(shots: Array[Dictionary], samples: PackedVector3Array, frames_dir: String) -> int:
+	var n := 0
+	for sh: Dictionary in shots:
+		var pos: Vector3 = sh.pos
+		_cam.global_transform = Transform3D(Basis.from_euler(Vector3(0, sh.yaw, 0)), pos)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var img := root.get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_jpg("%s/f_%03d.jpg" % [frames_dir, n], 0.9)
+		n += 1
+		_mark_seen(samples, pos)
+		_sweep(pos, n - 1, sh.kind)
+	return n
+
+
+func _finish_report(id: String, plan_of: String, source: String, samples: PackedVector3Array, stop_count: int, n: int, spawns: Array[Vector3]) -> void:
+	var cov := 100.0 * _seen_pts.size() / maxf(1.0, samples.size())
+	var report := _report(id, source, samples.size(), cov, stop_count, n, spawns.size())
+	if plan_of != "":
+		report["replays"] = plan_of
 	DirAccess.make_dir_recursive_absolute("%s/%s" % [_out, id])
 	var f := FileAccess.open("%s/%s/report.json" % [_out, id], FileAccess.WRITE)
 	f.store_string(JSON.stringify(report, "  "))
@@ -192,9 +262,39 @@ func _roam(id: String) -> bool:
 	_coverage_png(id, samples, spawns)
 	print("ROAMREPORT %s" % JSON.stringify(report))
 	print("ROAM %s" % JSON.stringify({"map": id, "coverage_pct": snappedf(cov, 0.1), "frames": n, "flags": report.flag_counts, "source": source}))
-	holder.queue_free()
-	await process_frame
-	return true
+
+
+## Records the camera shots of the converted map's roam so `<id>_orig` replays them.
+func _write_plan(id: String, samples: PackedVector3Array, shots: Array[Dictionary]) -> void:
+	var rows: Array = []
+	for sh in shots:
+		var p: Vector3 = sh.pos
+		rows.append({"pos": [p.x, p.y, p.z], "yaw": sh.yaw, "kind": sh.kind, "stop": sh.stop})
+	var pts: Array = []
+	for p in samples:
+		pts.append([p.x, p.y, p.z])
+	DirAccess.make_dir_recursive_absolute("%s/%s" % [_out, id])
+	var f := FileAccess.open("%s/%s/plan.json" % [_out, id], FileAccess.WRITE)
+	f.store_string(JSON.stringify({"shots": rows, "samples": pts}))
+	f.close()
+
+
+## The shots and samples [method _write_plan] recorded for [param id]; empty when none.
+func _read_plan(id: String) -> Dictionary:
+	var f := FileAccess.open("%s/%s/plan.json" % [_out, id], FileAccess.READ)
+	if f == null:
+		return {}
+	var d: Variant = JSON.parse_string(f.get_as_text())
+	if not d is Dictionary:
+		return {}
+	var shots: Array[Dictionary] = []
+	for r: Dictionary in d.shots:
+		var p: Array = r.pos
+		shots.append({"pos": Vector3(p[0], p[1], p[2]), "yaw": float(r.yaw), "kind": str(r.kind), "stop": int(r.stop)})
+	var samples := PackedVector3Array()
+	for p: Array in d.samples:
+		samples.append(Vector3(p[0], p[1], p[2]))
+	return {"shots": shots, "samples": samples}
 
 
 # walkable points
