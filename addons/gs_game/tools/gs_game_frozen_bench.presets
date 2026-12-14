@@ -23,3 +23,6 @@ hungario       solo6     game-hungario        20  60  1205  res://tools/perf_ben
 murder-mystery solo6     game-murder-mystery  20  60  1205  res://tools/perf_bench.tscn  --bots 6 --seconds 200 --warmup 1 --profiler off
 prop-hunt      solo5     game-prop-hunt       20  60  1205  res://tools/perf_bench.tscn  --bots 5 --seconds 200 --warmup 1 --profiler off
 zz             verystill3 game-zombie-zone    20  60  1205  res://tools/perf_bench.tscn  --map zs_verystill --bots 3 --seconds 200 --warmup 10 --profiler off
+# Abandoned Mall with 32 and 64 stand-in survivors (the horde scales with them): the solo-client crowd benches.
+zz             mall32     game-zombie-zone    20  60  1205  res://tools/perf_bench.tscn  --map zm_abandoned_mall --bots 32 --seconds 200 --warmup 10 --profiler off
+zz             mall64     game-zombie-zone    20  60  1205  res://tools/perf_bench.tscn  --map zm_abandoned_mall --bots 64 --seconds 200 --warmup 10 --profiler off
