@@ -15,6 +15,10 @@
 # FROZEN_BENCH_ALLOW_MISSING_LINKS=1 (an old tag whose addons had other names: the fingerprint is still taken and compared).
 # Exit 6 when a native library the checkout loads is not the one its .gitignore pins (gs-bootstrap natives_pin.sh --link relinks
 # a stale link first): 2026-12-05 the fc bench exported gs-sim v0.2.12 under a v0.2.45 pin and ran the server tick in script.
+# The runs measure an immutable snapshot (gs_game_bench_snapshot.py), so another agent editing a linked addon mid-run cannot
+# refuse (exit 4) or contaminate them; FROZEN_BENCH_ADDON_REV (default origin/main) picks the rev every git link is exported at,
+# FROZEN_BENCH_SNAPSHOT=0 benches the live checkout. The fingerprint keeps the game commit and each link's repo@rev as benched,
+# plus "live_links" (what the checkout was linked to) for provenance.
 # --ingest (or FROZEN_BENCH_INGEST=1; off by default) then turns the result into a perf report v1.1 with gs-profiler's
 # tools/frozen_bench_to_perf.py (FROZEN_BENCH_CONVERTER; --role server, game id = <game>), saves it as <logs>/<stamp>-<game>-<preset>-<label>.perf.json
 # and runs `nightly perf ingest FILE --game <game> --role server` (FROZEN_BENCH_NIGHTLY names another command). The converter is checked
@@ -72,6 +76,35 @@ fi
 natives_pin=${NATIVES_PIN_SH:-$(dirname "$gpu")/natives_pin.sh}
 "$natives_pin" --link "$dir" || { echo "frozen_bench: refusing $dir: a native library is not the pinned one (exit 6)" >&2; exit 6; }
 
+fingerprint() {
+	local tree rc=0
+	tree=$(python3 -B "$self/gs_game_perf_bench_compare.py" --tree "$dir" 2>/dev/null) || rc=$?
+	if ((rc != 0)) && [[ $allow_missing != 1 || -z $tree ]]; then
+		return 1
+	fi
+	printf '%s\n' "$tree" | python3 -I -c '
+import json, sys
+t = json.load(sys.stdin)
+print(json.dumps({k: t.get(k) for k in ("commit", "content", "links", "env", "dirty")}, sort_keys=True))'
+}
+fp_live=$(fingerprint) || { echo "frozen_bench: refusing $dir: a link its main checkout has is missing (exit 5)" >&2; exit 5; }
+
+# The run measures an immutable snapshot, never the live checkout: its addon and content links point into shared checkouts
+# other agents edit (2026-12-14: arena-weapons moved and went +dirty under two benches, exit 4 twice). The snapshot is the
+# game's committed HEAD plus every git link exported at FROZEN_BENCH_ADDON_REV (default origin/main) from a shared cache
+# (gs_game_bench_snapshot.py); the manifest keeps what was linked live and what was benched, for the ledger.
+# FROZEN_BENCH_SNAPSHOT=0 benches the live checkout as before (exit 4 when its fingerprint moves).
+manifest=""
+snap_root=""
+if [[ ${FROZEN_BENCH_SNAPSHOT:-1} == 1 ]]; then
+	snap_root=$(mktemp -d "${FROZEN_BENCH_SNAP_DIR:-$logs}/.snap-XXXXXX")
+	trap 'rm -rf "$snap_root"' EXIT
+	manifest=$(python3 -B "$self/gs_game_bench_snapshot.py" "$dir" "$snap_root") \
+		|| { echo "frozen_bench: could not build the snapshot of $dir" >&2; rm -rf "$snap_root"; exit 2; }
+	dir=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["snapshot"])' <<< "$manifest")
+	echo "frozen_bench: benching the snapshot $dir (links at ${FROZEN_BENCH_ADDON_REV:-origin/main}, game HEAD)" >&2
+fi
+
 # The probe the run starts: the checkout's own when its gs_game has it, else a copy in tools/ (cp -p keeps the mtime, so
 # gpu.sh's release cache key does not change from one bench to the next).
 probe=res://addons/gs_game/qa/gs_game_tick_probe.tscn
@@ -86,18 +119,7 @@ if [[ ! -f $dir/addons/gs_game/qa/gs_game_tick_probe.gd ]] || ! cmp -s "$dir/add
 	echo "frozen_bench: probe staged in $dir/tools (the checkout's gs_game lacks this version of it)" >&2
 fi
 
-fingerprint() {
-	local tree rc=0
-	tree=$(python3 -B "$self/gs_game_perf_bench_compare.py" --tree "$dir" 2>/dev/null) || rc=$?
-	if ((rc != 0)) && [[ $allow_missing != 1 || -z $tree ]]; then
-		return 1
-	fi
-	printf '%s\n' "$tree" | python3 -I -c '
-import json, sys
-t = json.load(sys.stdin)
-print(json.dumps({k: t.get(k) for k in ("commit", "content", "links", "env", "dirty")}, sort_keys=True))'
-}
-fp0=$(fingerprint) || { echo "frozen_bench: refusing $dir: a link its main checkout has is missing (exit 5)" >&2; exit 5; }
+fp0=$(fingerprint) || { echo "frozen_bench: refusing $dir: the snapshot is incomplete (exit 5)" >&2; exit 5; }
 
 # Waits for load1 <= max_load (up to load_wait s); prints the sample, returns 1 when it stays high.
 load_gate() {
@@ -138,10 +160,15 @@ for i in $(seq 1 "$n"); do
 done
 
 summary=$(mktemp)
-trap 'rm -f "$summary"' EXIT
-python3 -I - "$game" "$preset" "$label" "$box" "$dir" "$fp0" "$line" "${runs[@]}" <<'PY' | tee "$summary"
+trap 'rm -f "$summary"; [[ -z $snap_root ]] || rm -rf "$snap_root"' EXIT
+python3 -I - "$game" "$preset" "$label" "$box" "$dir" "$fp0" "$line" "$manifest" "${runs[@]}" <<'PY' | tee "$summary"
 import json, statistics, sys
-game, preset, label, box, d, fp, line, *logs = sys.argv[1:]
+game, preset, label, box, d, fp, line, manifest, *logs = sys.argv[1:]
+fp = json.loads(fp)
+if manifest:  # provenance of the snapshot: the game's commit and each link's repo@rev (what was benched), not the snapshot's own
+	m = json.loads(manifest)
+	fp.update(commit=m["commit"], dirty=0, links={k: v["state"] for k, v in m["links"].items()}, snapshot=True,
+		live_links={k: v.get("live") for k, v in m["links"].items() if v.get("live")}, game_dirty_not_benched=m["game_dirty_not_benched"])
 rows = []
 for path in logs:
 	probe = load = None
@@ -164,7 +191,7 @@ out = {"game": game, "preset": preset, "label": label, "box": box, "dir": d, "n"
 	"tick_p50_ms": med("tick_p50"), "tick_p99_ms": med("tick_p99"), "tick_mean_ms": med("tick_mean"), "script_p50_ms": med("script_p50"),
 	"cpu_ms_per_tick": med("cpu_ms_per_tick"), "tick_hz": med("tick_hz"), "rss_mb": med("rss_mb"), "rss_peak_mb": med("rss_peak_mb"),
 	"load_before": [r["load_before"] for r in rows], "load_after": [r["load_after"] for r in rows],
-	"fingerprint": json.loads(fp), "logs": [r["log"] for r in rows]}
+	"fingerprint": fp, "logs": [r["log"] for r in rows]}
 print("FROZEN_BENCH " + json.dumps(out))
 PY
 
