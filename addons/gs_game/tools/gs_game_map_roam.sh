@@ -7,6 +7,7 @@
 #   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
 #        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]]
 # --orig-packs DIR stages the unconverted `<id>_orig` pack folders (gs-map-convert `regen --orig-textures`) the game's `_load_original` builds for the roam of the original.
+# `<id>_orig` folders are references: swept and published, never judged and never counted in the exit code.
 # --publish puts every roam under screenshots/map_roam (the converted map and its `<id>_orig` original, same camera coordinates) on the Nightly
 # review item KEY (default map-roams) through gs-map-convert/tools/roam_publish.py ($ROAM_PUBLISH, else ../gs-map-convert, else the gamedev checkout).
 # Exit: 0 clean sweep and production-ready verdicts, 1 sweep flags or a judge defect, 2 usage.
@@ -56,13 +57,16 @@ fi
 for dir in "$out"/*/; do
   item=$(basename "$dir")
   [[ -f $dir/report.json ]] || continue
-  python3 - "$dir/report.json" "$item" << 'PY' || rc=1
+  # `<id>_orig` is the unconverted original, a reference for the judge, not an asset: its sweep is printed but never fails the run
+  orig_ok=1
+  [[ $item == *_orig ]] && orig_ok=0
+  python3 - "$dir/report.json" "$item" "$orig_ok" << 'PY' || { ((orig_ok)) && rc=1; }
 import json, sys
 r = json.load(open(sys.argv[1]))
 print("map_roam.sh: %s coverage %.1f%% (%d/%d samples), %d frames, flags %s" % (sys.argv[2], r["coverage_pct"], r["seen_samples"], r["walkable_samples"], r["frames"], r["flag_counts"] or "none"))
 for f in r["flags"]:
     print("  %-26s x%-3d %s | %s" % (f["kind"], f["count"], f["detail"], f["first"].get("texture") or f["first"].get("colour") or f["first"]["node"]))
-sys.exit(1 if r["flags"] else 0)
+sys.exit(1 if r["flags"] and sys.argv[3] == "1" else 0)
 PY
 done
 publish_roams() {
@@ -84,6 +88,7 @@ for dir in "$out"/*/; do
   item=$(basename "$dir")
   mp4=$dir/roam.mp4
   [[ -f $mp4 ]] || continue
+  [[ $item == *_orig ]] && { echo "map_roam.sh: $item is the original (reference), not judged as an asset"; continue; }
   bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims roam --out "${dir}judge" \
     --subject "a roam of the whole map $item of ${MAP_ROAM_NAME:-the game} at eye height: every spawn spun 360, a frame every few metres through rooms and open areas; judge walls, floors, props and vehicles for missing, wrong, stretched or flat-coloured materials" --repos "$repos"
   j=$?

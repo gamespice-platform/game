@@ -60,3 +60,7 @@ The judge reads the roam's sheets and clip. `tools/map_roam.sh` then writes `scr
 ## Checking old content
 
 The sweep reads whatever the map loads from `maps/imported_dm`. To see a pre-fix pack, point that (gitignored) link at a copy of the old pack directories; the shared packs are never touched.
+
+## Original folders
+
+`<id>_orig` folders (the unconverted original replayed on the converted roam's camera) are references: the sweep prints their flags and publish shows them as `before`, but the judge skips them and they never change the exit code.
