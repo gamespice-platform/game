@@ -9,6 +9,7 @@ const BOT_NAV := "res://addons/gs_bot/runtime/gs_bot_nav.gd"
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
 const OPEN_VIEW := 3.0
+const VOID_SHARE := 0.34
 const LEDGE_REACH := 2.0
 const LEDGE_DROP := 3.0
 const NAVY_SHARE := 0.08
@@ -32,6 +33,8 @@ var _eye := 1.7
 var _cam: Camera3D
 var _space: PhysicsDirectSpaceState3D
 var _seen_pts := {}
+## Views [method _stop_shots] dropped as rim or sky, for the report (a GPU box copies back files, not the log).
+var _dropped := 0
 var _tex_cache := {}
 var _surf_cache := {}
 var _flags := {}
@@ -217,9 +220,12 @@ func _fresh_frames_dir(id: String) -> String:
 	return frames_dir
 
 
-## One shot per yaw of every stop; a spin stop gets `_spin` evenly spaced yaws.
+## One shot per yaw of every stop; a spin stop gets `_spin` evenly spaced yaws. A view looking past the map's rim or from
+## inside the sky ([method _void_view]) is dropped (a walk stop first turns to a yaw that is not); the plan written holds
+## only what was kept, so `<id>_orig` replays the same coordinates. Every shot is kept when the filter would drop them all.
 func _stop_shots(stops: Array[Dictionary]) -> Array[Dictionary]:
 	var shots: Array[Dictionary] = []
+	var all: Array[Dictionary] = []
 	var si := 0
 	for stop: Dictionary in stops:
 		var yaws: Array[float] = [stop.yaw]
@@ -227,10 +233,53 @@ func _stop_shots(stops: Array[Dictionary]) -> Array[Dictionary]:
 			yaws = []
 			for k in _spin:
 				yaws.append(float(stop.yaw) + TAU * k / maxf(1.0, _spin))
+		var eye := _eye_pos(stop.pos)
 		for yaw in yaws:
-			shots.append({"pos": _eye_pos(stop.pos), "yaw": yaw, "kind": stop.kind, "stop": si})
+			all.append({"pos": eye, "yaw": yaw, "kind": stop.kind, "stop": si})
+			var use := yaw
+			if _void_view(eye, yaw):
+				use = NAN
+				if not stop.spin:
+					for off in [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, PI]:
+						if not _void_view(eye, yaw + off):
+							use = yaw + off
+							break
+			if not is_nan(use):
+				shots.append({"pos": eye, "yaw": use, "kind": stop.kind, "stop": si})
 		si += 1
+	_dropped = 0
+	if shots.is_empty():
+		return all
+	_dropped = all.size() - shots.size()
+	if shots.size() < all.size():
+		print("ROAM: %d of %d views dropped as rim or sky" % [all.size() - shots.size(), all.size()])
 	return shots
+
+
+## Whether the camera at [param eye] facing [param yaw] sits inside a sky hull, or sees mostly void: of a fan of rays below
+## the horizon across the frame, more than VOID_SHARE find nothing within the camera's far plane or end on a sky hull
+## (gs-map's `hull_kind` meta). At and below the horizon only: an open map rightly shows sky above it, and at a rim the floor
+## under the eye catches every ray pitched down, so the horizon row is what finds the void beyond.
+func _void_view(eye: Vector3, yaw: float) -> bool:
+	var inside := PhysicsPointQueryParameters3D.new()
+	inside.position = eye
+	for hit: Dictionary in _space.intersect_point(inside, 4):
+		if _is_sky(hit.get("collider")):
+			return true
+	var lost := 0
+	var total := 0
+	for dy in [-0.6, -0.3, 0.0, 0.3, 0.6]:
+		for pitch in [0.0, -0.12, -0.3]:
+			var dir := Basis.from_euler(Vector3(pitch, yaw + dy, 0)) * Vector3.FORWARD
+			var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + dir * _cam.far))
+			total += 1
+			if hit.is_empty() or _is_sky(hit.get("collider")):
+				lost += 1
+	return float(lost) / total > VOID_SHARE
+
+
+func _is_sky(collider: Variant) -> bool:
+	return collider is Object and is_instance_valid(collider) and str((collider as Object).get_meta(&"hull_kind", "")) == "sky"
 
 
 ## Renders every shot to a jpg, marks what it saw and sweeps for flags; returns the frame count.
@@ -253,6 +302,7 @@ func _capture_shots(shots: Array[Dictionary], samples: PackedVector3Array, frame
 func _finish_report(id: String, plan_of: String, source: String, samples: PackedVector3Array, stop_count: int, n: int, spawns: Array[Vector3]) -> void:
 	var cov := 100.0 * _seen_pts.size() / maxf(1.0, samples.size())
 	var report := _report(id, source, samples.size(), cov, stop_count, n, spawns.size())
+	report["views_dropped"] = _dropped
 	if plan_of != "":
 		report["replays"] = plan_of
 	DirAccess.make_dir_recursive_absolute("%s/%s" % [_out, id])
