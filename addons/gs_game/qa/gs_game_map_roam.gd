@@ -624,6 +624,10 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 	elif mat is BaseMaterial3D:
 		tex = (mat as BaseMaterial3D).albedo_texture
 	info["material"] = mat.resource_path if mat.resource_path != "" else mat.resource_name
+	# A glTF glass material (KHR_materials_transmission, e.g. Poly Haven Camera_01_lens) has a colour factor and no albedo texture by design;
+	# Godot imports it opaque, so it reads as flat but is the source's own plain glass.
+	if tex == null and not procedural and _matches("(?i)(^|[_ ])(lens|glass)($|[_ .])", mat.resource_name):
+		procedural = true
 	# The sky dome is a flat-gradient sphere by design.
 	if tex == null and (procedural or path.ends_with("/Sky")):
 		info["procedural_kind"] = true
