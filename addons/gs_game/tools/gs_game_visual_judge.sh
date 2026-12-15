@@ -516,6 +516,9 @@ while :; do
       # pack.txt is written before the sheets are copied. Append the exact file name of EVERY image the verdict must
       # cover (stills, bursts, focus close-ups, delta strip, sheets): the judge has only Read (no ls) and the still names
       # differ from the table above (peak2.3 is still_05_peak2_f94.jpg), so it must never have to guess a name.
+      # The judge runs as another user (christian) and the capture's sheets are 0660 owned by gamedev: Read gave EACCES and
+      # the judge saw no contact sheet (2026-12-15). Every file of the pack must be world-readable.
+      chmod -R a+rX "$dir" 2> /dev/null || true
       shopt -s nullglob; allimgs=("$dir"/*.jpg "$dir"/*.png); shopt -u nullglob
       { echo "files to read (EXACT names, one Read call each, at full size; every one needs an entry in frames and looked_at; sheets are contact sheets of the clip):"
         for s in "${allimgs[@]}"; do echo "  $(basename "$s")"; done; } >> "$dir/pack.txt"

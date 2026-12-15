@@ -115,5 +115,7 @@ for d in "$out"/*/_frames/*/; do
   clip "$d" "$clips/$(basename "$item")__${name}.mp4"
 done
 rm -rf "$out"/*/_frames
+# the judge reads these as another user: sheets and clips must be world-readable
+chmod -R a+rX "$out" "$clips" 2> /dev/null || true
 echo "gs_game_visual_qa_shot.sh: $(find "$out" -name '*_sheet.png' | wc -l) sheets in $out, $(find "$clips" -name '*.mp4' | wc -l) clips at $enc fps in $clips"
 exit $rc
