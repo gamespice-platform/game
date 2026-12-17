@@ -69,6 +69,9 @@ tmo=${PERF_TIMEOUT:-900}
 mkdir -p "$(dirname "$out")"
 # shellcheck source=gs_game_box_load.sh
 . "$(dirname "$0")/gs_game_box_load.sh"
+# shellcheck source=gs_game_perf_lock.sh
+. "$(dirname "$0")/gs_game_perf_lock.sh"
+perf_lock "$out" || { echo "perf: another run still holds $out after PERF_LOCK_WAIT=${PERF_LOCK_WAIT:-3600}s" >&2; exit 5; }
 log="${out%.json}.log"
 : > "$log"
 
