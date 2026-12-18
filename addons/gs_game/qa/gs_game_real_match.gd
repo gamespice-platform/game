@@ -265,6 +265,17 @@ func _hold(action: StringName, on: bool) -> void:
 		Input.action_release(action)
 
 
+## A melee weapon swings once per press (semi), so fire held across frames swung only on the first: the outside views
+## then never showed an attack (FC knife judge D5, every behind-right frame but two). Let go after each frame's shots,
+## so the next held frame is a fresh press and swings in front of the outside cameras too.
+func _release_melee_fire(me: Node, clip: String) -> void:
+	if not _is_melee(me, clip):
+		return
+	for action in InputMap.get_actions():
+		if String(action).ends_with("fire"):
+			Input.action_release(action)
+
+
 ## Lets go of everything [method _drive_inputs] holds.
 func _release_inputs() -> void:
 	for action in InputMap.get_actions():
@@ -552,6 +563,7 @@ func _clip(item: String, clip: String) -> void:
 		_save(dir, "o", i, _opponent_view)
 		_third_person(false)
 		_clear_toast()
+		_release_melee_fire(me, clip)
 		await _seconds(FRAME_GAP)
 	print("REALMATCH_ROUTE " + JSON.stringify({"item": item, "clip": clip, "source": _route.source, "travelled": snappedf(_route.travelled, 0.1),
 		"replans": _route.replans, "stuck": _route.stuck}))
