@@ -27,6 +27,7 @@ func _ready() -> void:
 	await _navmesh()
 	await _cameras()
 	await _front_view()
+	await _sight_and_step()
 	_settle()
 	print("%d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
@@ -317,6 +318,49 @@ func _front_view() -> void:
 	var a := src.find("await _clear_start(me)", clip_at)
 	var b := src.find("await _settle(", clip_at)
 	_check(a > clip_at and b > a and b < loop_at, "a clip turns off a wall, then waits for the settled scene, before its first frame")
+
+
+## A block between the player and the camera spot (smg D4) is avoided, and a spot that flips from far to point-blank never ends nearer
+## than MIN_DISTANCE nor moves more than MAX_STEP in a frame (lmg D4).
+func _sight_and_step() -> void:
+	var floor_body := _box(Vector3(0, -0.1, 0), Vector3(40, 0.2, 40))
+	var block := _box(Vector3(0, 1.5, 3.0), Vector3(4, 3, 1.0))
+	var me := Node3D.new()
+	add_child(me)
+	await _frames(3)
+	var target := Vector3(0, 1.1, 0)
+	var space := me.get_world_3d().direct_space_state
+	_check(Placement.sight_hit(space, target, Vector3(0, 1.5, 6.0), []) != Vector3.INF, "a block between chest and camera blocks the sight line")
+	_check(Placement.sight_hit(space, target, Vector3(6, 1.5, 0.0), []) == Vector3.INF, "a clear side has a clear sight line")
+	var spots: Array[Vector3] = [Vector3(0, 1.5, 6.0), Vector3(5, 1.5, 0.0)]
+	var at: Vector3 = Placement.refine(me, target, Vector3.INF, Vector3(0, 1.5, 6.0), spots, 1.0)
+	_check(Placement.sight_hit(space, target, at, []) == Vector3.INF and at.z < 2.5, "a camera behind the block is pulled in before it (%s)" % at)
+	# Pulled in below the minimum: the next clear spot takes over.
+	var near_block := _box(Vector3(0, 1.5, -1.0), Vector3(4, 3, 0.4))
+	await _frames(2)
+	at = Placement.refine(me, target, Vector3.INF, Vector3(0, 1.5, -4.0), spots, 1.0)
+	_check(Placement.sight_hit(space, target, at, []) == Vector3.INF and at.distance_to(target) >= Placement.MIN_DISTANCE - 0.01, "a block too near for a pull-in swings to a clear spot (%s)" % at)
+	near_block.free()
+	# Flipping between a far and a point-blank spot, frame after frame: never nearer than the minimum, never a step over the cap.
+	var prev := Vector3(0, 0.4, -3.0)
+	var worst_step := 0.0
+	var least := INF
+	var far_spot := Vector3(0, 1.5, -3.0)
+	var close_spot := Vector3(0.1, 1.2, -0.1)
+	for f in 40:
+		var want := far_spot if f % 8 < 4 else close_spot
+		var pos: Vector3 = Placement.refine(me, target, prev, want, [far_spot] as Array[Vector3], 1.0)
+		var off := pos - target
+		worst_step = maxf(worst_step, off.distance_to(prev))
+		least = minf(least, off.length())
+		prev = off
+	_check(least >= Placement.MIN_DISTANCE - 0.01, "the camera never comes nearer than the minimum (%.2f m)" % least)
+	_check(worst_step <= Placement.MAX_STEP + 0.01, "no frame moves the camera more than the cap (%.2f m)" % worst_step)
+	var scaled := Placement.limit_move(Vector3(0, 0, -4.0), Vector3(0, 0, -0.2), 1.2, 0.35)
+	_check(scaled.distance_to(Vector3(0, 0, -4.0)) <= 0.36 and scaled.length() >= 1.2, "limit_move: a point-blank spot is a small step at the minimum")
+	me.free()
+	block.free()
+	floor_body.free()
 
 
 ## The first frame waits until the view is lit and still: auto exposure and probes drifting count as not settled.

@@ -180,6 +180,74 @@ static func glide(me: Node3D, target: Vector3, prev_off: Vector3, want: Vector3,
 	return at
 
 
+## The least distance (metres, times the body scale) an outside camera keeps from the player's chest, and the most its position may move in
+## one frame (metres, times the body scale): a spot flipping from far to point-blank (lmg D4: one frame at the player's face) glides instead.
+const MIN_DISTANCE := 1.2
+const MAX_STEP := 0.35
+
+
+## The first point on the line of sight from [param from] (the chest) to [param to] (the camera) that a collider of the map (not
+## [param exclude]) or a drawn box of [param boxes] covers; INF when the view is clear.
+static func sight_hit(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, exclude: Array[RID], boxes: Array[AABB] = []) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.exclude = exclude
+	var hit := space.intersect_ray(q)
+	var best := Vector3.INF if hit.is_empty() else hit.position as Vector3
+	for b in boxes:
+		var p: Variant = b.intersects_segment(from, to)
+		if p != null and (best == Vector3.INF or from.distance_to(p as Vector3) < from.distance_to(best)):
+			best = p as Vector3
+	return best
+
+
+## [param off] stepped from [param prev_off] by at most [param max_step] (INF prev_off: no limit) and held at least [param min_dist] from the
+## target (an offset with no length goes up and back).
+static func limit_move(prev_off: Vector3, off: Vector3, min_dist: float, max_step: float) -> Vector3:
+	var out := off
+	if prev_off != Vector3.INF and prev_off.distance_to(off) > max_step:
+		out = prev_off + (off - prev_off).normalized() * max_step
+	if out.length() < min_dist:
+		out = (out if out.length() > 0.01 else Vector3(0.0, 0.3, 0.4)).normalized() * min_dist
+	return out
+
+
+## Makes the outside camera at [param at] (world) safe to show: its line of sight from [param target] is clear, it is no nearer than
+## MIN_DISTANCE and it moved no further than MAX_STEP from last frame's offset [param prev_off] (both times [param scale]). A blocked view is
+## pulled in to just before the hit; with that nearer than the minimum the first of [param spots] with a clear view takes over; failing both
+## the pulled-in camera stays at the minimum. The pull-in itself may exceed the step (a wall must not hide the player for the frames a
+## glide takes). Returns the world position.
+static func refine(me: Node3D, target: Vector3, prev_off: Vector3, at: Vector3, spots: Array[Vector3], scale: float = 1.0) -> Vector3:
+	var space := me.get_world_3d().direct_space_state
+	var exclude := body_rids(me)
+	var min_dist := MIN_DISTANCE * scale
+	var step := MAX_STEP * scale
+	var want := at
+	var boxes := drawn_boxes(me.get_world_3d(), target, at, me)
+	var hit := sight_hit(space, target, want, exclude, boxes)
+	if hit != Vector3.INF:
+		var dir := (want - target).normalized()
+		var pulled := target + dir * maxf(0.0, hit.distance_to(target) - (RADIUS + MARGIN))
+		if pulled.distance_to(target) >= min_dist:
+			want = pulled
+		else:
+			var swung := false
+			for sp in spots:
+				var sp_boxes := drawn_boxes(me.get_world_3d(), target, sp, me)
+				if sp.distance_to(target) >= min_dist and sight_hit(space, target, sp, exclude, sp_boxes) == Vector3.INF:
+					want = sp
+					swung = true
+					break
+			if not swung:
+				want = pulled
+	var off := limit_move(prev_off, want - target, min_dist, step)
+	# The gentle step may itself cross what the jump avoided: a blocked step is pulled in along its own line.
+	var stepped := target + off
+	var again := sight_hit(space, target, stepped, exclude, drawn_boxes(me.get_world_3d(), target, stepped, me))
+	if again != Vector3.INF:
+		return target + off.normalized() * maxf(min_dist, again.distance_to(target) - (RADIUS + MARGIN))
+	return stepped
+
+
 ## The nearest collider to [param at] along the four sides, up and down, up to ROOM (so a result of ROOM means open all round).
 static func room(space: PhysicsDirectSpaceState3D, at: Vector3, exclude: Array[RID]) -> float:
 	var nearest := ROOM

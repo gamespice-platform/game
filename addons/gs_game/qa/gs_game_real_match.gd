@@ -713,6 +713,7 @@ func _place_outside(me: Node) -> void:
 	elif order[int(pick.index)] < 2:
 		_spot = order[int(pick.index)]
 	var behind_at: Vector3 = Placement.glide(body, target, _behind_off, pick.at, sc)
+	behind_at = Placement.refine(body, target, _behind_off, behind_at, spots, sc)
 	_behind_off = behind_at - target
 	_aim(behind_camera, behind_at, target)
 	# The opponent stands in front of the player, at eye height, looking back at him: the front hemisphere only (Placement.front_spots: far
@@ -722,6 +723,7 @@ func _place_outside(me: Node) -> void:
 	var opp_at: Vector3 = Placement.glide(body, target, prev_opp, opp.at, sc)
 	if not Placement.in_front(opp_at - target, yaw):
 		opp_at = opp.at
+	opp_at = Placement.refine(body, target, prev_opp, opp_at, Placement.front_spots(feet, yaw, sc), sc)
 	_opponent_off = opp_at - target
 	_aim(opponent_camera, opp_at, target, Placement.facing(yaw) * 0.6 + Vector3(0.0, 0.2, 0.0))
 	opponent_camera.far = 400.0
