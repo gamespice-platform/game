@@ -24,6 +24,9 @@ const OPPONENT_UP := 1.6
 ## yaws raised to OPPONENT_HIGH; then above-behind (OPPONENT_LAST) so a boxed-in player is still filmed.
 const OPPONENT_YAWS: Array[float] = [0.0, 25.0, -25.0, 50.0, -50.0]
 const OPPONENT_HIGH := 2.6
+## How far (radians seen from above) last frame's opponent spot may lie from this frame's first front spot and still be kept: an
+## opponent stays in front, so one kept while the player turned away ends up beside or behind him.
+const OPPONENT_KEEP := 0.9
 const OPPONENT_LAST: Array[Vector3] = [Vector3(0.0, 3.5, 5.0), Vector3(0.0, 2.1, 5.0)]
 const LIVE_WAIT := 60.0
 ## A player this far (metres, times _body_scale) from where last frame's camera target was has been teleported (a fall, a respawn).
@@ -675,7 +678,7 @@ func _place_outside(me: Node) -> void:
 			front.append(feet + Vector3(0.0, float(h) * sc, 0.0) + turn * Basis(Vector3.UP, deg_to_rad(y)) * Vector3(0.0, 0.0, -OPPONENT_OUT * sc))
 	for v in OPPONENT_LAST:
 		front.append(feet + turn * (v * sc))
-	var opp: Dictionary = Placement.choose(body, target, front, 2.0 * sc, _opponent_off)
+	var opp: Dictionary = Placement.choose(body, target, front, 2.0 * sc, _opponent_off, OPPONENT_KEEP)
 	var k := int(opp.index)
 	if float(opp.length) < INSIDE * sc:
 		opp = Placement.widest(body, target, OPPONENT_OUT * sc, 0.4 * sc)

@@ -18,6 +18,9 @@ const ROOM := 0.8
 const GLIDE_MIN := 0.8
 ## How far (radians seen from above) the previous camera spot may lie from the first planned spot and still be kept by choose().
 const KEEP_ANGLE := 1.9
+## How far (radians) the previous spot's elevation over the target may differ from the first planned spot's and still be kept: a spot
+## raised once past an obstacle must not hold the camera overhead for the rest of the clip (heading alone never let it come back down).
+const KEEP_RISE := 0.2
 
 
 ## Whether the player moved from [param last] to [param now] by more than [param limit] in one frame, in any direction (a fall into
@@ -92,8 +95,8 @@ static func arm(space: PhysicsDirectSpaceState3D, target: Vector3, spot: Vector3
 
 ## Picks the spot for a camera looking at [param target]: {"at", "index", "clear", "length"} for the best of [param spots], the first of the best tier: 0 whole arm, nothing drawn in the way, ground below, ROOM free on every side; 1 the same with an arm the map cuts short but at least [param min_len] long;
 ## 2 whole but pressed against terrain; 3 cut and pressed; then ("clear" false) the first long enough, else the longest. A whole arm beats a cut one, and room around beats a slope or wall. [param prev_off] (INF for none) gives hysteresis: the previous spot stays while clear and no more than one tier worse
-## than the best, within KEEP_ANGLE of the first spot's heading; its "index" is the spot nearest its heading and "kept" is true.
-static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float, prev_off: Vector3 = Vector3.INF) -> Dictionary:
+## than the best, within [param keep_angle] (KEEP_ANGLE by default) of the first spot's heading and KEEP_RISE of its elevation; its "index" is the spot nearest its heading and "kept" is true.
+static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: float, prev_off: Vector3 = Vector3.INF, keep_angle: float = KEEP_ANGLE) -> Dictionary:
 	var space := me.get_world_3d().direct_space_state
 	var world := me.get_world_3d()
 	var exclude := body_rids(me)
@@ -102,7 +105,8 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 	var longest := {}
 	var prev_tier := -1
 	var prev_pick := {}
-	if prev_off != Vector3.INF and not spots.is_empty() and heading_angle(prev_off, spots[0] - target) <= KEEP_ANGLE:
+	if prev_off != Vector3.INF and not spots.is_empty() and heading_angle(prev_off, spots[0] - target) <= keep_angle \
+			and absf(elevation(prev_off) - elevation(spots[0] - target)) <= KEEP_RISE:
 		var prev_at := arm(space, target, target + prev_off, exclude)
 		var prev_len := prev_at.distance_to(target)
 		var prev_boxes := drawn_boxes(world, target, prev_at, me)
@@ -143,6 +147,11 @@ static func choose(me: Node3D, target: Vector3, spots: Array[Vector3], min_len: 
 	if best_tier >= 0:
 		return tiers[best_tier]
 	return fallback if not fallback.is_empty() else longest
+
+
+## The angle (radians) of [param off] above the horizontal.
+static func elevation(off: Vector3) -> float:
+	return atan2(off.y, Vector2(off.x, off.z).length())
 
 
 ## The angle (radians) between two offsets seen from above; 0 when either has no horizontal part.
