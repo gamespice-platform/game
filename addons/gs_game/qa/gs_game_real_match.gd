@@ -16,19 +16,14 @@ const MELEE_CLIPS: Array[String] = ["knife"]
 ## An outside camera kept closer than this (metres, times _body_scale) to the chest is inside the player's own head: every planned spot was cut
 ## (a cabin, a corridor), so it looks along the most open heading instead (Placement.widest).
 const INSIDE := 0.9
-## The opponent camera (the rubric's third view): how far in front of the player it stands and at what height, so the player's face,
-## arms and gun are seen as an opponent sees them.
-const OPPONENT_OUT := 3.5
-const OPPONENT_UP := 1.6
-## Its yaw offsets from straight in front (degrees), tried in order when the map, a tree or another player is in the way; then the same
-## yaws raised to OPPONENT_HIGH; then above-behind (OPPONENT_LAST) so a boxed-in player is still filmed.
-const OPPONENT_YAWS: Array[float] = [0.0, 25.0, -25.0, 50.0, -50.0]
-const OPPONENT_HIGH := 2.6
+## The opponent camera (the rubric's third view) stands in front of the player at eye height: Placement.front_spots.
 ## How far (radians seen from above) last frame's opponent spot may lie from this frame's first front spot and still be kept: an
 ## opponent stays in front, so one kept while the player turned away ends up beside or behind him.
 const OPPONENT_KEEP := 0.9
-const OPPONENT_LAST: Array[Vector3] = [Vector3(0.0, 3.5, 5.0), Vector3(0.0, 2.1, 5.0)]
 const LIVE_WAIT := 60.0
+## How long the start may take to turn the player off a wall, and how long the first frame waits for the lit, settled scene (seconds).
+const CLEAR_WAIT := 4.0
+const SETTLE_WAIT := 12.0
 ## A player this far (metres, times _body_scale) from where last frame's camera target was has been teleported (a fall, a respawn).
 const TELEPORT := 8.0
 ## Behind-right's spots in the player's frame (+Z is behind): behind-right, behind-left, above-behind, then the two in front, which are
@@ -64,13 +59,14 @@ var behind_camera: Camera3D = null
 var opponent_camera: Camera3D = null
 var _behind_view: SubViewport = null
 var _opponent_view: SubViewport = null
-var _front := 0
 var _spot := 0
 ## Each outside camera's offset from the target last frame (INF: none yet), and the target then: the next frame glides from them
 ## (Placement.glide) unless the player was teleported (a fall, a respawn), when the cameras cut at once.
 var _behind_off := Vector3.INF
 var _opponent_off := Vector3.INF
 var _last_target := Vector3.INF
+## The facing this frame's two placements share (NAN: read it now): the third-person toggle between them may move the window's camera.
+var _frame_yaw := NAN
 var _route: RefCounted = Route.new()
 ## Swaps the swap_soak clip makes (0: no soak) and its seed (0: from the clock, printed so a failure replays).
 var soak := 0
@@ -529,6 +525,10 @@ func _clip(item: String, clip: String) -> void:
 	_route = Route.new()
 	_forget_cameras()
 	_bursts = 0
+	await _clear_start(me)
+	if not await _settle(SETTLE_WAIT):
+		errors += 1
+		printerr("%s: %s %s: the scene did not settle (lit and still) within %.0f s" % [_tag(), item, clip, SETTLE_WAIT])
 	for i in FRAMES:
 		# A bot's kill sends the player to the kill view and back: ready again, so every frame is the live view.
 		if not _armed(me, clip):
@@ -554,6 +554,7 @@ func _clip(item: String, clip: String) -> void:
 		var swing := 0.0 if await _burst(item, clip, i, dir, me) else melee_delay(_is_melee(me, clip), melee_wait)
 		if swing > 0.0:
 			await _seconds(swing)
+		_frame_yaw = _view_yaw(me as Node3D)
 		_place_outside(me)
 		await RenderingServer.frame_post_draw
 		_save(dir, "f", i, root)
@@ -566,6 +567,7 @@ func _clip(item: String, clip: String) -> void:
 		await RenderingServer.frame_post_draw
 		_save(dir, "t", i, _behind_view)
 		_save(dir, "o", i, _opponent_view)
+		_frame_yaw = NAN
 		_third_person(false)
 		_clear_toast()
 		_release_melee_fire(me, clip)
@@ -609,6 +611,52 @@ func _burst(item: String, clip: String, i: int, dir: String, me: Node) -> bool:
 	return true
 
 
+## Turns the player away from a wall nearer than CLEAR_AHEAD (times the body scale) in front of him, with the analogue look actions, until
+## he faces open ground (a bounded wait of CLEAR_WAIT; a start already clear returns at once). A spawn flush against a wall pressed the
+## muzzle into it for the first frames (lmg D6).
+func _clear_start(me: Node) -> void:
+	var body := me as Node3D
+	if body == null or not InputMap.has_action(&"gs_fps_look_left"):
+		return
+	var sc := _body_scale()
+	var waited := 0.0
+	while waited < CLEAR_WAIT:
+		var space := body.get_world_3d().direct_space_state
+		var from := body.global_position + Vector3(0.0, 1.1 * sc, 0.0)
+		var forward := Placement.facing(_view_yaw(body))
+		var need := Placement.CLEAR_AHEAD * sc
+		var rids := Placement.body_rids(body)
+		if Placement.clear_ahead(space, from, forward, need, rids):
+			break
+		var want := Placement.open_heading(space, from, forward, need, rids)
+		var turn := Route.turn_angle(forward, want)
+		var strength := clampf(absf(turn) / FULL_TURN, 0.15, 1.0)
+		_look(&"gs_fps_look_left", strength if turn > 0.0 else 0.0)
+		_look(&"gs_fps_look_right", strength if turn < 0.0 else 0.0)
+		await _seconds(0.1)
+		waited += 0.1
+	_look(&"gs_fps_look_left", 0.0)
+	_look(&"gs_fps_look_right", 0.0)
+
+
+## Waits (bounded by [param limit]) until the first-person view is lit and still: its mean colour agrees across SETTLE_SAMPLES samples 0.25 s
+## apart (auto exposure, the sky and the reflection probes ready; the first frame had a blue-violet cast across all three cameras, lmg D7).
+## True when it settled, or at once on a renderer that draws nothing (headless).
+func _settle(limit: float) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return true
+	var history: Array[Color] = []
+	var waited := 0.0
+	while waited < limit:
+		await RenderingServer.frame_post_draw
+		history.append(Placement.mean_color(root.get_texture().get_image()))
+		if Placement.settled(history):
+			return true
+		await _seconds(0.25)
+		waited += 0.25
+	return false
+
+
 func _until_ready(limit: float) -> bool:
 	var waited := 0.0
 	while waited < limit:
@@ -640,7 +688,8 @@ func _place_outside(me: Node) -> void:
 	var body := me as Node3D
 	var sc := _body_scale()
 	var feet := body.global_position
-	var turn := Basis(Vector3.UP, _view_yaw(body))
+	var yaw := _view_yaw(body) if is_nan(_frame_yaw) else _frame_yaw
+	var turn := Basis(Vector3.UP, yaw)
 	var target := feet + Vector3(0.0, 1.1 * sc, 0.0)
 	# A teleport (a fall into the kill plane, a respawn) is a cut, not a flight across the map: the cameras start over.
 	if Placement.teleported(_last_target, target, TELEPORT * sc):
@@ -666,27 +715,15 @@ func _place_outside(me: Node) -> void:
 	var behind_at: Vector3 = Placement.glide(body, target, _behind_off, pick.at, sc)
 	_behind_off = behind_at - target
 	_aim(behind_camera, behind_at, target)
-	# The opponent stands in front at head height looking back at the player, swung aside, then raised, then (boxed in) above-behind;
-	# last frame's yaw first so it does not hop between sides.
-	var front: Array[Vector3] = []
-	var yaws: Array[float] = [OPPONENT_YAWS[_front]]
-	for y in OPPONENT_YAWS:
-		if y != OPPONENT_YAWS[_front]:
-			yaws.append(y)
-	for h in [OPPONENT_UP, OPPONENT_HIGH]:
-		for y in yaws:
-			front.append(feet + Vector3(0.0, float(h) * sc, 0.0) + turn * Basis(Vector3.UP, deg_to_rad(y)) * Vector3(0.0, 0.0, -OPPONENT_OUT * sc))
-	for v in OPPONENT_LAST:
-		front.append(feet + turn * (v * sc))
-	var opp: Dictionary = Placement.choose(body, target, front, 2.0 * sc, _opponent_off, OPPONENT_KEEP)
-	var k := int(opp.index)
-	if float(opp.length) < INSIDE * sc:
-		opp = Placement.widest(body, target, OPPONENT_OUT * sc, 0.4 * sc)
-	elif k < 2 * yaws.size():
-		_front = OPPONENT_YAWS.find(yaws[k % yaws.size()])
-	var opp_at: Vector3 = Placement.glide(body, target, _opponent_off, opp.at, sc)
+	# The opponent stands in front of the player, at eye height, looking back at him: the front hemisphere only (Placement.front_spots: far
+	# to near, swung up to 70 degrees aside, never behind or overhead), so a wall ahead shortens the spot instead of sending it round him.
+	var opp: Dictionary = Placement.front_pick(body, target, feet, yaw, sc, _opponent_off, OPPONENT_KEEP)
+	var prev_opp := _opponent_off if Placement.in_front(_opponent_off, yaw) else Vector3.INF
+	var opp_at: Vector3 = Placement.glide(body, target, prev_opp, opp.at, sc)
+	if not Placement.in_front(opp_at - target, yaw):
+		opp_at = opp.at
 	_opponent_off = opp_at - target
-	_aim(opponent_camera, opp_at, target)
+	_aim(opponent_camera, opp_at, target, Placement.facing(yaw) * 0.6 + Vector3(0.0, 0.2, 0.0))
 	opponent_camera.far = 400.0
 	var at := poi if poi_name.is_empty() else _poi_of(poi_name)
 	if at != Vector3.INF:
@@ -701,7 +738,6 @@ func _forget_cameras() -> void:
 	_opponent_off = Vector3.INF
 	_last_target = Vector3.INF
 	_spot = 0
-	_front = 0
 
 
 ## After a teleport the route's waypoint and stuck timer belong to the old place: starts a new one and lets go of the held keys so the
@@ -724,10 +760,10 @@ func _view_yaw(body: Node3D) -> float:
 
 ## Stands [param cam] at [param at] looking at [param target]; a spot pulled all the way in looks from just above-behind instead (look_at
 ## refuses a zero or vertical direction).
-func _aim(cam: Camera3D, at: Vector3, target: Vector3) -> void:
+func _aim(cam: Camera3D, at: Vector3, target: Vector3, close := Vector3(0.0, 0.3, 0.4)) -> void:
 	var dir := target - at
 	if dir.length() < 0.3 or absf(dir.normalized().y) > 0.98:
-		at = target + Vector3(0.0, 0.3, 0.4)
+		at = target + close
 	cam.global_position = at
 	cam.look_at(target)
 

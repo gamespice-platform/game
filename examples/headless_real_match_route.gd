@@ -26,6 +26,8 @@ func _ready() -> void:
 	await _ledge()
 	await _navmesh()
 	await _cameras()
+	await _front_view()
+	_settle()
 	print("%d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
 
@@ -247,3 +249,88 @@ func _cameras() -> void:
 	_check(int(pick.index) == 1, "a spot hanging past the map's edge is passed over (%s)" % pick)
 	floor_body.free()
 	me.free()
+
+
+## The opponent camera is always a front view (launcher, lmg, revolver D5): inside the front hemisphere of the player and at most
+## FRONT_ELEVATION above the horizontal, for every facing of a route and with walls ahead, beside and behind him.
+func _front_view() -> void:
+	var floor_body := _box(Vector3(0, -0.1, 0), Vector3(40, 0.2, 40))
+	var me := Node3D.new()
+	add_child(me)
+	await _frames(3)
+	var target := Vector3(0, 1.1, 0)
+	var ok := 0
+	var bad := ""
+	var worst := 0.0
+	# Walls closing in: none, one 1 m ahead, ahead and behind, a closed cell, a low ceiling over the player.
+	var layouts: Array = [[], [Vector3(0, 1, -1.0)], [Vector3(0, 1, -1.0), Vector3(0, 1, 1.0)], [Vector3(0, 1, -1.0), Vector3(0, 1, 1.0), Vector3(1.0, 1, 0), Vector3(-1.0, 1, 0)], [Vector3(0, 2.0, 0)]]
+	for layout: Array in layouts:
+		var walls: Array[Node] = []
+		for w: Vector3 in layout:
+			var sz := Vector3(6, 4, 0.2) if absf(w.z) > 0.5 else Vector3(0.2, 4, 6)
+			if w.y > 1.5:
+				sz = Vector3(6, 0.2, 6)
+			walls.append(_box(w, sz))
+		await _frames(2)
+		var prev := Vector3.INF
+		for step in 24:
+			var yaw := TAU * float(step) / 24.0
+			var pick: Dictionary = Placement.front_pick(me, target, Vector3.ZERO, yaw, 1.0, prev, 0.9)
+			var off: Vector3 = pick.at - target
+			prev = off
+			var elev := rad_to_deg(Placement.elevation(off))
+			worst = maxf(worst, elev)
+			if Placement.in_front(off, yaw):
+				ok += 1
+			elif bad.is_empty():
+				bad = "layout %s yaw %.0f off %s" % [layout, rad_to_deg(yaw), off]
+		for w in walls:
+			w.free()
+	_check(bad.is_empty() and ok == layouts.size() * 24, "the opponent is in front, never behind or overhead, on every facing and layout (%d ok, worst elevation %.0f; %s)" % [ok, worst, bad])
+	_check(not Placement.in_front(Vector3(0, 3, 0), 0.0) and not Placement.in_front(Vector3(0, 1, 3), 0.0) and not Placement.in_front(Vector3(3, 0.5, -0.5), 0.0), "overhead, behind and beside are not in front")
+	_check(Placement.in_front(Vector3(0, 0.5, -3), 0.0) and Placement.in_front(Vector3(0, 0.5, 3), PI), "straight ahead is in front, whatever the yaw")
+	_check(not Placement.in_front(Vector3(0, 3.5, -3), 0.0), "a spot more than 35 degrees up is not in front")
+	var spots := Placement.front_spots(Vector3.ZERO, 1.0, 1.0)
+	var all_front := true
+	for sp in spots:
+		all_front = all_front and Placement.in_front(sp - target, 1.0)
+	_check(all_front and spots.size() > 20, "every planned front spot is in the hemisphere (%d spots)" % spots.size())
+	# A stale previous offset behind the player (he turned) is dropped, not kept.
+	var behind_pick: Dictionary = Placement.front_pick(me, target, Vector3.ZERO, 0.0, 1.0, Vector3(0, 0.5, 3.0), 2.0)
+	_check(not bool(behind_pick.get("kept", false)) and Placement.in_front(behind_pick.at - target, 0.0), "an offset left behind by a turn is not kept (%s)" % behind_pick)
+	# Start spot: a wall 0.6 m ahead has no clear space; the open heading faces away from it.
+	var wall := _box(Vector3(0, 1, -0.7), Vector3(6, 4, 0.2))
+	await _frames(2)
+	var space := me.get_world_3d().direct_space_state
+	var from := target
+	_check(not Placement.clear_ahead(space, from, Vector3(0, 0, -1), Placement.CLEAR_AHEAD, []), "a wall 0.6 m ahead leaves no clear space for the muzzle")
+	var way := Placement.open_heading(space, from, Vector3(0, 0, -1), Placement.CLEAR_AHEAD, [])
+	_check(Placement.clear_ahead(space, from, way, Placement.CLEAR_AHEAD, []) and way.z > -0.9, "the start turns to a heading with room ahead (%s)" % way)
+	_check(Placement.clear_ahead(space, from, Vector3(0, 0, 1), Placement.CLEAR_AHEAD, []), "open ground behind is clear")
+	wall.free()
+	me.free()
+	floor_body.free()
+	# The capture's clip runs the start check and the settle wait before its first frame.
+	var src := FileAccess.get_file_as_string("res://addons/gs_game/qa/gs_game_real_match.gd")
+	var clip_at := src.find("func _clip(")
+	var loop_at := src.find("for i in FRAMES:", clip_at)
+	var a := src.find("await _clear_start(me)", clip_at)
+	var b := src.find("await _settle(", clip_at)
+	_check(a > clip_at and b > a and b < loop_at, "a clip turns off a wall, then waits for the settled scene, before its first frame")
+
+
+## The first frame waits until the view is lit and still: auto exposure and probes drifting count as not settled.
+func _settle() -> void:
+	var drift: Array[Color] = [Color(0.2, 0.2, 0.5), Color(0.3, 0.3, 0.45), Color(0.4, 0.4, 0.4)]
+	_check(not Placement.settled(drift), "a drifting blue cast is not settled")
+	var still: Array[Color] = [Color(0.2, 0.2, 0.5), Color(0.4, 0.4, 0.4), Color(0.401, 0.4, 0.399), Color(0.4, 0.402, 0.4), Color(0.401, 0.4, 0.4)]
+	_check(Placement.settled(still), "three agreeing samples are settled")
+	var few: Array[Color] = [Color(0.4, 0.4, 0.4), Color(0.4, 0.4, 0.4)]
+	_check(not Placement.settled(few), "fewer samples than needed are not settled")
+	var none: Array[Color] = [Color(-1, -1, -1), Color(-1, -1, -1), Color(-1, -1, -1)]
+	_check(not Placement.settled(none), "no rendered frame is not settled")
+	var img := Image.create(32, 18, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.25, 0.5, 0.75))
+	var m := Placement.mean_color(img)
+	_check(absf(m.r - 0.25) < 0.01 and absf(m.b - 0.75) < 0.01, "the mean colour of a flat frame is its colour (%s)" % m)
+	_check(Placement.mean_color(null).r < 0.0, "a missing frame has no colour")
