@@ -87,6 +87,8 @@ var capture_fps := 0.0
 ## The burst actions pressed (released before) by this frame's drive, and the bursts this clip has had.
 var _pressed: Array[StringName] = []
 var _bursts := 0
+## The image the last [method _save] wrote, for the burst's flash check.
+var _saved_image: Image = null
 ## The weapon last asked for: what each REALMATCH_ARMS line reports by default.
 var _asked := ""
 
@@ -585,8 +587,9 @@ func _burst(item: String, clip: String, i: int, dir: String, me: Node) -> bool:
 	var shoot := func(k: int) -> void:
 		if headless:
 			return
-		var img := _save(sub, "b", k, root)
-		lumas.append(Burst.luma(img))
+		_saved_image = null
+		_save(sub, "b", k, root)
+		lumas.append(Burst.luma(_saved_image))
 		if FileAccess.file_exists("%s/b_%03d.jpg" % [sub, k]):
 			saved[0] += 1
 	var r: Dictionary = await Burst.capture(self, burst_frames, burst_fps, capture_fps, shoot)
@@ -613,14 +616,15 @@ func _until_ready(limit: float) -> bool:
 	return false
 
 
-## Saves [param view]'s frame as <dir>/<tag>_NNN.jpg and returns the image (null when the view has none).
-func _save(dir: String, tag: String, i: int, view: Viewport) -> Image:
+## Saves [param view]'s frame as <dir>/<tag>_NNN.jpg and keeps the image in [member _saved_image] (null when the view has
+## none). Returns nothing: games override it with that signature (FC's tools/real_match.gd), and a changed one is a parse error.
+func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
 	var img: Image = view.get_texture().get_image()
+	_saved_image = img
 	var path := "%s/%s_%03d.jpg" % [dir, tag, i]
 	if img == null or img.save_jpg(path, 0.9) != OK:
 		errors += 1
 		printerr("%s: cannot save %s" % [_tag(), path])
-	return img
 
 
 ## How big the player's body is next to a person: the behind-right and opponent cameras stand this many times further out. A game
