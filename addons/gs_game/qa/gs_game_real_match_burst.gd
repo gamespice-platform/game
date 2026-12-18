@@ -42,6 +42,46 @@ class Probe extends Node:
 		physics += delta
 
 
+## A one-frame flash (FC knife burst 2026-12-18: one frame of 36 was a whole grey/white screen at +200 ms): a frame whose mean
+## luminance (0-1) jumps at least this far from both neighbours, the same way, while they stay together. A swing, a cut or a
+## muzzle flash moves the mean a few hundredths a frame; that grey frame moved it 0.38.
+const FLASH_JUMP := 0.15
+## The size a frame is shrunk to before its mean luminance is taken (cheap, and blind to a small spark).
+const LUMA_SIZE := Vector2i(32, 18)
+
+
+## The mean luminance (Rec. 601, 0-1) of [param img], shrunk to [constant LUMA_SIZE]; -1 for an empty image.
+static func luma(img: Image) -> float:
+	if img == null or img.is_empty():
+		return -1.0
+	var small := img.duplicate() as Image
+	if small.is_compressed():
+		var _d := small.decompress()
+	small.convert(Image.FORMAT_RGB8)
+	small.resize(LUMA_SIZE.x, LUMA_SIZE.y, Image.INTERPOLATE_BILINEAR)
+	var sum := 0.0
+	for y in LUMA_SIZE.y:
+		for x in LUMA_SIZE.x:
+			var c := small.get_pixel(x, y)
+			sum += 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+	return sum / float(LUMA_SIZE.x * LUMA_SIZE.y)
+
+
+## The frames of [param lumas] that are a one-frame flash: brighter (or darker) than both neighbours by at least [param jump]. The
+## first and last frames have one neighbour and are never counted; a frame with no luminance (-1) is skipped with its neighbours.
+static func flashes(lumas: PackedFloat32Array, jump: float = FLASH_JUMP) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for k in range(1, lumas.size() - 1):
+		var a := lumas[k - 1]
+		var b := lumas[k]
+		var c := lumas[k + 1]
+		if a < 0.0 or b < 0.0 or c < 0.0:
+			continue
+		if (b - a >= jump and b - c >= jump) or (a - b >= jump and c - b >= jump):
+			out.append(k)
+	return out
+
+
 ## Whether [param action] is one whose press starts a burst.
 static func is_burst_action(action: StringName) -> bool:
 	var n := String(action)

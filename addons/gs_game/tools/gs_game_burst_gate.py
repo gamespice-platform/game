@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The first-person burst gate (docs/real-match.md "The first-person burst"): reads the REALMATCH_BURST lines a real-match capture
 printed (qa/gs_game_real_match_burst.gd: after a press of a burst clip, the first-person view at 60 fps) and fails when a burst
-has too few frames, spans too little game time to hold a swing, or has a gap over two steps or under half of one; and when a burst clip that was filmed
+has too few frames, spans too little game time to hold a swing, has a gap over two steps or under half of one, or has a one-frame
+full-screen flash (its "flash" frames: the mean luminance jumps from both neighbours, qa/gs_game_real_match_burst.gd flashes); and when a burst clip that was filmed
 (its REALMATCH_ROUTE line) has no burst at all. Deterministic, no LLM: gs_game_real_match.sh runs it after the capture.
   gs_game_burst_gate.py [--clips knife,...] [--min-frames N] [--min-span S] [--only ,item,] [--anims ,clip,] LOG...
 --clips: the burst clips (default knife); each one filmed must have at least one burst. --min-frames (default 30) and --min-span
@@ -55,6 +56,9 @@ def check(bursts, filmed, wanted, min_frames, min_span):
             why.append("span %.3f s < %.3f s" % (span, min_span))
         if gap > 2.0 / fps + 0.0001:
             why.append("a gap of %.4f s (over two %d fps steps)" % (gap, fps))
+        flash = r.get("flash") or []
+        if flash:
+            why.append("a one-frame full-screen flash at frame %s (mean luminance jumps from both neighbours)" % ",".join(str(k) for k in flash))
         low = float(r.get("gap_min", 0.0))
         if int(r.get("frames", 0)) > 1 and low < 0.5 / fps:
             why.append("a gap of %.4f s (under half a %d fps step: a near-duplicate frame)" % (low, fps))

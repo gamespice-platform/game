@@ -569,14 +569,18 @@ func _burst(item: String, clip: String, i: int, dir: String, me: Node) -> bool:
 	DirAccess.make_dir_recursive_absolute(sub)
 	var headless := DisplayServer.get_name() == "headless"
 	var saved := [0]
+	var lumas := PackedFloat32Array()
 	var shoot := func(k: int) -> void:
 		if headless:
 			return
-		_save(sub, "b", k, root)
+		var img := _save(sub, "b", k, root)
+		lumas.append(Burst.luma(img))
 		if FileAccess.file_exists("%s/b_%03d.jpg" % [sub, k]):
 			saved[0] += 1
 	var r: Dictionary = await Burst.capture(self, burst_frames, burst_fps, capture_fps, shoot)
-	var line := {"item": item, "clip": clip, "press": i, "action": String(_pressed[0]), "frames": r.frames, "saved": saved[0],
+	# A one-frame full-screen flash (a stray camera, an unlit level for a frame) is a defect the gate fails on, not a judge's call.
+	var flash := Array(Burst.flashes(lumas))
+	var line := {"item": item, "clip": clip, "press": i, "action": String(_pressed[0]), "frames": r.frames, "saved": saved[0], "flash": flash,
 		"want": burst_frames, "fps": burst_fps, "span": snappedf(r.span, 0.001), "physics_span": snappedf(r.physics_span, 0.001),
 		"gap_min": snappedf(r.gap_min, 0.0001), "gap_max": snappedf(r.gap_max, 0.0001), "scale": snappedf(r.scale, 0.0001),
 		"capture_fps": capture_fps, "dir": sub.get_file()}
@@ -597,12 +601,14 @@ func _until_ready(limit: float) -> bool:
 	return false
 
 
-func _save(dir: String, tag: String, i: int, view: Viewport) -> void:
+## Saves [param view]'s frame as <dir>/<tag>_NNN.jpg and returns the image (null when the view has none).
+func _save(dir: String, tag: String, i: int, view: Viewport) -> Image:
 	var img: Image = view.get_texture().get_image()
 	var path := "%s/%s_%03d.jpg" % [dir, tag, i]
-	if img.save_jpg(path, 0.9) != OK:
+	if img == null or img.save_jpg(path, 0.9) != OK:
 		errors += 1
 		printerr("%s: cannot save %s" % [_tag(), path])
+	return img
 
 
 ## How big the player's body is next to a person: the behind-right and opponent cameras stand this many times further out. A game
