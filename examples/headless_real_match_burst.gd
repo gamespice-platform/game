@@ -1,7 +1,7 @@
 extends Node
 
 ## Real-match's first-person burst (qa/gs_game_real_match_burst.gd): a 0.36 s swing driven by _process(delta) is filmed as a 60 fps
-## filmstrip, on a fast run and on a run of slow (50 ms) frames, as the GPU boxes' fixed 5 fps capture is: at least 30 of 36 frames, at
+## filmstrip, on a fast run and on a run of slow (50 ms) frames, as a capture whose frames are slower than the burst fps is (the GPU boxes run a fixed 60 fps, so there the scale is 1): at least 30 of 36 frames, at
 ## least 18 inside the swing, phases strictly rising, an even 1/60 s gap, and the time scale and physics step cap put back after.
 
 const Burst := preload("res://addons/gs_game/qa/gs_game_real_match_burst.gd")
@@ -52,7 +52,7 @@ func _pure() -> void:
 		"a press of fire, reload or bash starts a burst")
 	_check(not Burst.is_burst_action(&"arena_aim") and not Burst.is_burst_action(&"jump"), "aim and jump do not")
 	_check(Burst.scale_for(1.0 / 60.0, 0.005) == 1.0, "a fast frame is not sped up")
-	_check(is_equal_approx(Burst.scale_for(1.0 / 60.0, 0.2), 1.0 / 12.0), "a 5 fps frame is slowed to one 60 fps step")
+	_check(is_equal_approx(Burst.scale_for(1.0 / 60.0, 0.2), 1.0 / 12.0), "a 0.2 s frame is slowed to one 60 fps step")
 	_check(Burst.scale_for(0.01, 1e9) > 0.0, "the time scale is never 0")
 	const RM := preload("res://addons/gs_game/qa/gs_game_real_match.gd")
 	var rm: SceneTree = RM.new()

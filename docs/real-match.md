@@ -10,7 +10,7 @@ run GPU captures as gamedev: christian has no gpu-laptop key; check `gpu.sh queu
 | --- | --- |
 | `tools/real_match.gd` | `extends GSGameRealMatch`; overrides only the hooks below |
 | `tools/real_match.sh` | `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_real_match.sh" "$@"` |
-| `tools/real_match_shot.sh` | `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_visual_qa_shot.sh" --script tools/real_match.gd --out screenshots/real_match --fps 5 --keep '^REALMATCH \|real_match:' -- "$@"` (gpu.sh runs only a game's `tools/*.sh`) |
+| `tools/real_match_shot.sh` | `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_visual_qa_shot.sh" --script tools/real_match.gd --out screenshots/real_match --fps 5 --keep '^REALMATCH \|real_match:' -- "$@"` (gpu.sh runs only a game's `tools/*.sh`). The `--fps 5` is overridden: `gs_game_visual_qa.sh` passes `--fps 60` after the `--` and the last one wins, so captures run at a fixed 60 fps |
 | `tools/real_match.conf` | `REAL_MATCH_CLIPS` (default clips, `play` when the game has no weapons), `REAL_MATCH_NAME`, `REAL_MATCH_REPOS`, `REAL_MATCH_ASSET_PACK`, `REAL_MATCH_HUD=1` when the capture prints `REALMATCH` lines |
 
 ## Hooks
@@ -29,7 +29,7 @@ Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window i
 
 ## The first-person burst
 
-One frame a press (about 4 a second) shows a 0.36 s knife swing as a single still, and the judge called it "a pose" or "a flip" (FC footage, 2026-12-17). So on the first press of a burst action (`fire`, `reload`, `bash`, `melee`, `attack`, matched by suffix) in a burst clip, the capture films the next `--burst-frames` (36) frames at `--burst-fps` (60) of game time into `_frames/<clip>/burst_NNN/b_NNN.jpg` plus `burst.json`, up to `--burst-count` (2) presses a clip. It does this by setting `Engine.time_scale` so one drawn frame is one burst step (`qa/gs_game_real_match_burst.gd`); physics runs scaled too, and both the time scale and `max_physics_steps_per_frame` are restored. The swing replaces the melee wait for that frame.
+One frame a press (about 4 a second) shows a 0.36 s knife swing as a single still, and the judge called it "a pose" or "a flip" (FC footage, 2026-12-17). So on the first press of a burst action (`fire`, `reload`, `bash`, `melee`, `attack`, matched by suffix) in a burst clip, the capture films the next `--burst-frames` (36) frames at `--burst-fps` (60) of game time into `_frames/<clip>/burst_NNN/b_NNN.jpg` plus `burst.json`, up to `--burst-count` (2) presses a clip. It does this by setting `Engine.time_scale` so one drawn frame is one burst step (`qa/gs_game_real_match_burst.gd`); at the fixed 60 fps the scale is 1 and every drawn frame is a step; on a slower run (a fixed fps below 60, or unfixed) physics runs scaled too, and both the time scale and `max_physics_steps_per_frame` are restored. The swing replaces the melee wait for that frame.
 
 - Clips: `--burst-clips` (default `knife`; `all`; `none` turns it off), or the `_is_burst_clip(me, clip)` hook. `gs_game_real_match.sh` takes `--burst-clips`/`REAL_MATCH_BURST_CLIPS` and passes `--burst-count|--burst-frames|--burst-fps` through.
 - Each burst prints `REALMATCH_BURST {...}` (frames, saved, span, gap_min, gap_max, scale). `tools/gs_game_burst_gate.py` fails the run when a burst has fewer than 30 frames, fewer saved than shot, a span under 0.45 s, a gap over two steps, or a filmed burst clip has no burst.

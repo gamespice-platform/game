@@ -2,14 +2,15 @@ extends RefCounted
 
 ## The real match's first-person burst (docs/real-match.md#the-first-person-burst): after a press of a burst clip, the first-person view is
 ## shot at --burst-fps (60) for --burst-frames frames of game time, so a 0.36 s knife swing is a filmstrip of about 22 frames and not one
-## still. The capture runs at a fixed fps (5 on the GPU boxes: 0.2 s of game time a frame), so for the burst the engine's time is slowed
+## still. The capture runs at a fixed 60 fps (the outer visual_qa script's --fps 60 overrides the wrapper's --fps 5), so a drawn frame is
+## already one burst step; when frames are slower than that (an unfixed run, or a fixed fps below the burst fps) the engine's time is slowed
 ## (Engine.time_scale) until a drawn frame is one burst step; on a fast box (headless) frames are skipped until a step has passed. Physics
 ## follows the scaled delta (a fixed-fps run has no step cap; an unfixed one gets its cap raised), and both are put back after.
 ## Preloaded by path (no class_name: a new one breaks every consumer until it is re-imported). Tool-only: no API level.
 
 const FPS := 60
 const FRAMES := 36
-## Presses per clip that get a burst (the first ones): two knife swings are 72 frames, about 15 s of capture at 5 fps.
+## Presses per clip that get a burst (the first ones): two knife swings are 72 frames, about 1.2 s of capture at the fixed 60 fps.
 const COUNT := 2
 ## Action names a press of which starts a burst (by suffix): the family's fire, and FC's reload and bash.
 const ACTIONS: Array[String] = ["fire", "reload", "bash", "melee", "attack"]
