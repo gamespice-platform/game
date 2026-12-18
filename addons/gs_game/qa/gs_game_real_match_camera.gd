@@ -223,3 +223,117 @@ static func body_rids(me: Node) -> Array[RID]:
 	for c: Node in me.find_children("*", "CollisionObject3D", true, false):
 		out.append((c as CollisionObject3D).get_rid())
 	return out
+
+
+## The opponent camera's front hemisphere: at most this many degrees of heading from the way the player faces, and at most this many above
+## the horizontal (real-match judges saw it behind the player, against a wall, and overhead looking straight down: launcher, lmg, revolver D5).
+const FRONT_YAW := 70.0
+const FRONT_ELEVATION := 35.0
+## The front spots: distances (metres, times the body scale) tried far to near, and headings off straight ahead (degrees) tried in order,
+## all at eye height, then one raised spot at the far distance. Every one lies in the hemisphere above; none is behind or overhead.
+const FRONT_DISTANCES: Array[float] = [3.5, 2.6, 1.9, 1.4]
+const FRONT_YAWS: Array[float] = [0.0, 25.0, -25.0, 50.0, -50.0, 70.0, -70.0]
+const FRONT_EYE := 1.6
+const FRONT_HIGH := 2.6
+## The room a player needs ahead of the muzzle before filming starts (metres, times the body scale); a wall nearer presses the gun into it.
+const CLEAR_AHEAD := 1.2
+## A frame's mean colour may move this much per channel between samples and the view still counts as settled (auto exposure, a reflection
+## probe or sky not ready yet drifts further), and how many samples in a row must agree.
+const SETTLE_TOLERANCE := 0.008
+const SETTLE_SAMPLES := 3
+
+
+## The unit horizontal direction a view yaw faces (the yaw is about +Y, as real-match's _view_yaw gives it).
+static func facing(yaw: float) -> Vector3:
+	return Basis(Vector3.UP, yaw) * Vector3(0.0, 0.0, -1.0)
+
+
+## Whether the offset [param off] from the player lies in the front hemisphere of a player facing [param yaw]: within [param max_yaw] degrees of
+## his heading and no more than [param max_elev] degrees above the horizontal. An offset straight overhead has no heading, so it is not in front.
+static func in_front(off: Vector3, yaw: float, max_yaw: float = FRONT_YAW + 0.5, max_elev: float = FRONT_ELEVATION) -> bool:
+	var flat := Vector3(off.x, 0.0, off.z)
+	if flat.length() < 0.05:
+		return false
+	var f := facing(yaw)
+	if rad_to_deg(flat.normalized().angle_to(f)) > max_yaw:
+		return false
+	return rad_to_deg(elevation(off)) <= max_elev
+
+
+## The candidate spots for the opponent camera of a player standing at [param feet] facing [param yaw], all in his front hemisphere.
+static func front_spots(feet: Vector3, yaw: float, scale: float = 1.0) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var turn := Basis(Vector3.UP, yaw)
+	for d in FRONT_DISTANCES:
+		for y in FRONT_YAWS:
+			out.append(feet + Vector3(0.0, FRONT_EYE * scale, 0.0) + turn * Basis(Vector3.UP, deg_to_rad(y)) * Vector3(0.0, 0.0, -d * scale))
+	out.append(feet + Vector3(0.0, FRONT_HIGH * scale, 0.0) + turn * Vector3(0.0, 0.0, -FRONT_DISTANCES[0] * scale))
+	return out
+
+
+## The opponent spot: the best of [method front_spots] by [method choose] (a whole, roomy arm first, then shorter ones; when none is
+## clear the first or longest, which is still in front), last frame's offset [param prev_off] kept only while it is itself in front of
+## the current facing. {"at", "index", "clear", "length"}; "at" is always within the front hemisphere of [param target].
+static func front_pick(me: Node3D, target: Vector3, feet: Vector3, yaw: float, scale: float, prev_off: Vector3, keep_angle: float) -> Dictionary:
+	var spots := front_spots(feet, yaw, scale)
+	var prev := prev_off if prev_off != Vector3.INF and in_front(prev_off, yaw) else Vector3.INF
+	return choose(me, target, spots, 1.0 * scale, prev, keep_angle)
+
+
+## Whether a horizontal ray from [param from] along [param dir] runs at least [param need] metres before it meets a collider.
+static func clear_ahead(space: PhysicsDirectSpaceState3D, from: Vector3, dir: Vector3, need: float, exclude: Array[RID]) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir.normalized() * need)
+	q.exclude = exclude
+	return space.intersect_ray(q).is_empty()
+
+
+## The horizontal heading nearest [param forward] (of [param count] round the player) with [param need] metres of open ground ahead of
+## [param from]; with none, the one with the most room. Used to turn a player off the wall he spawned against.
+static func open_heading(space: PhysicsDirectSpaceState3D, from: Vector3, forward: Vector3, need: float, exclude: Array[RID], count: int = 16) -> Vector3:
+	var best := forward
+	var best_angle := INF
+	var longest := -1.0
+	var longest_dir := forward
+	for k in count:
+		var d := Basis(Vector3.UP, TAU * float(k) / float(count)) * forward
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * need * 3.0)
+		q.exclude = exclude
+		var hit := space.intersect_ray(q)
+		var free := need * 3.0 if hit.is_empty() else from.distance_to(hit.position as Vector3)
+		if free > longest:
+			longest = free
+			longest_dir = d
+		if free >= need and absf(forward.angle_to(d)) < best_angle:
+			best_angle = absf(forward.angle_to(d))
+			best = d
+	return best if best_angle < INF else longest_dir
+
+
+## A frame's mean colour, from a copy shrunk to a handful of pixels (so a bright lamp or a dark corner does not decide it).
+static func mean_color(img: Image) -> Color:
+	if img == null or img.is_empty():
+		return Color(-1.0, -1.0, -1.0)
+	var small := img.duplicate() as Image
+	small.resize(8, 5, Image.INTERPOLATE_BILINEAR)
+	var sum := Color(0, 0, 0, 0)
+	for y in small.get_height():
+		for x in small.get_width():
+			var c := small.get_pixel(x, y)
+			sum += Color(c.r, c.g, c.b, 0.0)
+	var n := float(small.get_width() * small.get_height())
+	return Color(sum.r / n, sum.g / n, sum.b / n)
+
+
+## Whether the last [param need] colours of [param history] agree within [param tol] per channel: the scene is lit and still (auto exposure,
+## the sky and reflection probes have caught up). A colour with a negative channel is no sample (no renderer): never settled by itself.
+static func settled(history: Array[Color], tol: float = SETTLE_TOLERANCE, need: int = SETTLE_SAMPLES) -> bool:
+	if history.size() < need:
+		return false
+	var tail := history.slice(history.size() - need)
+	for c in tail:
+		if c.r < 0.0:
+			return false
+	for i in range(1, tail.size()):
+		if absf(tail[i].r - tail[i - 1].r) > tol or absf(tail[i].g - tail[i - 1].g) > tol or absf(tail[i].b - tail[i - 1].b) > tol:
+			return false
+	return true
