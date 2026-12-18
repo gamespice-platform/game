@@ -212,6 +212,15 @@ func _cameras() -> void:
 	_check(not bool(pick.get("kept", false)), "a previous spot the wall pulls in is not kept (%s)" % pick)
 	pick = Placement.choose(me, target, [Vector3(3, 1.5, 0)] as Array[Vector3], 1.2, Vector3(-3, 0.4, 0))
 	_check(not bool(pick.get("kept", false)), "a previous spot on the far side of a turn is not kept (%s)" % pick)
+	# A spot raised once (the opponent at OPPONENT_HIGH, above-behind) is let go of when the low spot is clear again: real-match
+	# judges saw the opponent camera stay overhead for half a clip (FC lane B, launcher D5, smg D5, 2026-12-18).
+	pick = Placement.choose(me, target, fresh, 1.2, Vector3(0, 2.0, -3))
+	_check(not bool(pick.get("kept", false)) and int(pick.index) == 0, "a previous spot raised over the first is not kept (%s)" % pick)
+	# The opponent keeps a narrower heading: one kept past it while the player turned ended up beside or behind him (shotgun D4).
+	pick = Placement.choose(me, target, fresh, 1.2, Vector3(0, 0.4, -3), 0.9)
+	_check(not bool(pick.get("kept", false)), "a narrower keep angle lets go of a spot a quarter turn off (%s)" % pick)
+	pick = Placement.choose(me, target, fresh, 1.2, Vector3(2.4, 0.4, -1.8), 0.9)
+	_check(bool(pick.get("kept", false)), "and still keeps one inside it (%s)" % pick)
 	_check(Placement.heading_angle(Vector3(1, 0, 0), Vector3(0, 5, 1)) > 1.5, "heading_angle looks from above")
 	wall.free()
 	var head := MeshInstance3D.new()
