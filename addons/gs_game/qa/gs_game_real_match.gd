@@ -184,9 +184,15 @@ func _is_melee(_me: Node, clip: String) -> bool:
 	return melee_clips.has(clip)
 
 
-## The seconds to wait between the fire press and the first-person shot: [param wait] for a melee clip, else none; never negative.
-static func melee_delay(is_melee: bool, wait: float) -> float:
-	return maxf(wait, 0.0) if is_melee else 0.0
+## Multiples of the melee wait per frame: a fixed wait caught every swing at its raised peak, so a 4 fps sheet read as a knife parked
+## high for seconds (FC knife round 5). Frame [param i] waits [param wait] times PHASES[i % size], spreading the samples over the whole swing.
+const MELEE_PHASES: Array[float] = [1.0, 2.0, 3.0, 0.5, 4.0, 1.5]
+
+
+## The seconds to wait between the fire press and the first-person shot of frame [param i]: [param wait] scaled by that frame's phase for
+## a melee clip, else none; never negative.
+static func melee_delay(is_melee: bool, wait: float, i: int = 0) -> float:
+	return maxf(wait, 0.0) * MELEE_PHASES[posmod(i, MELEE_PHASES.size())] if is_melee else 0.0
 
 
 ## Whether [param clip] gets a first-person burst after its presses. Default: it is in [member burst_clips], or that holds "all"; a
@@ -551,7 +557,7 @@ func _clip(item: String, clip: String) -> void:
 		_pressed.clear()
 		_drive(me, i)
 		# A burst films the swing itself, so this frame's shot need not wait for it.
-		var swing := 0.0 if await _burst(item, clip, i, dir, me) else melee_delay(_is_melee(me, clip), melee_wait)
+		var swing := 0.0 if await _burst(item, clip, i, dir, me) else melee_delay(_is_melee(me, clip), melee_wait, i)
 		if swing > 0.0:
 			await _seconds(swing)
 		_frame_yaw = _view_yaw(me as Node3D)
