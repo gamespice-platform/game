@@ -27,6 +27,15 @@ Frames: `<out>/<map>_<mode>_<tier>/_frames/<clip>/{f,t,o}_NNN.jpg`: the window i
 
 **Melee clips**: a swing is still on its first frames one frame after the press, so the first-person shot of a melee clip (`--melee-clips`, default `knife`; or the `_is_melee(me, clip)` hook) waits `--melee-wait` seconds (default 0.12, 0 turns it off, no upper limit) after the inputs are driven. Before this the frame caught the hand at rest and the judge reported "the knife never attacks".
 
+## The first-person burst
+
+One frame a press (about 4 a second) shows a 0.36 s knife swing as a single still, and the judge called it "a pose" or "a flip" (FC footage, 2026-12-17). So on the first press of a burst action (`fire`, `reload`, `bash`, `melee`, `attack`, matched by suffix) in a burst clip, the capture films the next `--burst-frames` (36) frames at `--burst-fps` (60) of game time into `_frames/<clip>/burst_NNN/b_NNN.jpg` plus `burst.json`, up to `--burst-count` (2) presses a clip. It does this by setting `Engine.time_scale` so one drawn frame is one burst step (`qa/gs_game_real_match_burst.gd`); physics runs scaled too, and both the time scale and `max_physics_steps_per_frame` are restored. The swing replaces the melee wait for that frame.
+
+- Clips: `--burst-clips` (default `knife`; `all`; `none` turns it off), or the `_is_burst_clip(me, clip)` hook. `gs_game_real_match.sh` takes `--burst-clips`/`REAL_MATCH_BURST_CLIPS` and passes `--burst-count|--burst-frames|--burst-fps` through.
+- Each burst prints `REALMATCH_BURST {...}` (frames, saved, span, gap_min, gap_max, scale). `tools/gs_game_burst_gate.py` fails the run when a burst has fewer than 30 frames, fewer saved than shot, a span under 0.45 s, a gap over two steps, or a filmed burst clip has no burst.
+- The shot tool makes `<clip>_burst<P>_sheet.png` (6 columns, each cell labelled with the ms since the press), and the judge copies and reads it as a 60 fps filmstrip to rate the motion.
+- Suite: `examples/headless_real_match_burst.tscn`.
+
 ## Arms gate
 
 Two real-match defects passed every LLM judge because a capture held one weapon for one clip: arms that grew a little on every weapon swap until a glove filled the screen (FC's derringer, slot 2), and a giant glove over half the view with the LMG. The arms gate is a deterministic check that runs on every first-person frame, before any judge sees a frame (`qa/gs_game_arms_gate.gd`, run by `qa/gs_game_real_match_arms.gd`).

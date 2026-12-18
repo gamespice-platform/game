@@ -8,11 +8,15 @@
 #   REAL_MATCH_ASSET_PACK=fc-weapons       judge --asset-pack (optional)
 #   REAL_MATCH_HUD=1                       the capture prints REALMATCH lines that must all be ok (default 0)
 #   REAL_MATCH_SOAK=24                     swaps in the weapon-swap soak clip, swap_soak (default 0: none; the arms gate needs >= 20)
+#   REAL_MATCH_BURST_CLIPS=knife,sniper    clips whose first presses get a 60 fps first-person burst (default: the capture's, knife;
+#                                          "none" turns it off); each burst becomes <clip>_burst<P>_sheet.png for the judge
 # Every first-person frame is measured by the arms gate (docs/real-match.md, "Arms gate"); any frame over a limit fails the run
-# before any judge, and the soak clip is gated by it alone (no judge).
+# before any judge, and the soak clip is gated by it alone (no judge). Every burst clip filmed must have whole bursts (gs_game_burst_gate.py:
+# >= 30 frames over >= 0.45 s of game time) or the run fails before any judge too.
 # Run as gamedev from the checkout or a ~/wt worktree:
 #   tools/real_match.sh [--maps a,b] [--map-count 2] [--modes m,m] [--tiers default,low] [--weapons w,w] [--bots N] [--poi x,y,z|NAME[#N]]
-#        [--local-packs DIR] [--soak N] [--soak-seed N] [--no-capture] [--no-judge] [--review KEY]
+#        [--local-packs DIR] [--soak N] [--soak-seed N] [--burst-clips c,c|none] [--burst-count N] [--burst-frames N] [--burst-fps N]
+#        [--no-capture] [--no-judge] [--review KEY]
 # --local-packs DIR is copied to ./local_packs (gitignored, so the GPU box's sync carries it); the game's capture mounts each <id>/.
 # Exit: 0 every capture clean and every verdict production ready, 1 otherwise.
 set -uo pipefail
@@ -22,7 +26,7 @@ out=screenshots/real_match
 # Clips play at 4 fps (30 frames of ~0.3 s game time each = about 7 s of play), 1280x720 so the HUD text is legible after the judge's downscale.
 cap=(--encode-fps 4 --size 1280x720) capture=1 judge=1 review= clips=${REAL_MATCH_CLIPS:-play}
 name=${REAL_MATCH_NAME:-the game client}
-soak=${REAL_MATCH_SOAK:-0} seed=0
+soak=${REAL_MATCH_SOAK:-0} seed=0 bursts=${REAL_MATCH_BURST_CLIPS:-knife}
 while (($#)); do
   case $1 in
     --maps | --map-count | --modes | --tiers | --poi | --bots) cap+=("$1=$2"); shift 2 ;;
@@ -32,6 +36,8 @@ while (($#)); do
       rm -rf local_packs && mkdir local_packs && cp -a "$2"/. local_packs/ || exit 2
       cap+=("$1=local_packs"); shift 2 ;;
     --soak) soak=$2; shift 2 ;;
+    --burst-clips) bursts=$2; shift 2 ;;
+    --burst-count | --burst-frames | --burst-fps) cap+=("$1=$2"); shift 2 ;;
     --soak-seed) seed=$2; shift 2 ;;
     --no-capture) capture=0; shift ;;
     --no-judge) judge=0; shift ;;
@@ -45,6 +51,8 @@ if ((soak > 0)); then
   ((seed == 0)) || cap+=("--soak-seed=$seed")
   clips+=,swap_soak
 fi
+[[ $bursts == none ]] && bursts=
+cap+=("--burst-clips=$bursts")
 if ((capture)); then
   bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/real_match_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=1
 fi
@@ -60,6 +68,8 @@ fi
 min=()
 ((soak > 0)) && min=(--soak-min "$((soak < 20 ? soak : 20))")
 python3 addons/gs_game/tools/gs_game_arms_gate.py "${min[@]}" "$log" || rc=1
+# The burst gate: every burst clip filmed has whole 60 fps bursts of its presses (the judge rates the swing from their sheets).
+[[ -z $bursts ]] || python3 addons/gs_game/tools/gs_game_burst_gate.py --clips "$bursts" "$log" || rc=1
 ((judge)) || exit "$rc"
 extra=()
 [[ -n ${REAL_MATCH_REPOS:-} ]] && extra+=(--repos "$REAL_MATCH_REPOS")

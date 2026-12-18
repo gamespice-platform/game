@@ -14,10 +14,12 @@
 # Everything after -- goes to the capture script; --out, --fps and --clip-dir there override the ones above (--clips there
 # is the capture's clip-name filter).
 # Frames: <out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg (a fp_<clip> folder name also works). Output per clip:
-# <out>/<item>/<clip>_{fp,tp,op}_sheet.png and <clips>/<item>__<clip>.mp4.
+# <out>/<item>/<clip>_{fp,tp,op}_sheet.png and <clips>/<item>__<clip>.mp4. A first-person burst (docs/real-match.md#the-first-person-burst)
+# in <clip>/burst_<P>/b_NNN.jpg with its burst.json ({"fps": N}) becomes <out>/<item>/<clip>_burst<P>_sheet.png: every frame, labelled with
+# its index and the seconds since the press, --burst-cell PX wide (default 320), --burst-cols (default 6) to a row.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-script= out=screenshots/visual_qa clips= fps=60 enc= size=960x540 rate=15 cell=240 cols=8 keep= limit=3300
+script= out=screenshots/visual_qa clips= fps=60 enc= size=960x540 rate=15 cell=240 cols=8 keep= limit=3300 bcell=320 bcols=6
 while (($#)); do
   case $1 in
     --script) script=$2; shift 2 ;;
@@ -29,6 +31,8 @@ while (($#)); do
     --sheet-rate) rate=$2; shift 2 ;;
     --cell) cell=$2; shift 2 ;;
     --cols) cols=$2; shift 2 ;;
+    --burst-cell) bcell=$2; shift 2 ;;
+    --burst-cols) bcols=$2; shift 2 ;;
     --keep) keep=$2; shift 2 ;;
     --timeout) limit=$2; shift 2 ;;
     --) shift; break ;;
@@ -50,7 +54,7 @@ for ((i = 0; i < ${#pass[@]}; i++)); do
 done
 [[ -n $script && -f $script ]] || { echo "gs_game_visual_qa_shot.sh: --script names no file: '$script'" >&2; exit 2; }
 enc=${enc:-$fps}
-for v in fps enc rate cell cols limit; do
+for v in fps enc rate cell cols limit bcell bcols; do
   [[ ${!v} =~ ^[0-9]+$ ]] || { echo "gs_game_visual_qa_shot.sh: --$v must be a whole number, not ${!v}" >&2; exit 2; }
 done
 ((fps >= 1 && rate >= 1 && cell >= 16 && cols >= 1)) || { echo "gs_game_visual_qa_shot.sh: --fps, --sheet-rate and --cols must be at least 1, --cell at least 16" >&2; exit 2; }
@@ -81,7 +85,7 @@ fi
 keep=${keep//\\|/|}
 xvfb-run -a -s "-screen 0 ${size}x24" "${run[@]}" "${GODOT:-godot}" --path . --resolution "$size" --fixed-fps "$fps" \
   --script "$script" -- --out="$out" --fps="$fps" "${rest[@]}" 2>&1 \
-  | grep -E "^VISUALQA|^REALMATCH_ROUTE |^REALMATCH_ARMS |SCRIPT ERROR|ERROR: .*visual_qa|^visual_qa: ${keep:+|$keep}" || rc=$?
+  | grep -E "^VISUALQA|^REALMATCH_ROUTE |^REALMATCH_ARMS |^REALMATCH_BURST |SCRIPT ERROR|ERROR: .*visual_qa|^visual_qa: ${keep:+|$keep}" || rc=$?
 # A sheet cell every fps/rate frames (every frame when fps <= rate), cols to a row, each labelled with frame index and time.
 every=$((enc / rate))
 ((every >= 1)) || every=1
@@ -113,6 +117,18 @@ for d in "$out"/*/_frames/*/; do
   [[ -e $d/t_000.jpg ]] && sheet "$d/t_%03d.jpg" "$n" "$item/${name}_tp_sheet.png"
   [[ -e $d/o_000.jpg ]] && sheet "$d/o_%03d.jpg" "$n" "$item/${name}_op_sheet.png"
   clip "$d" "$clips/$(basename "$item")__${name}.mp4"
+  # Each first-person burst: one sheet of every frame at the burst's own fps, so the label is the game time since the press.
+  for b in "$d"/burst_*/; do
+    [[ -e ${b}b_000.jpg ]] || continue
+    b=${b%/}
+    bn=$(find "$b" -name 'b_*.jpg' | wc -l)
+    bfps=$(sed -n 's/.*"fps":\([0-9]*\).*/\1/p' "$b/burst.json" 2> /dev/null)
+    bfps=${bfps:-60}
+    brows=$(((bn + bcols - 1) / bcols))
+    ffmpeg -y -loglevel error -framerate "$bfps" -start_number 0 -i "$b/b_%03d.jpg" -vf \
+      "scale=$bcell:-2,drawtext=text='$name +%{eif\:(n+1)*1000/$bfps\:d} ms  #%{n}':x=4:y=4:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.6,tile=${bcols}x${brows}:padding=2" \
+      -frames:v 1 "$item/${name}_burst${b##*burst_}_sheet.png" || echo "VISUALQA_SHEET failed: $item/${name}_burst${b##*burst_}_sheet.png"
+  done
 done
 rm -rf "$out"/*/_frames
 # the judge reads these as another user: sheets and clips must be world-readable

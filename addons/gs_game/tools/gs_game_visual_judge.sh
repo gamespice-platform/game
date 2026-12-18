@@ -258,6 +258,9 @@ decide whether this clip would ship in a modern FPS (CS:S, CS2, Valorant, Apex).
    reconstruct a name from the stills table: its labels are not file names). That is every image at full size: every still,
    every burst (consecutive frames: look for pops, teleports, hands leaving the gun between neighbours), every focus
    close-up, and delta_strip.jpg${3:+ and every *_sheet.png}. Each image needs its own Read call; the tool checks. Do not skip any; do not read anything outside this directory except the rubric.
+   A *_burst*_sheet.png is a 60 fps first-person filmstrip from one weapon press (labels: ms after the press). Judge the
+   motion from it, cell by cell: wind-up, arc, contact, recovery, and timing. A single pose or a jump between neighbours is a
+   motion defect.
    There are no metrics and no author notes on purpose: judge only what you see.
 3. Write ./verdict.json (and nothing else) in ONE Write call, to the rubric's schema for subject "$1" (item "$2"):
    - "looked_at": the file name of every image you read, in the order you read them.
@@ -520,7 +523,7 @@ while :; do
       # the judge saw no contact sheet (2026-12-15). Every file of the pack must be world-readable.
       chmod -R a+rX "$dir" 2> /dev/null || true
       shopt -s nullglob; allimgs=("$dir"/*.jpg "$dir"/*.png); shopt -u nullglob
-      { echo "files to read (EXACT names, one Read call each, at full size; every one needs an entry in frames and looked_at; sheets are contact sheets of the clip):"
+      { echo "files to read (EXACT names, one Read call each, at full size; every one needs an entry in frames and looked_at; sheets are contact sheets of the clip; *_burst*_sheet.png is a 60 fps filmstrip of one press, read it for motion):"
         for s in "${allimgs[@]}"; do echo "  $(basename "$s")"; done; } >> "$dir/pack.txt"
       # Every pack image is hashed after the sheets are in (the judge must Read each one).
       (cd "$dir" && sha256sum -- *.jpg *.png 2> /dev/null > images.sha256)

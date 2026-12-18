@@ -10,7 +10,8 @@ The tool is `addons/gs_game/tools/gs_game_visual_judge.sh` ([visual-qa.md](visua
 2. Each still is the clip's cameras side by side: first person, behind-right (a teammate), and the opponent in front. Judge every camera. If a camera is missing, that is a `missing` defect.
 3. The delta strip shows how much each frame changed from the one before: bright means motion. A lone bright cell is a pop. A dark run in the middle of an action is a freeze. A bright first or last cell on a loop is a seam.
 4. A **burst** (`burst_N_fA-B.jpg`) is five consecutive frames, top to bottom: compare each frame with its neighbour. A part that jumps, grows, vanishes or leaves a hand between two neighbours is a `motion` defect even when every still looks fine. A **focus** image (`focus_camC_*.jpg`) is one camera cropped and doubled: judge small parts there (magazine against the magwell, fingers on the grip and fore-end).
-5. For each frame, write what you see, even when it is fine. Name the defect and where it is in the frame ("left third, the magazine").
+5. A **first-person burst sheet** (`*_burst<P>_sheet.png`) is a 60 fps filmstrip of one press (a knife swing, a reload), read left to right, top to bottom; each cell is labelled with the ms since the press. Rate the motion from it: a wind-up, an arc through several cells, a contact, a recovery, and timing that matches the weapon. A swing shown as one pose, or a part that jumps between neighbouring cells, is a `motion` defect.
+6. For each frame, write what you see, even when it is fine. Name the defect and where it is in the frame ("left third, the magazine").
 
 ## Categories
 

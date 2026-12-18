@@ -36,6 +36,7 @@ const FULL_TURN := 90.0
 const Route := preload("gs_game_real_match_route.gd")
 const Placement := preload("gs_game_real_match_camera.gd")
 const Arms := preload("gs_game_real_match_arms.gd")
+const Burst := preload("gs_game_real_match_burst.gd")
 ## The weapon-swap soak's clip name.
 const SOAK_CLIP := Arms.SOAK_CLIP
 ## The client properties the default view-model hooks read (the family's names).
@@ -75,6 +76,17 @@ var soak_seed := 0
 var melee_wait := MELEE_WAIT
 var melee_clips: PackedStringArray = PackedStringArray(MELEE_CLIPS)
 var _arms: Arms = Arms.new(self)
+## The first-person burst (gs_game_real_match_burst.gd): the clips that get one (default: the melee clips; "all"; empty: none), how many
+## presses per clip, frames per burst and their fps (--burst-clips, --burst-count, --burst-frames, --burst-fps). --fps is the run's fixed fps
+## (the shot script passes it; 0: measured).
+var burst_clips: PackedStringArray = PackedStringArray(MELEE_CLIPS)
+var burst_count := Burst.COUNT
+var burst_frames := Burst.FRAMES
+var burst_fps := Burst.FPS
+var capture_fps := 0.0
+## The burst actions pressed (released before) by this frame's drive, and the bursts this clip has had.
+var _pressed: Array[StringName] = []
+var _bursts := 0
 ## The weapon last asked for: what each REALMATCH_ARMS line reports by default.
 var _asked := ""
 
@@ -176,6 +188,12 @@ static func melee_delay(is_melee: bool, wait: float) -> float:
 	return maxf(wait, 0.0) if is_melee else 0.0
 
 
+## Whether [param clip] gets a first-person burst after its presses. Default: it is in [member burst_clips], or that holds "all"; a
+## game's action clip (<weapon>@<action>) also when its weapon is named.
+func _is_burst_clip(_me: Node, clip: String) -> bool:
+	return burst_clips.has("all") or burst_clips.has(clip) or (clip.contains("@") and burst_clips.has(clip.get_slice("@", 0)))
+
+
 ## Whether [param me] is still in the state [method _arm] left it (alive, same weapon).
 func _armed(me: Node, _clip: String) -> bool:
 	return me != null and is_instance_valid(me) and _alive(me) and me == client.get("player")
@@ -239,6 +257,8 @@ func _drive_inputs(i: int) -> void:
 func _hold(action: StringName, on: bool) -> void:
 	if not InputMap.has_action(action):
 		return
+	if on and not Input.is_action_pressed(action) and Burst.is_burst_action(action) and not _pressed.has(action):
+		_pressed.append(action)
 	if on:
 		Input.action_press(action)
 	else:
@@ -252,6 +272,7 @@ func _release_inputs() -> void:
 		if n.begins_with("gs_fps_") or n.ends_with("fire"):
 			Input.action_release(action)
 	_route.reset()
+	_pressed.clear()
 
 
 ## The games' view toggle shouts "first person"/"third person" on the HUD; clears it so it is not in the next frame.
@@ -359,6 +380,11 @@ func _initialize() -> void:
 			"--local-packs": local_packs = next
 			"--melee-wait": melee_wait = next.to_float()
 			"--melee-clips": melee_clips = next.split(",", false)
+			"--burst-clips": burst_clips = next.split(",", false)
+			"--burst-count": burst_count = next.to_int()
+			"--burst-frames": burst_frames = next.to_int()
+			"--burst-fps": burst_fps = next.to_int()
+			"--fps": capture_fps = next.to_float()
 			"--soak": soak = next.to_int()
 			"--soak-seed": soak_seed = next.to_int()
 			"--poi":
@@ -486,6 +512,7 @@ func _clip(item: String, clip: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	_route = Route.new()
 	_forget_cameras()
+	_bursts = 0
 	for i in FRAMES:
 		# A bot's kill sends the player to the kill view and back: ready again, so every frame is the live view.
 		if not _armed(me, clip):
@@ -505,8 +532,10 @@ func _clip(item: String, clip: String) -> void:
 				if me == null:
 					errors += 1
 					return
+		_pressed.clear()
 		_drive(me, i)
-		var swing := melee_delay(_is_melee(me, clip), melee_wait)
+		# A burst films the swing itself, so this frame's shot need not wait for it.
+		var swing := 0.0 if await _burst(item, clip, i, dir, me) else melee_delay(_is_melee(me, clip), melee_wait)
 		if swing > 0.0:
 			await _seconds(swing)
 		_place_outside(me)
@@ -528,6 +557,34 @@ func _clip(item: String, clip: String) -> void:
 		"replans": _route.replans, "stuck": _route.stuck}))
 	_release_inputs()
 	_check_hud(item, clip, me)
+
+
+## After a press in frame [param i] of a burst clip (the first [member burst_count] of them): [member burst_frames] first-person frames at
+## [member burst_fps] into <dir>/burst_<i>/b_NNN.jpg and a REALMATCH_BURST line. True when it ran.
+func _burst(item: String, clip: String, i: int, dir: String, me: Node) -> bool:
+	if _pressed.is_empty() or _bursts >= burst_count or burst_frames <= 0 or not _is_burst_clip(me, clip):
+		return false
+	_bursts += 1
+	var sub := "%s/burst_%03d" % [dir, i]
+	DirAccess.make_dir_recursive_absolute(sub)
+	var headless := DisplayServer.get_name() == "headless"
+	var saved := [0]
+	var shoot := func(k: int) -> void:
+		if headless:
+			return
+		_save(sub, "b", k, root)
+		if FileAccess.file_exists("%s/b_%03d.jpg" % [sub, k]):
+			saved[0] += 1
+	var r: Dictionary = await Burst.capture(self, burst_frames, burst_fps, capture_fps, shoot)
+	var line := {"item": item, "clip": clip, "press": i, "action": String(_pressed[0]), "frames": r.frames, "saved": saved[0],
+		"want": burst_frames, "fps": burst_fps, "span": snappedf(r.span, 0.001), "physics_span": snappedf(r.physics_span, 0.001),
+		"gap_min": snappedf(r.gap_min, 0.0001), "gap_max": snappedf(r.gap_max, 0.0001), "scale": snappedf(r.scale, 0.0001),
+		"capture_fps": capture_fps, "dir": sub.get_file()}
+	var f := FileAccess.open("%s/burst.json" % sub, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(line))
+	print("REALMATCH_BURST " + JSON.stringify(line))
+	return true
 
 
 func _until_ready(limit: float) -> bool:
