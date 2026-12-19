@@ -167,6 +167,27 @@ func _run() -> void:
 		(ov as Node).queue_free()
 	wbs.free()
 
+	# Solo: no console, the game's own handlers give the same rows and run.
+	var bots := {"n": 2}
+	var solo := GSGameAdminActions.new(null)
+	solo.handlers = GSGameAdminActions.bot_handlers(func() -> int: return bots["n"], func(n: int) -> void: bots["n"] = n)
+	solo.handlers["restart_round"] = func(_a: Dictionary) -> GSResult: return GSResult.success("restarted")
+	var all := func(_f: String) -> bool: return true
+	var solo_ids: Array = solo.list(all).map(func(r: Dictionary) -> String: return r["id"])
+	_check(solo_ids.has("bot_add") and solo_ids.has("bot_remove") and solo_ids.has("bot_clear") and solo_ids.has("restart_round"), "solo lists the bot rows and restart without a console")
+	_check(not solo_ids.has("kick") and not solo_ids.has("changemap"), "solo lists no console-only rows")
+	_check(solo.run("bot_add", {}, all).ok and bots["n"] == 3, "solo bot_add raises the game's count")
+	_check(solo.run("bot_remove", {}, all).ok and bots["n"] == 2, "solo bot_remove lowers it")
+	_check(solo.run("bot_clear", {}, all).ok and bots["n"] == 0, "solo bot_clear zeroes it")
+	_check(solo.run("bot_remove", {}, all).ok and bots["n"] == 0, "and it never goes below zero")
+	_check(not solo.run("bot_add", {}, _held_of([])).ok, "solo still needs the flag")
+	_check(solo.run("restart_round", {}, all).value == "restarted", "solo restart_round runs the game's handler")
+	var swb := GSGameWorkbench.new()
+	swb.solo_handlers = {"bot_add": func(_a: Dictionary) -> GSResult: return GSResult.success("x")}
+	swb._build_actions(null)
+	_check(swb.actions != null and swb.actions.handlers.has("bot_add") and swb.actions.handlers.has("http_on"), "the workbench builds its table from solo_handlers when it has no console")
+	swb.free()
+
 	# Toggle key reasons.
 	var wb2 := GSGameWorkbench.new()
 	wb2.dedicated = true

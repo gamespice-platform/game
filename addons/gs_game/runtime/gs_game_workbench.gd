@@ -92,6 +92,9 @@ var kind_flags: Dictionary = {}
 var actions: GSGameAdminActions = null
 ## Game-supplied "restart_round" (Callable(args) -> GSResult); unset hides that action.
 var restart_round_fn: Callable = Callable()
+## Admin actions a game does itself when it has no server console (solo): id -> Callable(args) -> GSResult, ids as in [GSGameAdminActions]
+## (`bot_add`, `bot_remove`, `bot_clear` from [method GSGameAdminActions.bot_handlers], `changemap`, ...). Set before [method start]; ignored once a server console exists.
+var solo_handlers: Dictionary = {}
 
 var _sets: Array = []
 var _labels: Dictionary = {}
@@ -149,6 +152,8 @@ func start(runtime: Object = null) -> GSResult:
 				add_set(lod, "NPC level of detail")
 	if server != null and server.console != null:
 		_start_server_tools(server)
+	elif remote_client == null:
+		_build_actions(null)
 	for s in _sets:
 		api.call("add_set", s)
 	ensure_action(toggle_action)
@@ -488,7 +493,17 @@ func _start_server_tools(server: GSServer) -> void:
 		kind_flags = GSGameServerSettings.install(self, console, api.get("runtime"), skip)
 		if remote_server != null:
 			remote_server.kind_flags = kind_flags
+	_build_actions(console)
+	if remote_server != null:
+		remote_server.actions = actions
+
+
+## The action table over [param console] (null solo), with the web interface switch, the restart and the game's [member solo_handlers].
+func _build_actions(console: GSConsole) -> void:
 	actions = GSGameAdminActions.new(console)
+	if console == null:
+		for id: String in solo_handlers:
+			actions.handlers[id] = solo_handlers[id]
 	actions.handlers["http_on"] = func(_a: Dictionary) -> GSResult:
 		var r := set_http_enabled(true)
 		return r if not r.ok else GSResult.success("web interface on")
@@ -499,8 +514,6 @@ func _start_server_tools(server: GSServer) -> void:
 	actions.available["http_off"] = func() -> bool: return bool(http_state()["allowed"]) and running_http
 	if restart_round_fn.is_valid():
 		actions.handlers["restart_round"] = restart_round_fn
-	if remote_server != null:
-		remote_server.actions = actions
 
 
 ## Runs admin action [param id] as [param actor] (the local player by default); the table re-checks the flag.

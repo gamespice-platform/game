@@ -26,6 +26,7 @@ const BOT_MODE_CVAR := "bot_quota_mode"
 
 var console: GSConsole = null
 ## Game-supplied behaviour: id -> Callable(args: Dictionary) -> GSResult. "restart_round", "http_on" and "http_off" live here.
+## A handler under any other id (bot_add, kick, changemap, ...) wins over the console, which is how a solo game with no [GSServer] console offers the same rows.
 var handlers: Dictionary = {}
 ## id -> Callable() -> bool: true when the row can be used now (default true). A row whose "available" is false is listed as hidden.
 var available: Dictionary = {}
@@ -73,9 +74,24 @@ func run(id: String, args: Dictionary, held: Callable, who: String = "") -> GSRe
 	return made
 
 
+## Handlers for bot_add, bot_remove and bot_clear over a game's own bot count: [param count_fn] `Callable() -> int` (bots now), [param set_fn] `Callable(int) -> Variant` (a [GSResult] or nothing). For a solo game with no console.
+static func bot_handlers(count_fn: Callable, set_fn: Callable) -> Dictionary:
+	var change := func(want: int) -> GSResult:
+		var made: Variant = set_fn.call(maxi(want, 0))
+		if made is GSResult and not (made as GSResult).ok:
+			return made
+		return GSResult.success("bots: %d" % maxi(want, 0))
+	return {
+		"bot_add": func(_a: Dictionary) -> GSResult: return change.call(int(count_fn.call()) + 1),
+		"bot_remove": func(_a: Dictionary) -> GSResult: return change.call(int(count_fn.call()) - 1),
+		"bot_clear": func(_a: Dictionary) -> GSResult: return change.call(0)}
+
+
 func _usable(id: String) -> bool:
 	if available.has(id) and not bool((available[id] as Callable).call()):
 		return false
+	if handlers.has(id):
+		return true
 	if id.begins_with("bot_"):
 		return console != null and console.find_cvar(BOT_CVAR) != null
 	if id in ["kick", "ban", "changemap"]:
@@ -84,6 +100,8 @@ func _usable(id: String) -> bool:
 
 
 func _dispatch(id: String, args: Dictionary, row: Dictionary) -> GSResult:
+	if handlers.has(id):
+		return (handlers[id] as Callable).call(args)
 	match id:
 		"bot_add", "bot_remove", "bot_clear":
 			return _bots(id)
