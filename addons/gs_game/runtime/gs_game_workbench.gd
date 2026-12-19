@@ -328,23 +328,31 @@ func _attach_actions(actor: String) -> void:
 		if remote_client == null:
 			return
 		var client := remote_client
-		var list_seq := client.request({"op": "action", "id": ""})
+		var state := {"list": client.request({"op": "action", "id": ""})}
 		var pending := {}
 		client.replied.connect(func(seq: int, reply: Dictionary) -> void:
 			if overlay == null or not is_instance_valid(overlay):
 				return
-			if seq == list_seq and bool(reply.get("ok", false)):
+			if seq == int(state["list"]) and bool(reply.get("ok", false)):
 				overlay.call(&"add_actions", reply.get("value", []), func(id: String, args: Dictionary) -> Variant:
 					pending[client.request({"op": "action", "id": id, "args": args})] = id
 					return null)
 			elif pending.has(seq):
 				pending.erase(seq)
 				var ok := bool(reply.get("ok", false))
-				overlay.call(&"show_action_result", str(reply.get("value", "done")) if ok else str((reply.get("error", {}) as Dictionary).get("message", "refused")), not ok))
+				overlay.call(&"show_action_result", str(reply.get("value", "done")) if ok else str((reply.get("error", {}) as Dictionary).get("message", "refused")), not ok)
+				# The rows that depend on state (the web interface switch, bots) are asked for again.
+				state["list"] = client.request({"op": "action", "id": ""}))
 		return
 	var rows := action_rows(actor)
 	if not rows.is_empty():
-		overlay.call(&"add_actions", rows, func(id: String, args: Dictionary) -> Variant: return run_action(id, args, actor))
+		var holder := {}
+		holder["run"] = func(id: String, args: Dictionary) -> Variant:
+			var res: Variant = run_action(id, args, actor)
+			# The rows that depend on state (the web interface switch) change with the action.
+			overlay.call_deferred(&"add_actions", action_rows(actor), holder["run"])
+			return res
+		overlay.call(&"add_actions", rows, holder["run"])
 
 
 func _start_http() -> GSResult:
