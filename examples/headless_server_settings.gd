@@ -182,6 +182,14 @@ func _run() -> void:
 	_check(solo.run("bot_remove", {}, all).ok and bots["n"] == 0, "and it never goes below zero")
 	_check(not solo.run("bot_add", {}, _held_of([])).ok, "solo still needs the flag")
 	_check(solo.run("restart_round", {}, all).value == "restarted", "solo restart_round runs the game's handler")
+	var roster := _RosterWorld.new()
+	var rh := GSGameAdminActions.roster_bot_handlers(roster, 100, func(i: int) -> String: return "Bot%d" % i)
+	var ra := GSGameAdminActions.new(null)
+	ra.handlers = rh
+	_check(ra.run("bot_add", {}, all).ok and ra.run("bot_add", {}, all).ok and roster.players.size() == 3, "roster bots: two adds join beside the human")
+	_check(roster.players.has(&"u100") and roster.players[&"u100"].is_bot and not roster.players[&"local"].is_bot, "roster bots are keyed from the first session and flagged")
+	_check(ra.run("bot_remove", {}, all).ok and roster.players.size() == 2 and roster.players.has(&"local"), "roster bot_remove drops a bot, never the human")
+	_check(ra.run("bot_clear", {}, all).ok and roster.players.size() == 1, "roster bot_clear leaves only the human")
 	var swb := GSGameWorkbench.new()
 	swb.solo_handlers = {"bot_add": func(_a: Dictionary) -> GSResult: return GSResult.success("x")}
 	swb._build_actions(null)
@@ -198,3 +206,21 @@ func _run() -> void:
 	for f in _failures:
 		print("FAIL: " + f)
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+class _RosterPlayer:
+	extends RefCounted
+	var is_bot := false
+
+
+class _RosterWorld:
+	extends RefCounted
+	var players: Dictionary = {&"local": _RosterPlayer.new()}
+
+	func add_player(id: StringName, _name: String) -> _RosterPlayer:
+		var who := _RosterPlayer.new()
+		players[id] = who
+		return who
+
+	func remove_player(id: StringName) -> void:
+		players.erase(id)

@@ -87,6 +87,33 @@ static func bot_handlers(count_fn: Callable, set_fn: Callable) -> Dictionary:
 		"bot_clear": func(_a: Dictionary) -> GSResult: return change.call(0)}
 
 
+## [method bot_handlers] over a world that keeps `players` (a Dictionary id -> object with `is_bot`) and has `add_player(id, name)` / `remove_player(id)`, the shape the round-based games share. Stand-ins are keyed `u<first_session + n>`; [param name_fn] `Callable(index: int) -> String` names one.
+static func roster_bot_handlers(world: Object, first_session: int, name_fn: Callable) -> Dictionary:
+	var bots := func() -> Array:
+		var ids: Array = []
+		var table: Dictionary = world.get("players")
+		for id: Variant in table:
+			if bool((table[id] as Object).get("is_bot")):
+				ids.append(id)
+		return ids
+	var count_fn := func() -> int: return (bots.call() as Array).size()
+	var set_fn := func(wanted: int) -> void:
+		var have: Array = bots.call()
+		while have.size() > wanted:
+			world.call("remove_player", have.pop_back())
+		var next := 0
+		while have.size() < wanted:
+			var id := StringName("u%d" % (first_session + next))
+			next += 1
+			if (world.get("players") as Dictionary).has(id):
+				continue
+			var bot: Object = world.call("add_player", id, str(name_fn.call(have.size())))
+			if bot != null:
+				bot.set("is_bot", true)
+			have.append(id)
+	return bot_handlers(count_fn, set_fn)
+
+
 func _usable(id: String) -> bool:
 	if available.has(id) and not bool((available[id] as Callable).call()):
 		return false
