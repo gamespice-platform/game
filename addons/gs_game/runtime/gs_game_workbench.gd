@@ -18,6 +18,8 @@ const DEFAULT_TOKEN_FILE := "user://workbench.token"
 signal open_changed(open: bool)
 ## A panel was built after [method start] (a remote admin's, once the server allows it); the host mounts it.
 signal panel_built(panel: Control)
+## The toggle key was pressed but no panel can open (online without the server's grant, or a dedicated host). [param reason] is player-readable.
+signal denied(reason: String)
 
 ## -1 follows [method default_panel], 0 never, 1 always.
 @export_enum("auto", "off", "on") var panel_mode: int = 0
@@ -60,6 +62,9 @@ var http: RefCounted = null
 var overlay: Control = null
 var exporter: RefCounted = null
 var running_http := false
+var _http_clock := 0.0
+## True once an admin switched the web interface by hand: from then on the cvar wins over cfg/server.yml.
+var _http_switch_seen := false
 
 ## Offer the GSServer's [constant THREAD_CVARS] as a set; Save writes `cfg/server/addon/gs_server/threads/server.yml`, applied at the next start.
 var thread_cvars: bool = true
@@ -79,6 +84,14 @@ const _Relevance := preload("res://addons/gs_game/net/gs_game_relevance.gd")
 const THREADS_ADDON := "gs_server"
 ## The one profile id a cvar set has.
 const CVAR_SET_ID := "server"
+## Offer every console cvar as a workbench set ([GSGameServerSettings]); admin-only ones need [constant GSGameServerSettings.ADMIN_FLAG].
+var server_settings: bool = true
+## kind -> flag a remote admin needs for that kind on top of the ordinary edit flag (filled by [method start]).
+var kind_flags: Dictionary = {}
+## The admin action table ([GSGameAdminActions]); built by [method start] when the server has a console.
+var actions: GSGameAdminActions = null
+## Game-supplied "restart_round" (Callable(args) -> GSResult); unset hides that action.
+var restart_round_fn: Callable = Callable()
 
 var _sets: Array = []
 var _labels: Dictionary = {}
@@ -134,6 +147,8 @@ func start(runtime: Object = null) -> GSResult:
 			if lod != null:
 				bind_cvar_set(lod, api.get("runtime"), server.console)
 				add_set(lod, "NPC level of detail")
+	if server != null and server.console != null:
+		_start_server_tools(server)
 	for s in _sets:
 		api.call("add_set", s)
 	ensure_action(toggle_action)
@@ -168,7 +183,9 @@ func start(runtime: Object = null) -> GSResult:
 		_build_panel()
 	var res := _start_http()
 	if not res.ok:
-		return res
+		if bool(config.get("enabled", false)):
+			return res
+		GSLog.warn(CHANNEL, "workbench web interface did not start (on by default); continuing without it", {"error": res.error.message})
 	return GSResult.success(overlay != null or _panel_pending or running_http)
 
 
@@ -298,14 +315,43 @@ func _build_panel(actor: String = LOCAL_ACTOR) -> void:
 	add_child(_canvas)
 	_canvas.add_child(overlay)
 	overlay.connect(&"closed", func() -> void: open_changed.emit(false))
+	_attach_actions(actor)
 	GSLog.info(CHANNEL, "workbench panel ready", {"action": String(toggle_action)})
 	panel_built.emit(overlay)
 
 
+## Gives the panel its "Server actions" card: the local table on a host, the server's list (asked over the wire) on a remote admin's client.
+func _attach_actions(actor: String) -> void:
+	if overlay == null or not overlay.has_method(&"add_actions"):
+		return
+	if actor == GSGameWorkbenchRemoteClient.ACTOR:
+		if remote_client == null:
+			return
+		var client := remote_client
+		var list_seq := client.request({"op": "action", "id": ""})
+		var pending := {}
+		client.replied.connect(func(seq: int, reply: Dictionary) -> void:
+			if overlay == null or not is_instance_valid(overlay):
+				return
+			if seq == list_seq and bool(reply.get("ok", false)):
+				overlay.call(&"add_actions", reply.get("value", []), func(id: String, args: Dictionary) -> Variant:
+					pending[client.request({"op": "action", "id": id, "args": args})] = id
+					return null)
+			elif pending.has(seq):
+				pending.erase(seq)
+				var ok := bool(reply.get("ok", false))
+				overlay.call(&"show_action_result", str(reply.get("value", "done")) if ok else str((reply.get("error", {}) as Dictionary).get("message", "refused")), not ok))
+		return
+	var rows := action_rows(actor)
+	if not rows.is_empty():
+		overlay.call(&"add_actions", rows, func(id: String, args: Dictionary) -> Variant: return run_action(id, args, actor))
+
+
 func _start_http() -> GSResult:
-	if not bool(config.get("enabled", false)):
+	if running_http or not http_wanted():
 		return GSResult.success(0)
 	var cfg := config.duplicate(true)
+	cfg["enabled"] = true
 	var token_file := str(cfg.get("token_file", DEFAULT_TOKEN_FILE))
 	cfg["token_file"] = token_file
 	if not FileAccess.file_exists(token_file) and token_file.begins_with("user://"):
@@ -325,6 +371,62 @@ func _start_http() -> GSResult:
 	return res
 
 
+func _http_cvar(name: String) -> GSConVar:
+	var server := GSRegistry.get_node_service(GSServer.SERVICE) as GSServer
+	return server.console.find_cvar(name) if server != null and server.console != null else null
+
+
+## Whether the web interface may run now. The admin's `sv_workbench_http_allowed 0` forbids it outright; otherwise cfg/server.yml's
+## `workbench.enabled` decides when it is set, and the `sv_workbench_http` cvar (on by default) when it is not. Without a server console, only the config.
+func http_wanted() -> bool:
+	var allowed := _http_cvar(GSGameServerSettings.HTTP_ALLOWED_CVAR)
+	if allowed != null and not allowed.get_bool():
+		return false
+	var want := _http_cvar(GSGameServerSettings.HTTP_CVAR)
+	if want != null and _http_switch_seen:
+		return want.get_bool()
+	if config.has("enabled"):
+		return bool(config["enabled"])
+	return want != null and want.get_bool()
+
+
+## What the panel and the remote client show for the web interface: {allowed, enabled, running, bind, port}.
+func http_state() -> Dictionary:
+	var allowed := _http_cvar(GSGameServerSettings.HTTP_ALLOWED_CVAR)
+	return {"allowed": allowed == null or allowed.get_bool(), "enabled": http_wanted(), "running": running_http,
+		"bind": str(config.get("bind", "127.0.0.1")), "port": int(config.get("port", 8790))}
+
+
+## Switches the web interface on or off at runtime. Fails when the admin forbids it (`sv_workbench_http_allowed 0`).
+func set_http_enabled(on: bool) -> GSResult:
+	var allowed := _http_cvar(GSGameServerSettings.HTTP_ALLOWED_CVAR)
+	if on and allowed != null and not allowed.get_bool():
+		return GSResult.fail(GSError.CODE_FORBIDDEN, "the web interface is forbidden on this server (sv_workbench_http_allowed 0)")
+	var cv := _http_cvar(GSGameServerSettings.HTTP_CVAR)
+	_http_switch_seen = true
+	if cv != null:
+		cv.force_set("1" if on else "0")
+	else:
+		config["enabled"] = on
+	return _sync_http()
+
+
+## Starts or stops the listener so it matches [method http_wanted].
+func _sync_http() -> GSResult:
+	var want := http_wanted()
+	if want and not running_http:
+		if api == null:
+			return GSResult.fail(GSError.CODE_STATE, "workbench is not running")
+		return _start_http()
+	if not want and running_http:
+		if http != null:
+			http.call("stop")
+		http = null
+		running_http = false
+		GSLog.info(CHANNEL, "workbench http stopped")
+	return GSResult.success(running_http)
+
+
 ## A fresh random token in [param path], for a developer's machine; a deployment names its own token_file.
 func _make_token(path: String) -> GSResult:
 	var crypto := Crypto.new()
@@ -335,18 +437,86 @@ func _make_token(path: String) -> GSResult:
 	return wrote
 
 
-func _process(_d: float) -> void:
+func _process(delta: float) -> void:
+	_http_clock += delta
+	if _http_clock >= 0.5:
+		_http_clock = 0.0
+		if api != null:
+			var _r := _sync_http()
 	if remote_server != null:
 		remote_server.poll()
 	if running_http and http != null:
 		http.call("poll")
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if overlay == null and not _panel_pending:
+## Runs in [method Node._input], not the unhandled pass: a menu, HUD control or pointer-capture layer that eats the key
+## would otherwise leave the player with a key that "does nothing". [method handle_key] still ignores typing.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
 		return
-	if handle_key(event, get_viewport().gui_get_focus_owner() if is_inside_tree() else null):
+	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if overlay == null and not _panel_pending:
+		if not text_has_focus(focus) and not (typing_fn.is_valid() and bool(typing_fn.call())):
+			var why := denied_reason()
+			GSLog.warn(CHANNEL, "workbench key pressed but no panel", {"reason": why})
+			denied.emit(why)
+			get_viewport().set_input_as_handled()
+		return
+	if handle_key(event, focus):
 		get_viewport().set_input_as_handled()
+
+
+func _start_server_tools(server: GSServer) -> void:
+	var console := server.console
+	GSGameServerSettings.ensure_cvars(console)
+	if server_settings:
+		var skip := {}
+		for name: String in THREAD_CVARS:
+			skip[name] = true
+		for name: String in _Relevance.TYPES:
+			skip[name] = true
+		for name: String in GSGameNpcLod.TYPES:
+			skip[name] = true
+		kind_flags = GSGameServerSettings.install(self, console, api.get("runtime"), skip)
+		if remote_server != null:
+			remote_server.kind_flags = kind_flags
+	actions = GSGameAdminActions.new(console)
+	actions.handlers["http_on"] = func(_a: Dictionary) -> GSResult:
+		var r := set_http_enabled(true)
+		return r if not r.ok else GSResult.success("web interface on")
+	actions.handlers["http_off"] = func(_a: Dictionary) -> GSResult:
+		var r := set_http_enabled(false)
+		return r if not r.ok else GSResult.success("web interface off")
+	actions.available["http_on"] = func() -> bool: return bool(http_state()["allowed"]) and not running_http
+	actions.available["http_off"] = func() -> bool: return bool(http_state()["allowed"]) and running_http
+	if restart_round_fn.is_valid():
+		actions.handlers["restart_round"] = restart_round_fn
+	if remote_server != null:
+		remote_server.actions = actions
+
+
+## Runs admin action [param id] as [param actor] (the local player by default); the table re-checks the flag.
+func run_action(id: String, args: Dictionary = {}, actor: Variant = LOCAL_ACTOR) -> GSResult:
+	if actions == null or api == null:
+		return GSResult.fail(GSError.CODE_STATE, "admin actions are not available here")
+	var held := func(flag: String) -> bool: return bool(api.call("permits", actor, flag))
+	return actions.run(id, args, held, str(actor))
+
+
+## The rows [param actor] may use now.
+func action_rows(actor: Variant = LOCAL_ACTOR) -> Array:
+	if actions == null or api == null:
+		return []
+	return actions.list(func(flag: String) -> bool: return bool(api.call("permits", actor, flag)))
+
+
+## Why no panel exists right now, in words a player can read.
+func denied_reason() -> String:
+	if dedicated:
+		return "The workbench is not available on a dedicated server."
+	if remote_client != null:
+		return "The server has not granted you the workbench (needs an admin account and sv_workbench_remote 1)."
+	return "The workbench is not available in this build."
 
 
 ## Toggles the panel when [param event] is the toggle action's press and nobody is typing. True when it did.
@@ -419,8 +589,26 @@ func console_command(args: PackedStringArray) -> Variant:
 				return res
 			return PackedStringArray(["exported to " + ProjectSettings.globalize_path(res.value["dir"]), "zip: " + ProjectSettings.globalize_path(res.value["zip"])])
 		"http":
-			return "http " + (JSON.stringify(http.call("describe")) if running_http else "off (workbench.enabled in cfg/server.yml)")
-	return GSResult.fail(GSError.CODE_INVALID, "usage: workbench [open|close|toggle|export|http]")
+			var sub := args[1] if args.size() > 1 else "status"
+			if sub == "on" or sub == "off":
+				var r := set_http_enabled(sub == "on")
+				return r if not r.ok else "http " + sub
+			var st := http_state()
+			return "http " + (JSON.stringify(http.call("describe")) if running_http else ("off (forbidden: sv_workbench_http_allowed 0)" if not bool(st["allowed"]) else "off (workbench http on)"))
+		"action":
+			if args.size() < 2:
+				var ids := PackedStringArray()
+				for row: Dictionary in action_rows():
+					ids.append(str(row["id"]))
+				return "actions: " + ", ".join(ids)
+			var params := {}
+			var names: Array = actions.row_of(args[1]).get("args", []) if actions != null else []
+			for i in names.size():
+				if args.size() > 2 + i:
+					params[names[i]] = args[2 + i]
+			var done := run_action(args[1], params)
+			return done if not done.ok else str(done.value)
+	return GSResult.fail(GSError.CODE_INVALID, "usage: workbench [open|close|toggle|export|http [on|off]|action <id> [args]]")
 
 
 func stop() -> void:

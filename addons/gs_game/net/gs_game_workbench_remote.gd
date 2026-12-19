@@ -23,6 +23,10 @@ var permit_uid_fn: Callable = Callable()
 var connected_fn: Callable = Callable()
 ## Largest request text accepted, in bytes.
 var max_bytes: int = 4096
+## kind -> extra flag a remote admin needs for that kind (the admin-only server settings).
+var kind_flags: Dictionary = {}
+## The admin action table ([GSGameAdminActions]); null leaves op "action" refused.
+var actions: GSGameAdminActions = null
 var limiter := GSRateLimiter.new(4.0, 8.0)
 ## Milliseconds; replaced by a suite.
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
@@ -66,7 +70,7 @@ func bind_server(server: Object) -> void:
 
 static func ensure_cvar(console: GSConsole) -> void:
 	if console.find_cvar(CVAR) == null:
-		var _cv := console.cvar(CVAR, "0", "Let flagged admins edit profiles from a connected client (0 off, 1 on)", GSConVar.FLAG_ARCHIVE).with_range(0, 1)
+		var _cv := console.cvar(CVAR, "1", "Let flagged admins edit profiles from a connected client (0 off, 1 on). Admin flags still gate every request", GSConVar.FLAG_ARCHIVE).with_range(0, 1)
 
 
 static func of(net: GSNetManager) -> GSGameWorkbenchRemote:
@@ -147,7 +151,12 @@ func _serve_request(peer: int, text: String) -> GSResult:
 		return GSResult.fail(GSError.CODE_INVALID, "request must be a JSON object")
 	var req: Dictionary = parsed
 	var op := str(req.get("op", ""))
+	if op == "action":
+		return _serve_action(peer, uid, req)
 	var flag := _flag_for(op)
+	var kind_flag := str(kind_flags.get(str(req.get("kind", "")), ""))
+	if not kind_flag.is_empty() and op != "list" and not _held(uid, kind_flag):
+		return _refuse(peer, uid, "needs '%s'" % kind_flag, "no kind flag", {"op": op, "flag": kind_flag, "kind": str(req.get("kind", ""))})
 	if not _held(uid, flag):
 		return _refuse(peer, uid, "needs '%s'" % flag, "no flag", {"op": op, "flag": flag, "kind": str(req.get("kind", "")), "id": str(req.get("id", ""))})
 	if api == null:
@@ -157,6 +166,21 @@ func _serve_request(peer: int, text: String) -> GSResult:
 	if not READ_OPS.has(op):
 		GSLog.info(CHANNEL, "workbench edit", {"uid": uid, "peer": peer, "op": op, "kind": str(req.get("kind", "")), "id": str(req.get("id", "")),
 			"key": str(req.get("key", "")), "old": str(before), "new": str(req.get("value")), "ok": res.ok, "error": "" if res.ok else res.error.message})
+	return res
+
+
+## Op "action": {"op": "action", "id": "kick", "args": {...}} runs a row of [member actions]; {"op": "action", "id": ""} lists the rows this uid may use.
+func _serve_action(peer: int, uid: String, req: Dictionary) -> GSResult:
+	if actions == null:
+		return GSResult.fail(GSError.CODE_STATE, "no admin actions on this server")
+	var held := func(flag: String) -> bool: return _held(uid, flag)
+	var id := str(req.get("id", ""))
+	if id.is_empty():
+		return GSResult.success(actions.list(held))
+	var args: Variant = req.get("args", {})
+	var res := actions.run(id, args if args is Dictionary else {}, held, "%s(peer %d)" % [uid, peer])
+	if not res.ok and res.code() == GSError.CODE_FORBIDDEN:
+		return _refuse(peer, uid, res.error.message, "no flag", {"op": "action", "action": id})
 	return res
 
 

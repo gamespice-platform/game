@@ -1,0 +1,146 @@
+class_name GSGameAdminActions
+extends RefCounted
+
+## The workbench's admin action table: add or remove a bot, kick, ban, change map, restart the round, switch the web interface.
+## Each row names the admin flag it needs; [method run] re-checks that flag on every call, so the same table serves the
+## local panel, a connected admin's request ([GSGameWorkbenchRemote] op "action") and the console. Commands go through
+## [GSConsole] with a context that carries only the needed flag and no immunity, so a moderator cannot act on an immune player.
+
+const CHANNEL := "game.workbench.actions"
+const MAX_ARG := 120
+
+## Row id -> {label, flag, args: Array of arg names, help}. Order is the display order.
+const ROWS := [
+	{"id": "bot_add", "label": "Add bot", "flag": "cvar", "args": [], "help": "Raise bot_quota by one"},
+	{"id": "bot_remove", "label": "Remove bot", "flag": "cvar", "args": [], "help": "Lower bot_quota by one"},
+	{"id": "bot_clear", "label": "Remove all bots", "flag": "cvar", "args": [], "help": "Set bot_quota to 0"},
+	{"id": "kick", "label": "Kick player", "flag": "kick", "args": ["target", "reason"], "help": "Remove a player from the match"},
+	{"id": "ban", "label": "Ban player", "flag": "ban", "args": ["target", "duration", "reason"], "help": "Duration like 30m, 2d; 0 is permanent"},
+	{"id": "changemap", "label": "Change map", "flag": "changemap", "args": ["map"], "help": "Load another map now"},
+	{"id": "restart_round", "label": "Restart round", "flag": "changemap", "args": [], "help": "Start the round over"},
+	{"id": "http_on", "label": "Enable web interface", "flag": "config", "args": [], "help": "Start the workbench HTTP page"},
+	{"id": "http_off", "label": "Disable web interface", "flag": "config", "args": [], "help": "Stop the workbench HTTP page"},
+]
+const BOT_CVAR := "bot_quota"
+const BOT_MODE_CVAR := "bot_quota_mode"
+
+var console: GSConsole = null
+## Game-supplied behaviour: id -> Callable(args: Dictionary) -> GSResult. "restart_round", "http_on" and "http_off" live here.
+var handlers: Dictionary = {}
+## id -> Callable() -> bool: true when the row can be used now (default true). A row whose "available" is false is listed as hidden.
+var available: Dictionary = {}
+
+
+func _init(p_console: GSConsole = null) -> void:
+	console = p_console
+
+
+## The rows [param held] ( Callable(flag: String) -> bool) may use: {id, label, flag, args, help, enabled}. Rows the caller lacks the flag for, or the game cannot do, are left out.
+func list(held: Callable) -> Array:
+	var out: Array = []
+	for row: Dictionary in ROWS:
+		var id: String = row["id"]
+		if not _usable(id):
+			continue
+		if not bool(held.call(row["flag"])):
+			continue
+		out.append({"id": id, "label": row["label"], "flag": row["flag"], "args": row["args"], "help": row["help"], "enabled": true})
+	return out
+
+
+func row_of(id: String) -> Dictionary:
+	for row: Dictionary in ROWS:
+		if row["id"] == id:
+			return row
+	return {}
+
+
+## Runs action [param id] with [param args] ({arg name: String}) for a caller whose flags [param held] answers. Value: a short result text.
+func run(id: String, args: Dictionary, held: Callable, who: String = "") -> GSResult:
+	var row := row_of(id)
+	if row.is_empty():
+		return GSResult.fail(GSError.CODE_INVALID, "unknown action '%s'" % id)
+	if not _usable(id):
+		return GSResult.fail(GSError.CODE_STATE, "'%s' is not available here" % row["label"])
+	if not bool(held.call(row["flag"])):
+		GSLog.warn(CHANNEL, "admin action refused", {"action": id, "who": who, "flag": row["flag"]})
+		return GSResult.fail(GSError.CODE_FORBIDDEN, "'%s' needs '%s'" % [row["label"], row["flag"]])
+	var clean := _clean_args(row, args)
+	if not clean.ok:
+		return clean
+	var made: GSResult = _dispatch(id, clean.value as Dictionary, row)
+	GSLog.info(CHANNEL, "admin action", {"action": id, "who": who, "args": str(clean.value), "ok": made.ok})
+	return made
+
+
+func _usable(id: String) -> bool:
+	if available.has(id) and not bool((available[id] as Callable).call()):
+		return false
+	if id.begins_with("bot_"):
+		return console != null and console.find_cvar(BOT_CVAR) != null
+	if id in ["kick", "ban", "changemap"]:
+		return console != null
+	return handlers.has(id)
+
+
+func _dispatch(id: String, args: Dictionary, row: Dictionary) -> GSResult:
+	match id:
+		"bot_add", "bot_remove", "bot_clear":
+			return _bots(id)
+		"kick":
+			return _line("kick %s %s" % [_q(args["target"]), args["reason"]] if not str(args["reason"]).is_empty() else "kick %s" % _q(args["target"]), row)
+		"ban":
+			return _line("ban %s %s %s" % [_q(args["target"]), args["duration"] if not str(args["duration"]).is_empty() else "0", args["reason"]], row)
+		"changemap":
+			return _line("changelevel %s" % _q(args["map"]), row)
+	return (handlers[id] as Callable).call(args)
+
+
+func _bots(id: String) -> GSResult:
+	var quota := console.find_cvar(BOT_CVAR)
+	var want := 0
+	if id == "bot_add":
+		want = quota.get_int() + 1
+	elif id == "bot_remove":
+		want = maxi(quota.get_int() - 1, 0)
+	var res := console.set_cvar(BOT_CVAR, str(want))
+	if not res.ok:
+		return res
+	var mode := console.find_cvar(BOT_MODE_CVAR)
+	if want > 0 and mode != null and mode.get_string() == "off":
+		var _m := console.set_cvar(BOT_MODE_CVAR, "fixed")
+	return GSResult.success("bots: %d" % want)
+
+
+func _line(line: String, row: Dictionary) -> GSResult:
+	var ctx := GSCmdContext.internal(line.get_slice(" ", 0), PackedStringArray())
+	ctx.permissions = PackedStringArray([str(row["flag"])])
+	ctx.immunity = GSAdminFlags.NO_IMMUNITY
+	var replies: Array[String] = []
+	ctx.reply_sink = func(text: String) -> void: replies.append(text)
+	var res := console.execute(line, ctx)
+	if not res.ok:
+		return res
+	return GSResult.success(" ".join(PackedStringArray(replies)) if not replies.is_empty() else "done")
+
+
+## Console statements split on ';' and newlines, so those (and quotes) never reach a command line.
+func _clean_args(row: Dictionary, args: Dictionary) -> GSResult:
+	var out := {}
+	for name: String in row["args"]:
+		var v := str(args.get(name, "")).strip_edges()
+		if v.length() > MAX_ARG:
+			return GSResult.fail(GSError.CODE_INVALID, "'%s' is too long" % name)
+		for bad in [";", "\n", "\r", "\""]:
+			if v.contains(bad):
+				return GSResult.fail(GSError.CODE_INVALID, "'%s' has a character that is not allowed" % name)
+		out[name] = v
+	for name: String in ["target", "map"]:
+		if (row["args"] as Array).has(name) and str(out[name]).is_empty():
+			return GSResult.fail(GSError.CODE_INVALID, "'%s' is required" % name)
+	return GSResult.success(out)
+
+
+static func _q(v: Variant) -> String:
+	var s := str(v)
+	return "\"%s\"" % s if s.contains(" ") else s

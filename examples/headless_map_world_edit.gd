@@ -308,9 +308,9 @@ func _mode() -> void:
 	permit[0] = true
 	var started := mode.start_world()
 	_check(started.ok and mode.is_world_active() and mode.world_panel != null, "with the permit it opens with its panel")
-	mode._unhandled_key_input(_key(KEY_F9, true))
+	mode._input(_key(KEY_F9, true))
 	_check(not mode.is_world_active(), "Shift+F9 closes it")
-	mode._unhandled_key_input(_key(KEY_F9, true))
+	mode._input(_key(KEY_F9, true))
 	_check(mode.is_world_active() and mode.world_editor.get_parent() == world, "Shift+F9 opens it again under the world")
 	mode.stop_world()
 	mode.world_doc_fn = func() -> String: return ROOT + "/worlds/none.json"

@@ -69,7 +69,7 @@ func _run() -> void:
 	_check(InputMap.has_action(GSGameMapEditMode.TOGGLE_ACTION) and GSGameMapEditMode.TOGGLE_ACTION != GSGameWorkbench.TOGGLE_ACTION, "the toggle is its own action, apart from the workbench's")
 	_check(not mode.is_active(), "off at the start")
 	_check(mode.actor() == GSGameWorkbench.LOCAL_ACTOR and mode.may_edit(), "a solo or listen host edits as the local actor with the edit and save flags")
-	mode._unhandled_key_input(_key(KEY_F9))
+	mode._input(_key(KEY_F9))
 	_check(mode.is_active() and flips == [true], "F9 turns the editor on")
 	var ed: Node3D = mode.editor
 	_check(ed != null and ed.get_parent() == world and ed.get("aim_centre") == true and (ed.get("points") as Dictionary).has("sp_0"), "it lives under the world, aims from the crosshair and shows the map's points")
@@ -80,12 +80,12 @@ func _run() -> void:
 	var pts: Dictionary = (got.value["values"] as Dictionary).get("points", {}) if got.ok else {}
 	_check(pts.has(id) and str(pts[id]["team"]) == "2", "the point is in the map's spawn profile as a team 2 spawn")
 	_check(FileAccess.file_exists(ROOT + "/cfg/server/game/mygame/spawn/arena_a.yml") or got.ok, "and it was saved through the api")
-	mode._unhandled_key_input(_key(KEY_F9))
+	mode._input(_key(KEY_F9))
 	_check(not mode.is_active() and flips == [true, false] and (not is_instance_valid(ed) or ed.is_queued_for_deletion()), "F9 again turns it off")
 	_check(mode.stop().ok and not mode.is_active(), "stopping when off is harmless")
 	var typing := [true]
 	mode.typing_fn = func() -> bool: return typing[0]
-	mode._unhandled_key_input(_key(KEY_F9))
+	mode._input(_key(KEY_F9))
 	_check(not mode.is_active(), "the key is ignored while typing")
 	typing[0] = false
 	wb.api.set("permit", func(_a: Variant, _f: String) -> bool: return false)

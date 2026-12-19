@@ -13,6 +13,8 @@ const CHANNEL := "game.mapedit"
 const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns   Z: zones ([ ] pick, - = size)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
 
 signal active_changed(on: bool)
+## A toggle key was pressed but the editor refused (no permission, no map). [param reason] is player-readable.
+signal refused(reason: String)
 ## A point was written (its id); the game applies the new points to the running match here.
 signal edited(id: String)
 ## The world-doc editor wrote its edits file (the path).
@@ -135,7 +137,8 @@ func is_active() -> bool:
 	return editor != null
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+## In [method Node._input] so a menu or pointer-capture layer cannot swallow the key.
+func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var world_key := event.is_action_pressed(world_toggle_action, false, true)
@@ -145,10 +148,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if GSGameWorkbench.text_has_focus(get_viewport().gui_get_focus_owner()):
 		return
-	if world_key:
-		toggle_world()
-	else:
-		toggle()
+	var res: GSResult = toggle_world() if world_key else toggle()
+	if res != null and not res.ok:
+		var why := str(res.error.message) if res.error != null else "refused"
+		GSLog.warn(CHANNEL, "map editor key refused", {"reason": why})
+		refused.emit(why)
 	get_viewport().set_input_as_handled()
 
 

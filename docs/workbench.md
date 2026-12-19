@@ -41,13 +41,13 @@ Export builds need `*.html` in the preset's `include_filter` for the HTTP page. 
 
 ## Remote admin of a running server (API level 30)
 
-Flagged admins edit profiles from a connected client; nobody else even gets a panel. Off until the owner sets `sv_workbench_remote 1`.
+Flagged admins edit profiles from a connected client; nobody else even gets a panel. On by default since API level 76 (`sv_workbench_remote 0` turns it off); the admin flags still decide who gets a panel.
 
 - **Wire.** `GSGameWorkbenchMessage` (both directions, reliable, not required) carries ask, request, reply and access frames. `GSGameNetcode.build` serves it; a client's bridge calls `GSGameWorkbenchMessage.register(net)` (or `GSGameWorkbenchRemoteClient.attach(net)`) before the schema seals.
 - **Server.** `GSGameWorkbenchRemote` (found with `GSGameWorkbenchRemote.of(net)`; `wb.serve_remote(net)` binds it to the api, the console cvar and `GSServer.admins`). Every request is checked in order: cvar on, an identified account (a guest is never an admin), size (4096 bytes), rate (4/s, burst 8 per peer), then the flag the op needs, held now through `GSAdminManager.uid_has_permission`, so a revoked admin is refused on the next edit. Only then does the api see it, as the actor `remote:<uid>`, and the api's permit asks again. A refusal is a WARN with the uid and peer; an applied edit is an INFO `workbench edit` line with uid, peer, op, kind, id, key, old and new. Edits reach clients only if the game attached a `GSNetProfileLink` to the manager (before the seal, on both ends; `peer_joined` per ready peer, `release` on exit): that link is what sets the runtime's `broadcast`, nothing in `serve_remote` does.
 - **Client.** `GSGameWorkbenchRemoteClient` asks once connected and is told `allowed` and the flags; `poll()` on the server tells it again when the flags change, so a revoked admin's panel is freed. Set `wb.remote_client` before `start()`: no panel node is built until the server allows it (`panel_built` tells the host to mount it, `host_on` does), edits go to the local copy and are forwarded (`GSWorkbenchApi.forward`), and the server's reply or replicated row is the truth. The key and `workbench` do nothing visible for anybody else (the console says `workbench: not allowed`).
 - **No local trust against a remote server.** `local_allowed(editor, debug, listen, remote)`: set `wb.remote_fn` to "connected to somebody else's server"; only a listen host stays trusted then.
-- **Wired in** game-fatal-contact, game-zombie-zone, game-airdrift, game-hide-n-seek, game-murder-mystery, mg-prop-hunt, mg-buses-from-hell, mg-dangerous-delivery, mg-wipeout, mg-deathrun, mg-smash-copter and mg-look-at-me and game-hungario, all with `sv_workbench_remote` at 0. Still open: game-playlot.
+- **Wired in** game-fatal-contact, game-zombie-zone, game-airdrift, game-hide-n-seek, game-murder-mystery, mg-prop-hunt, mg-buses-from-hell, mg-dangerous-delivery, mg-wipeout, mg-deathrun, mg-smash-copter and mg-look-at-me and game-hungario, wired before level 76 with `sv_workbench_remote` at 0 (now default 1). Still open: game-playlot.
 
 ### Wiring a game
 
@@ -57,6 +57,13 @@ Flagged admins edit profiles from a connected client; nobody else even gets a pa
 4. `examples/headless_net.gd` gets a section that registers both ends in that order and checks that an admin's edit applies and replicates, and that a guest, a non-admin, a revoked admin and the cvar off are refused.
 
 Test: `examples/headless_workbench_remote.tscn` (the real-api half needs `addons/gs_workbench` linked and is counted as skipped otherwise).
+
+## Server settings, actions and HTTP (API level 76)
+
+- **Keys**: F9 (map editor) and `;` (workbench) are read in `_input`, so a menu or HUD layer cannot swallow them, and work in release builds. A refusal is no longer silent: `GSGameWorkbench.denied(reason)` and `GSGameMapEditMode.refused(reason)` fire and a warning is logged. The old cause of "F9 does nothing" online was `sv_workbench_remote` defaulting to 0, so no client got a panel.
+- **Server settings**: `GSGameServerSettings.install` turns every console cvar into a page (grouped by name prefix, `server_<prefix>`). Plain cvars are editable by moderators; protected, cheat, permission-flagged and secret-looking ones (and the workbench's own) go to the `server_admin` kind, which needs the `root` flag. Edits apply live and persist through the workbench profile.
+- **Actions** (`GSGameAdminActions`): bot_add, bot_remove, bot_clear (flag of `bot_quota`), kick, ban, changemap, restart_round (set `workbench.restart_round_fn`), http_on, http_off (config flag). Each is re-checked against the actor's flags on the server. Remote clients get them as a "Server actions" card (`GSWorkbenchOverlay.add_actions`).
+- **HTTP**: on by default (`sv_workbench_http 1`); `sv_workbench_http_allowed 0` forbids it and the on action refuses. `workbench http [on|off]` and `workbench action <id> [args]` are console commands.
 
 ## In-game map editing: GSGameMapEditMode
 
