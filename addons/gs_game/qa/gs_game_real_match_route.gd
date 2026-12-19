@@ -293,3 +293,22 @@ func _plan_probe(me: Node3D, at: Vector3, forward: Vector3, scale: float, away: 
 	var dir := ring_dir(k, PROBES)
 	var reach := clampf(clear[k] - 1.5 * scale, 1.0 * scale, 8.0 * scale)
 	path = PackedVector3Array([at + dir * reach])
+
+
+## Holds a look action at [param strength] (0 releases it), adding the action when the project has none: the controller reads it if
+## present (GSFpsSampler's analogue look) and nothing else binds it.
+static func look(action: StringName, strength: float) -> void:
+	if not InputMap.has_action(action):
+		if strength <= 0.0:
+			return
+		InputMap.add_action(action)
+	if strength > 0.0:
+		Input.action_press(action, strength)
+	else:
+		Input.action_release(action)
+
+
+## Turns the view by the analogue look actions: left for a positive [param turn], right for a negative one, at [param strength].
+static func turn_look(turn: float, strength: float) -> void:
+	look(&"gs_fps_look_left", strength if turn > 0.0 else 0.0)
+	look(&"gs_fps_look_right", strength if turn < 0.0 else 0.0)

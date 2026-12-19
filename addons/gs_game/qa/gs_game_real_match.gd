@@ -184,15 +184,10 @@ func _is_melee(_me: Node, clip: String) -> bool:
 	return melee_clips.has(clip)
 
 
-## Multiples of the melee wait per frame: a fixed wait caught every swing at its raised peak, so a 4 fps sheet read as a knife parked
-## high for seconds (FC knife round 5). Frame [param i] waits [param wait] times PHASES[i % size], spreading the samples over the whole swing.
-const MELEE_PHASES: Array[float] = [1.0, 2.0, 3.0, 0.5, 4.0, 1.5]
-
-
 ## The seconds to wait between the fire press and the first-person shot of frame [param i]: [param wait] scaled by that frame's phase for
-## a melee clip, else none; never negative.
+## a melee clip, else none; never negative ([method GSGameRealMatchBurst.melee_delay]).
 static func melee_delay(is_melee: bool, wait: float, i: int = 0) -> float:
-	return maxf(wait, 0.0) * MELEE_PHASES[posmod(i, MELEE_PHASES.size())] if is_melee else 0.0
+	return Burst.melee_delay(is_melee, wait, i)
 
 
 ## Whether [param clip] gets a first-person burst after its presses. Default: it is in [member burst_clips], or that holds "all"; a
@@ -226,21 +221,7 @@ func _steer(me: Node) -> void:
 	_hold(&"gs_fps_back", bool(s.back))
 	var turn := float(s.turn)
 	var strength := clampf(absf(turn) / FULL_TURN, 0.0, 1.0) if absf(turn) > 4.0 else 0.0
-	_look(&"gs_fps_look_left", strength if turn > 0.0 else 0.0)
-	_look(&"gs_fps_look_right", strength if turn < 0.0 else 0.0)
-
-
-## Holds a look action at [param strength] (0 releases it), adding the action when the project has none: the controller reads it if
-## present (GSFpsSampler's analogue look) and nothing else binds it.
-func _look(action: StringName, strength: float) -> void:
-	if not InputMap.has_action(action):
-		if strength <= 0.0:
-			return
-		InputMap.add_action(action)
-	if strength > 0.0:
-		Input.action_press(action, strength)
-	else:
-		Input.action_release(action)
+	Route.turn_look(turn, strength)
 
 
 ## Whether a player node is alive: its is_alive() when it has one, else it is simply in the tree (a game without a death state).
@@ -637,12 +618,10 @@ func _clear_start(me: Node) -> void:
 		var want := Placement.open_heading(space, from, forward, need, rids)
 		var turn := Route.turn_angle(forward, want)
 		var strength := clampf(absf(turn) / FULL_TURN, 0.15, 1.0)
-		_look(&"gs_fps_look_left", strength if turn > 0.0 else 0.0)
-		_look(&"gs_fps_look_right", strength if turn < 0.0 else 0.0)
+		Route.turn_look(turn, strength)
 		await _seconds(0.1)
 		waited += 0.1
-	_look(&"gs_fps_look_left", 0.0)
-	_look(&"gs_fps_look_right", 0.0)
+	Route.turn_look(0.0, 0.0)
 
 
 ## Waits (bounded by [param limit]) until the first-person view is lit and still: its mean colour agrees across SETTLE_SAMPLES samples 0.25 s
