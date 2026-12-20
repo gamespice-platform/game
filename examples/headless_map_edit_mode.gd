@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 36
+const CHECKS := 38
 const ROOT := "user://map_edit_mode_test"
 const MENU_BINDINGS := "res://addons/gs_menu/core/gs_menu_bindings.gd"
 
@@ -140,6 +140,13 @@ func _spawns() -> void:
 		{"id": "a", "pos": Vector3(0, 0, 0), "yaw": 0.0, "team": "1"},
 		{"id": "b", "pos": Vector3(10, 0, 0), "yaw": 1.0, "team": "2"}])
 	_check(model.spawn_list().size() == 2 and model.spawn_list("1").size() == 1, "the map's own points are the spawn list, by team")
+	var doc := {"spawns": {"hiders": [{"at": [1, 0, 2], "yaw": 0.5}], "seekers": [{"at": [9, 0, 9], "yaw": 1.5}, {"at": [11, 0, 9]}]}}
+	var pts := GSGameMapEditSpawns.doc_points(doc, PackedStringArray(["hiders", "seekers"]))
+	_check(pts.size() == 3 and pts[0]["team"] == "1" and pts[2]["team"] == "2" and pts[1]["id"] == "seekers_0", "a box-world doc's sides are teams 1..N")
+	var boxed := GSGameMapEditSpawns.make("mygame3", func() -> String: return "box" + tag, func(_m: String) -> Array: return pts)
+	var s0 := boxed.seat("2", 0)
+	var s3 := boxed.seat("2", 3)
+	_check(s0.size() == 2 and (s0[0] as Vector3).is_equal_approx(Vector3(9, 0, 9)) and boxed.seat("2", 1)[0] == Vector3(11, 0, 9) and (s3[0] as Vector3).distance_to(Vector3(11, 0, 9)) > 0.5 and boxed.seat("3", 0).is_empty(), "seat wraps over the points, rings extra people and is empty for no team")
 	var wb := GSGameWorkbench.new()
 	wb.panel_mode = 1
 	wb.accounts = false

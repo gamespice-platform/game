@@ -6,7 +6,7 @@ extends GSGameCheckSuite
 ## A game overrides [method _make_config] and [method _make_binder] and calls [method _run_suite].
 
 const _PERMIT_ID := "mod"
-## Sections [method _run_suite] counts: open, edit, export, reload, permit, server page.
+## Sections [method _run_suite] counts: open, edit, export, reload, permit, server page (and F9 map editing when [method _make_spawn_model] gives a model).
 const _SECTIONS := 6
 
 var _wb_entered := 0
@@ -20,6 +20,11 @@ func _make_config() -> GSConfig:
 
 ## The game's binder over [param config], as its server builds it.
 func _make_binder(_config: GSConfig) -> GSGameConfigBinder:
+	return null
+
+
+## The game's F9 spawn model, as its server builds it (`GSGameMapEditSpawns.make`); null when the game has none. A model adds a section: F9 toggles edit mode and an override moves a spawn.
+func _make_spawn_model() -> GSGameMapEditSpawns:
 	return null
 
 
@@ -42,6 +47,9 @@ func _run_suite() -> void:
 	wb.config = {"enabled": false}
 	for set: GSProfileSet in binder.profile_sets():
 		wb.add_set(set, set.rel_path)
+	var model := _make_spawn_model()
+	if model != null:
+		model.register(wb)
 	add_child(wb)
 	var started := wb.start()
 	_check(started.ok and started.value == true, "the workbench starts with a panel")
@@ -66,9 +74,17 @@ func _run_suite() -> void:
 	_wb_finished += 1
 	_wb_entered += 1
 	_section_server_page(wb)
-	wb.free()
 	_wb_finished += 1
-	_report_sections(_wb_entered, _wb_finished, _SECTIONS, 10 + 3 * count)
+	var sections := _SECTIONS
+	var checks := 10 + 3 * count
+	if model != null:
+		_wb_entered += 1
+		_section_map_edit(wb, model)
+		_wb_finished += 1
+		sections += 1
+		checks += 4
+	wb.free()
+	_report_sections(_wb_entered, _wb_finished, sections, checks)
 
 
 

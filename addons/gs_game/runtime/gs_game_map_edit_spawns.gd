@@ -35,6 +35,39 @@ func register(wb: GSGameWorkbench) -> void:
 		wb.add_set(spawn_set, "Spawn points (per map)")
 
 
+## The points of a box-world style map doc (`spawns: {side: [{at, yaw}]}`, GSMapBoxWorld's) for [method make]'s base_fn: [param sides] in team order, side i being team "i+1"; ids are "<side>_<n>".
+static func doc_points(doc: Dictionary, sides: PackedStringArray) -> Array:
+	var out: Array = []
+	var spawns: Variant = doc.get("spawns", {})
+	if not (spawns is Dictionary):
+		return out
+	for i in sides.size():
+		var list: Variant = (spawns as Dictionary).get(sides[i], [])
+		if not (list is Array):
+			continue
+		for n in (list as Array).size():
+			var p: Variant = (list as Array)[n]
+			if p is Dictionary and (p as Dictionary).has("at"):
+				var at: Variant = (p as Dictionary)["at"]
+				if at is Array and (at as Array).size() >= 3:
+					out.append({"id": "%s_%d" % [sides[i], n], "pos": Vector3(float(at[0]), float(at[1]), float(at[2])), "yaw": float((p as Dictionary).get("yaw", 0.0)), "team": str(i + 1)})
+	return out
+
+
+## Where seat [param seat] of [param team] starts as `[position, yaw]`, from the edited list; more people than points stand in rings round them (GSMapBoxWorld.spawn's rule). Empty when the team has no enabled point, so the game falls back to the map's own.
+func seat(team: String, seat_index: int, map_id: String = "") -> Array:
+	var list := spawn_list(team, map_id)
+	if list.is_empty():
+		return []
+	var base: Dictionary = list[seat_index % list.size()]
+	var at: Vector3 = base["pos"]
+	var lap := floori(float(seat_index) / float(list.size()))
+	if lap > 0:
+		var angle := float(lap) * 2.39996
+		at += Vector3(cos(angle), 0.0, sin(angle)) * (1.1 * ceilf(float(lap) / 6.0))
+	return [at, float(base["yaw"])]
+
+
 ## The map's sites with the saved edits applied: removed points gone, authored ones added.
 func sites(map_id: String = "") -> Array[GSSpawnSite]:
 	if map_id.is_empty() and map_id_fn.is_valid():

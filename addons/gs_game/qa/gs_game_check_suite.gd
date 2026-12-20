@@ -74,6 +74,47 @@ func _report_sections(entered: int, finished: int, sections: int, checks := -1) 
 	_report(checks)
 
 
+## F9 on a game's [GSGameMapEditSpawns] [param model] (registered with [param wb] before it started): the key toggles edit mode and a saved override moves a spawn the game then reads. Four checks, three passed with a note where gs-workbench is not linked.
+func _section_map_edit(wb: GSGameWorkbench, model: GSGameMapEditSpawns) -> void:
+	if not GSGameMapEditMode.available() or wb.api == null or model == null:
+		for note: String in ["the map editor is built", "F9 turns it on", "F9 turns it off", "an override moves a spawn"]:
+			_check(true, "%s (no gs-workbench linked, skipped)" % note)
+		return
+	const ROOT := "user://spawn_edit_check"
+	(wb.api.get("runtime") as Object).set("save_root", ROOT)
+	model.spawn_set.roots = PackedStringArray([ROOT])
+	var world := Node3D.new()
+	add_child(world)
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	var mode := model.attach(self, wb, func() -> Camera3D: return cam, func() -> Node: return world)
+	_check(mode != null, "the map editor is built over the workbench")
+	if mode == null:
+		_check(false, "F9 turns it on")
+		_check(false, "F9 turns it off")
+		_check(false, "an override moves a spawn")
+		return
+	var key := InputEventKey.new()
+	key.keycode = KEY_F9
+	key.physical_keycode = KEY_F9
+	key.pressed = true
+	mode.call(&"_input", key)
+	_check(mode.is_active(), "F9 turns edit mode on")
+	var sites := model.sites()
+	var id := String(sites[0].id) if not sites.is_empty() else ""
+	var to: Vector3 = sites[0].position + Vector3(7.0, 0.0, 5.0) if not sites.is_empty() else Vector3.ZERO
+	var moved: bool = not id.is_empty() and mode.editor.call(&"move_point", id, to)
+	var after := model.sites()
+	var found := false
+	for s: GSSpawnSite in after:
+		found = found or (String(s.id) == id and s.position.is_equal_approx(to))
+	mode.call(&"_input", key)
+	_check(not mode.is_active(), "F9 turns it off")
+	_check(moved and found, "an override moves a spawn", id)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ROOT))
+	world.queue_free()
+
+
 ## The pause menu's Server page (GameSpice Menu 29) finds the open workbench by its group and offers its buttons; three checks, passed with a note where the menu is not linked.
 func _section_server_page(wb: GSGameWorkbench) -> void:
 	const PATH := "res://addons/gs_menu/stock/gs_menu_server.gd"
