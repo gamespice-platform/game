@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 30
+const CHECKS := 36
 const ROOT := "user://map_edit_mode_test"
 const MENU_BINDINGS := "res://addons/gs_menu/core/gs_menu_bindings.gd"
 
@@ -105,6 +105,7 @@ func _run() -> void:
 	_weapons(mode)
 	_binding()
 	_plane()
+	await _spawns()
 	mode.workbench = null
 	_check(mode.stop().ok and not mode.may_edit(), "a mode with no workbench cannot edit")
 	var r2 := GSGameMapEditMode.new()
@@ -130,6 +131,44 @@ func _weapons(mode: GSGameMapEditMode) -> void:
 	_check(str(mode.editor.get("profile_kind")) == "map_zone" and (mode.editor.get("points") as Dictionary).has("z_0"), "Z shows the map's zones")
 	mode.editor.call("_tool_key", KEY_Z)
 	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "Z again shows the player spawns")
+
+
+func _spawns() -> void:
+	var tag := str(Time.get_ticks_usec())
+	var map := ["dm_a" + tag]  # the saved file outlives a run: a fresh map id each time
+	var model := GSGameMapEditSpawns.make("mygame2", func() -> String: return map[0], func(_m: String) -> Array: return [
+		{"id": "a", "pos": Vector3(0, 0, 0), "yaw": 0.0, "team": "1"},
+		{"id": "b", "pos": Vector3(10, 0, 0), "yaw": 1.0, "team": "2"}])
+	_check(model.spawn_list().size() == 2 and model.spawn_list("1").size() == 1, "the map's own points are the spawn list, by team")
+	var wb := GSGameWorkbench.new()
+	wb.panel_mode = 1
+	wb.accounts = false
+	wb.config = {"panel": false}
+	wb.listen_host_fn = func() -> bool: return true
+	model.register(wb)
+	add_child(wb)
+	_check(wb.start().ok and wb.api != null, "the workbench starts with the model's set")
+	(wb.api.get("runtime") as Object).set("save_root", ROOT)
+	model.spawn_set.roots = PackedStringArray([ROOT])
+	var world := Node3D.new()
+	add_child(world)
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	var applied: Array = []
+	model.applied_fn = func(id: String) -> void: applied.append(id)
+	var m := model.attach(self, wb, func() -> Camera3D: return cam, func() -> Node: return world)
+	_check(m != null and model.attach(self, wb, Callable(), Callable()) == m, "attach builds the mode once")
+	_check(m.start().ok and (m.editor.get("points") as Dictionary).has("b"), "F9 shows the model's points with no director")
+	var id := str(m.editor.call("click", Vector3(40, 1.6, 40), Vector3(0, -1, 0)))
+	for _i in 30:
+		if not applied.is_empty():
+			break
+		await get_tree().process_frame
+	_check(model.spawn_list().size() == 3 and applied.has("dm_a" + tag) and not applied.has("dm_b"), "a placed point joins the spawn list and the game hears of it")
+	map[0] = "dm_b" + tag
+	_check(model.spawn_list().size() == 2, "another map has its own edits")
+	m.stop()
+	wb.queue_free()
 
 
 func _binding() -> void:

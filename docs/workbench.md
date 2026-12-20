@@ -71,6 +71,10 @@ Test: `examples/headless_workbench_remote.tscn` (the real-api half needs `addons
 
 Test: `examples/headless_map_edit_mode.tscn` (needs `addons/gs_workbench` linked, skips otherwise).
 
+### Games with no spawn editor of their own: GSGameMapEditSpawns
+
+`runtime/gs_game_map_edit_spawns.gd` (api 79) is the spawn-override data model for games that have none. The game gives `make(game, map_id_fn, base_fn)` the map's own points (`base_fn(map_id)` returns `[{id, pos, yaw, team}]`), calls `register(wb)` before `wb.start`, then `attach_when_ready(host, wb, camera_fn, world_fn)` (or `attach` once `wb.api` exists). F9 then edits the saved `spawn` profile of the running map, and the game spawns from `spawn_list(team)` so removed points are gone and authored ones are in. `applied_fn(map_id)` fires after a save, for a game that wants to respawn at once. Suite: `examples/headless_map_edit_mode.tscn`.
+
 ### The world-doc editor (Shift+F9)
 
 The same node also edits a converted map's world json (`worlds/<id>/<id>.json`, GameSpice Spawn's `docs/world-edit.md`): spawns, control points, regen volumes and entities. `gs_map_world_edit_toggle` (Shift+F9) or `toggle_world()` opens it, and `start_world(path, id)` opens a given file. The path comes from `world_doc_fn` (a Callable that returns the json path) and the map id from `map_id_fn`. `world_permit_fn` gates it, and falls back to `may_edit()`. A refusal is `GSError.CODE_FORBIDDEN`.
