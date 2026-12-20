@@ -6,8 +6,8 @@ extends GSGameCheckSuite
 ## A game overrides [method _make_config] and [method _make_binder] and calls [method _run_suite].
 
 const _PERMIT_ID := "mod"
-## Sections [method _run_suite] counts: open, edit, export, reload, permit.
-const _SECTIONS := 5
+## Sections [method _run_suite] counts: open, edit, export, reload, permit, server page.
+const _SECTIONS := 6
 
 var _wb_entered := 0
 var _wb_finished := 0
@@ -28,7 +28,7 @@ func _ready() -> void:
 	_run_suite.call_deferred()
 
 
-## Fixed checks (5 before the sets, 2 after) plus 3 per set.
+## Fixed checks (5 before the sets, 2 after, 3 for the pause menu's Server page) plus 3 per set.
 func _run_suite() -> void:
 	_wb_entered += 1
 	var probe := _make_config()
@@ -63,9 +63,31 @@ func _run_suite() -> void:
 	_wb_finished += 1
 	_wb_entered += 1
 	_section_permit(wb, binder, edits)
+	_wb_finished += 1
+	_wb_entered += 1
+	_section_server_page(wb)
 	wb.free()
 	_wb_finished += 1
-	_report_sections(_wb_entered, _wb_finished, _SECTIONS, 7 + 3 * count)
+	_report_sections(_wb_entered, _wb_finished, _SECTIONS, 10 + 3 * count)
+
+
+## The pause menu's Server page (GameSpice Menu 29) finds the open workbench by its group and offers its buttons; three checks, passed with a note where the menu is not linked.
+func _section_server_page(wb: GSGameWorkbench) -> void:
+	const PATH := "res://addons/gs_menu/stock/gs_menu_server.gd"
+	if not ResourceLoader.exists(PATH):
+		for note: String in ["the workbench is usable", "the menu finds it", "its Server button shows"]:
+			_check(true, "%s (no gs-menu linked, skipped)" % note)
+		return
+	var server: GDScript = load(PATH)
+	_check(wb.usable() and wb.is_in_group(&"gs_workbench"), "the workbench is usable and in the gs_workbench group")
+	_check(server.call(&"workbench_of", self) == wb, "the pause menu's Server page finds it")
+	var menu: Node = (load("res://addons/gs_menu/runtime/gs_menu.gd") as GDScript).new()
+	menu.set(&"manage_pointer", false)
+	add_child(menu)
+	menu.call(&"setup")
+	var row: Variant = menu.call(&"find_row", &"server_workbench")
+	_check(row != null and row.call(&"is_shown", null) and menu.call(&"page", &"server").call(&"is_shown"), "the Server page shows a Workbench button")
+	menu.free()
 
 
 func _section_edit(wb: GSGameWorkbench, binder: GSGameConfigBinder, config: Object) -> Dictionary:
