@@ -18,7 +18,7 @@ mode = os.environ.get("STUB_MODE", "clean")
 if os.environ.get("STUB_ARGV_LOG"):
     with open(os.environ["STUB_ARGV_LOG"], "a") as f:
         f.write(" ".join(sys.argv[1:]) + "\n")
-if mode == "hang":
+if mode == "hang" and os.environ.get("STUB_HANG", "") in os.getcwd():  # STUB_HANG=/pistol/fire hangs one clip only
     time.sleep(3600)
 cwd = os.getcwd()
 sid = str(uuid.uuid4())

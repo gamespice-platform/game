@@ -38,6 +38,10 @@
 #   gs_game_arms_gate.py's limits. Any frame over (a view model covering the view, arms grown across swaps, a weapon not
 #   drawn) writes a deterministic verdict.json, files it like --give-up (VISUAL_JUDGE_ARMS_FILE=0: do not file, exit 1)
 #   and exits 3, no LLM. --arms-only stops after the gate (exit 0 clean): the swap soak's clip has no judge.
+# A clip whose judge wrote no valid verdict twice is "unjudged": listed in <out>/unjudged.tsv (item, clip), left out of
+#   verdict.json, and the run carries on; only a run where no clip was judged exits 5.
+# Defects are filed once: VISUAL_JUDGE_FILED (default .godot/visual-judge-filed-<game>.tsv) remembers item + category +
+#   normalized summary of every filed defect; a known one gets its key back and is not listed in the note again.
 # Exit: 0 production ready, 1 not ready (defects printed), 3 gave up (items filed), 2 usage, 4 llvmpipe/no clips,
 #   5 the judge wrote no valid verdict.
 set -uo pipefail
@@ -404,9 +408,10 @@ list_clips() {
 # done), one note per run listing the defects (category first, clip, pack, round) and every judge session (the gate checks that the key names
 # the session). Writes the keys back into verdict.json after each one. Exit 1 when any defect could not be filed.
 file_defects() {
-  python3 - "$out/verdict.json" "$game" "$repos" "$nightly" << 'PY'
-import json, re, subprocess, sys, getpass
-v, game, repos, nightly = sys.argv[1:5]
+  local filed_db=${VISUAL_JUDGE_FILED:-.godot/visual-judge-filed-$game.tsv}
+  python3 - "$out/verdict.json" "$game" "$repos" "$nightly" "$filed_db" << 'PY'
+import json, re, subprocess, sys, getpass, hashlib, os
+v, game, repos, nightly, filed_db = sys.argv[1:6]
 with open(v) as f: j = json.load(f)
 cmd = [nightly] if getpass.getuser() == "core" or nightly != "/home/core/stack/nightly/bin/nightly" else ["sudo", "-n", "-u", "core", nightly]
 def run(*a):
@@ -416,6 +421,16 @@ def save():
     with open(v + ".tmp", "w") as f: json.dump(j, f, indent=2)
     import os; os.replace(v + ".tmp", v)
 filed = failed = 0
+def sig(it, d):
+    """item + category + normalized summary (lowercase, no digits or punctuation): the same defect on a later run."""
+    what = re.sub(r"\s+", " ", re.sub(r"[^a-z ]+", " ", str(d.get("what", "")).lower())).strip()[:100]
+    return hashlib.sha1(("%s|%s|%s" % (it.get("item"), d.get("category") or "other", what)).encode()).hexdigest()[:16]
+known = {}
+try:
+    for line in open(filed_db):
+        k = line.rstrip("\n").split("\t")
+        if len(k) == 2: known[k[0]] = k[1]
+except OSError: pass
 # One show and one note (or add) per key per run, not per defect: ~650 defects a round made ~1300 remote CLI calls
 # (most of the 180-min heavy budget) and 650 notes a day on one item that every agent then had to read (2026-12-13).
 groups = {}
@@ -428,20 +443,24 @@ for it in j.get("items") or []:
         groups.setdefault(key, []).append((it, d))
 SEV = {"blocker": 0, "major": 1, "minor": 2}
 SHOW = 40  # defect lines written into the note; the rest are counted, the full list stays in verdict.json
-for key, rows in groups.items():
+for key, allrows in groups.items():
+    # Defects already filed (same item, category, summary): they keep their key but are not listed again.
+    rows = [r for r in allrows if known.get(sig(*r)) != key]
+    old = len(allrows) - len(rows)
     lines, cats, sessions = [], {}, []
+    for it, d in allrows:
+        sid = str(it.get("judge_session", "?"))
+        if sid not in sessions: sessions.append(sid)
     for it, d in sorted(rows, key=lambda r: SEV.get(str(r[1].get("severity")), 3)):
         cat = str(d.get("category") or "other")
         cats[cat] = cats.get(cat, 0) + 1
-        sid = str(it.get("judge_session", "?"))
-        if sid not in sessions: sessions.append(sid)
         frames = d.get("frames")
         frames = ", ".join(map(str, frames)) if isinstance(frames, list) else str(frames or "?")
         lines.append("- %s: [%s] %s %s, %s camera, frames %s: %s (fix hint: %s)" % (
             cat, d.get("severity"), it.get("item"), it.get("clip"), d.get("camera", "?"), frames,
             str(d.get("what", ""))[:240], str(d.get("fix_hint", ""))[:160]))
-    head = "%d defect(s) round %s, by category: %s. Full list: %s" % (
-        len(rows), j.get("round", "?"), ", ".join("%s %d" % kv for kv in sorted(cats.items(), key=lambda kv: -kv[1])), v)
+    head = "%d new defect(s) round %s, by category: %s; %d more already filed earlier and unchanged (not repeated). Full list: %s" % (
+        len(rows), j.get("round", "?"), ", ".join("%s %d" % kv for kv in sorted(cats.items(), key=lambda kv: -kv[1])) or "none", old, v)
     more = "\n- ... and %d more (see the verdict.json above)" % (len(lines) - SHOW) if len(lines) > SHOW else ""
     note = "%s\n%s%s\nJudge sessions: %s" % (head, "\n".join(lines[:SHOW]), more, " ".join(sessions))
     shown = run("show", key)
@@ -455,9 +474,14 @@ for key, rows in groups.items():
         r = run("add", "--title", "%s visual: defects (judge)" % game, "--key", key, "--kind", "issue",
                 "--repos", repos, "--by", "session", "--body", body)
     if r.returncode != 0:
-        print("could not file %s: %s" % (key, (r.stderr or r.stdout).strip()[:300]), file=sys.stderr); failed += len(rows); continue
-    for _, d in rows: d["nightly"] = key
-    filed += len(rows)
+        print("could not file %s: %s" % (key, (r.stderr or r.stdout).strip()[:300]), file=sys.stderr); failed += len(allrows); continue
+    for _, d in allrows: d["nightly"] = key
+    filed += len(allrows)
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(filed_db)), exist_ok=True)
+        with open(filed_db, "a") as f:
+            for r in rows: f.write("%s\t%s\n" % (sig(*r), key))
+    except OSError as e: print("cannot record filed defects in %s: %s" % (filed_db, e), file=sys.stderr)
     save()
     print("filed %s (%d defect(s))" % (key, len(rows)))
 print("%d defects filed, %d failed" % (filed, failed))
@@ -473,7 +497,8 @@ while :; do
   round=$((round + 1))
   echo "$round" > "$round_file"
   # A round starts clean: the old run verdict and every old pack go, so nothing from an earlier round can count.
-  rm -rf "$out/verdict.json" "$out/results.tsv" "$out"/pass[0-9]*
+  rm -rf "$out/verdict.json" "$out/results.tsv" "$out/unjudged.tsv" "$out"/pass[0-9]*
+  declare -A unjudged=()
   # The source state the streak is about: the checkout's HEAD, its uncommitted diff and the capture command. Any change
   # (a fix between rounds) starts a new streak; the streak never carries across rounds.
   source=$( { git rev-parse HEAD 2> /dev/null; git diff HEAD 2> /dev/null; echo "$capture"; } | sha256sum | cut -c1-16)
@@ -510,6 +535,7 @@ while :; do
     results=()
     for row in "${rows[@]}"; do
       IFS=$'\t' read -r item clip mp4 <<< "$row"
+      [[ -z ${unjudged[$item/$clip]:-} ]] || continue
       dir=$out/pass$pass/$item/$clip
       if [[ -n $capture && ! $mp4 -nt $out/.pass_start ]]; then
         code=4 die "$mp4 is older than this pass's capture: the capture did not write it (stale clip); fix the capture"
@@ -530,8 +556,14 @@ while :; do
       if ((judge == 0)); then echo "pack: $dir"; continue; fi
       subj="${subject:-$game} $item $clip"
       if run_judge "$dir" "$subj" "$item" "$clip" "$mp4"; then results+=("$item"$'\t'"$clip"$'\t'"$dir")
-      else code=5 die "no valid verdict for $subj after two fresh judges (see $dir/judge.log)"; fi
+      else
+        # One clip without a valid verdict is "unjudged" (listed in unjudged.tsv, never posted, retried next run); only
+        # a run where no clip got a verdict is an infra failure.
+        echo "gs_game_visual_judge.sh: $subj is UNJUDGED (no valid verdict after two fresh judges, see $dir/judge.log); carrying on" >&2
+        printf '%s\t%s\n' "$item" "$clip" >> "$out/unjudged.tsv"; unjudged[$item/$clip]=1
+      fi
     done
+    ((judge == 0 || ${#results[@]} > 0)) || code=5 die "no valid verdict for any clip after two fresh judges each (see $out/pass$pass/*/*/judge.log)"
     ((judge == 1)) || { echo "gs_game_visual_judge.sh: packs only (--no-judge): this is not a verdict"; exit 1; }
     printf '%s\n' "${results[@]}" > "$out/results.tsv"
     cp "$out/results.tsv" "$out/pass$pass/results.tsv"

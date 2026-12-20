@@ -20,6 +20,12 @@
 # production_ready, or when each blocker/major defect has a filed nightly item; its look text is the verdict and the
 # item's review verdict is the judge's. VISUAL_JUDGE_GIVE_UP=1 files the open defects (one nightly item each) so they
 # can be posted as open.
+# Bounded, non-repeating judging: at most REVIEW_MAX_ITEMS (default 4) changed items are captured and judged per run
+# (the rest wait for the next one); an item whose fingerprint, or whose clips' sha256, equal those of its last judged
+# verdict ($state/judged/<item>) is not judged again (a bad one still counts as a finding: exit 3, not filed again);
+# VISUAL_JUDGE_FRESH=1 never reuses a stored verdict (and only a stored not-good one is ever reused, never a pass);
+# a clip the judge could not judge is left unposted and retried next run (the run fails only if no clip was judged).
+# Defects already filed are not filed again (VISUAL_JUDGE_FILED = $state/judge-filed.tsv, see the judge script).
 # Exit: 0 every clip passed (or nothing to do), 3 findings (the judge gave up: every defect is filed in nightly and the
 # clips are posted as open; the schedule reports it as findings), 1 a clip is missing, was refused (a defect without a
 # nightly key) or something failed, 2 usage.
@@ -44,7 +50,17 @@ for a in "$@"; do
 done
 state=${REVIEW_STATE:-$HOME/.local/state/gs-reviews}/$GAME
 work=.godot/review-clips
-mkdir -p "$state" "$work"
+mkdir -p "$state/judged" "$work"
+export VISUAL_JUDGE_FILED=${VISUAL_JUDGE_FILED:-$state/judge-filed.tsv}
+max_items=${REVIEW_MAX_ITEMS:-4}
+cached_bad=()
+# $state/judged/<item>: line 1 the item's fingerprint, 2 the sha1 of its clips, 3 good|wrong (the last judge verdict).
+cache_get() { sed -n "$2p" "$state/judged/$1" 2>/dev/null; }
+clips_hash() { sha256sum -- "$work/$1__"*.mp4 2>/dev/null | cut -d' ' -f1 | sort | sha1sum | cut -c1-16; }
+# VISUAL_JUDGE_FRESH=1 (a "done" check: three fresh judges) never reuses a stored verdict; only a stored "wrong" is ever
+# reused, so a reused verdict can never count as a pass.
+reuse_ok() { [ "$forced" = 0 ] && [ "$all" = 0 ] && [ "${VISUAL_JUDGE_FRESH:-0}" != 1 ]; }
+finish() { [ ${#cached_bad[@]} -eq 0 ] || { echo "reviews: unchanged and still not production ready (judged before, already filed): ${cached_bad[*]}" >&2; exit 3; }; exit 0; }
 
 declare -A sha reason
 want=()
@@ -58,8 +74,24 @@ for it in "${items[@]}"; do
     elif [ "$old" != "${sha[$it]}" ]; then want+=("$it"); reason[$it]="animation inputs changed ($old -> ${sha[$it]})"
     fi
 done
+# An item judged on these very inputs is not captured or judged again; its stored verdict still counts.
+if reuse_ok; then
+    kept=()
+    for it in "${want[@]}"; do
+        if [ "$(cache_get "$it" 1)" = "${sha[$it]}" ] && [ "$(cache_get "$it" 3)" = wrong ]; then
+            echo "reviews: $it already judged on these inputs ($(cache_get "$it" 3)): not judged again"
+            [ "$(cache_get "$it" 3)" = wrong ] && cached_bad+=("$it")
+        else kept+=("$it"); fi
+    done
+    want=("${kept[@]}")
+fi
+if [ "$forced" = 0 ] && [ "$all" = 0 ] && [ ${#want[@]} -gt "$max_items" ]; then
+    echo "reviews: capping at $max_items items per run; next run: ${want[*]:$max_items}"
+    want=("${want[@]:0:$max_items}")
+fi
 echo "reviews: ${#want[@]} of ${#items[@]} items to capture: ${want[*]:-none}"
-[ ${#want[@]} -eq 0 ] || [ "$dry" = 1 ] && exit 0
+[ "$dry" = 1 ] && exit 0
+[ ${#want[@]} -eq 0 ] && finish
 
 rm -rf "${work:?}"/*
 # The capture's own output is the GPU proof the judge requires (gpu.sh's "takes this frame" or Godot's "Using Device").
@@ -76,12 +108,25 @@ for it in "${want[@]}"; do
     else kept+=("$it"); fi
 done
 want=("${kept[@]}")
-[ ${#want[@]} -gt 0 ] || { echo "reviews: nothing left to judge after the deliberate skips"; exit 0; }
+[ ${#want[@]} -gt 0 ] || { echo "reviews: nothing left to judge after the deliberate skips"; finish; }
 [ -n "$(echo "$work"/*.mp4)" ] || { echo "reviews: no clips produced" >&2; exit 1; }
 for it in "${want[@]}"; do
     f=("$work/${it}__reload.mp4"); [ -f "${f[0]}" ] || f=("$work/${it}__"*.mp4)
     [ -f "${f[0]:-}" ] && bash addons/gs_core/tools/gs_filmstrip.sh "${f[0]}" "$work/$it" --cols 4 --rows 3 --width 320 >/dev/null
 done
+# Clips byte-identical to the last judged ones need no new judge (the inputs changed, the animation did not).
+if [ "$post" = 1 ] && reuse_ok; then
+    kept=()
+    for it in "${want[@]}"; do
+        if [ "$(cache_get "$it" 3)" = wrong ] && [ "$(cache_get "$it" 2)" = "$(clips_hash "$it")" ]; then
+            echo "reviews: $it clips are identical to the last judged ones ($(cache_get "$it" 3)): not judged again"
+            [ "$(cache_get "$it" 3)" = wrong ] && cached_bad+=("$it")
+            echo "${sha[$it]}" > "$state/$it.sha"; sed -i "1s/.*/${sha[$it]}/" "$state/judged/$it"
+        else kept+=("$it"); fi
+    done
+    want=("${kept[@]}")
+    [ ${#want[@]} -gt 0 ] || { echo "reviews: nothing new to judge"; finish; }
+fi
 [ "$post" = 1 ] || { echo "reviews: clips in $work (not posted)"; exit 0; }
 
 # The fresh judge: never post on the capture's own reading.
@@ -98,6 +143,11 @@ want=("${made[@]}")
 judge_args=(--clips "$work" --out "$work/judge" --subject "$GAME" --only "$(IFS=,; echo "${want[*]}")")
 [ "${VISUAL_JUDGE_GIVE_UP:-0}" = 1 ] && judge_args+=(--give-up)
 bash "$judge" "${judge_args[@]}"; jrc=$?
+declare -A unjudged=()
+if [ -f "$work/judge/unjudged.tsv" ]; then
+    while IFS=$'\t' read -r ui uc; do unjudged[$ui/$uc]=1; done < "$work/judge/unjudged.tsv"
+    echo "reviews: unjudged clips (not posted, retried next run): ${!unjudged[*]}" >&2
+fi
 case $jrc in
     0 | 1 | 3) ;;
     *) echo "reviews: the judge failed (exit $jrc): nothing posted" >&2; exit 1 ;;
@@ -114,14 +164,16 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo "?")
 "$poster" new "$key" "$GAME animation clips $(date +%F) (changed items, before/after)" >/dev/null || exit 1
 fail=0 refused=0
 for it in "${want[@]}"; do
-    posted=0 item_says=good item_note= sent=()
+    posted=0 item_says=good item_note= sent=() fail_prev=$fail refused_prev=$refused fail=0 gated=0 skipped=0
     for clip in "$work/${it}__"*.mp4; do
         kind=${clip##*__}; kind=${kind%.mp4}
+        if [ -n "${unjudged[$it/$kind]:-}" ]; then skipped=$((skipped + 1)); continue; fi
         if ! judged=$(env -u VISUAL_JUDGE_TRANSCRIPTS python3 "$gate" "$work/judge/verdict.json" "$it" "$kind" --mp4 "$clip"); then
             echo "reviews: refusing $it $kind: $judged" >&2
             refused=$((refused + 1)); continue
         fi
         IFS=$'\t' read -r _ says look <<< "$judged"
+        gated=$((gated + 1))
         [ "$says" = good ] || item_says=wrong
         item_note="$item_note$kind: ${look:0:600} "
         note="${reason[$it]}; $GAME@$commit"
@@ -150,10 +202,15 @@ for it in "${want[@]}"; do
         all_clips=("$work/${it}__"*.mp4)
         [ "${#sent[@]}" = "${#all_clips[@]}" ] && echo "${sha[$it]}" > "$state/$it.sha"
     fi
+    # The item's verdict is stored once every clip was judged, gated and posted: an unchanged item is not judged again.
+    if [ "$fail" = 0 ] && [ "$refused" = "$refused_prev" ] && [ "$skipped" = 0 ] && [ "$gated" -gt 0 ]; then
+        printf '%s\n%s\n%s\n' "${sha[$it]}" "$(clips_hash "$it")" "$item_says" > "$state/judged/$it"
+    fi
+    fail=$((fail | fail_prev))
 done
 echo "reviews: posted to $key ($([ $fail = 0 ] && echo ok || echo "with failures"); $refused clips refused without a passing or filed verdict): ${QA_URL:-http://x-tmc-dev01:3010}/reviews"
 [ "$refused" = 0 ] || fail=1
 [ "$missing" = 0 ] || fail=1
 # The judge gave up (exit 3) and every clip was posted: the defects are in nightly, so this is a finding, not a failure.
-[ "$fail" = 0 ] && [ "$jrc" = 3 ] && exit 3
+[ "$fail" = 0 ] && { [ "$jrc" = 3 ] || [ ${#cached_bad[@]} -gt 0 ]; } && exit 3
 exit $fail

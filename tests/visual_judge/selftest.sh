@@ -14,6 +14,7 @@ post=$repo/addons/gs_game/tools/gs_game_visual_qa_post.sh
 t=$(mktemp -d /tmp/vjudge-selftest.XXXXXX)
 trap 'rm -rf "$t"' EXIT
 export VISUAL_JUDGE_TRANSCRIPTS=$t/transcripts VISUAL_JUDGE_CLAUDE="python3 $here/stub_judge.py"
+export VISUAL_JUDGE_FILED=$t/filed.tsv
 export NIGHTLY=$here/stub_nightly.sh STUB_NIGHTLY_DIR=$t/nightly VISUAL_JUDGE_PEAKS=2 VISUAL_JUDGE_STRIP=8
 mkdir -p "$VISUAL_JUDGE_TRANSCRIPTS"
 fails=0 n=0
@@ -95,6 +96,9 @@ for it in j["items"]:
 json.dump(j,open(p,"w"))' "$t/o4/verdict.json"
 expect 1 "a made-up nightly key is refused" "does not exist or does not name" -- python3 "$gate" "$t/o4/verdict.json" rifle fire
 mv "$t/o4/verdict.keep" "$t/o4/verdict.json"
+expect 0 "a defect filed before is not listed again (one short note, key kept)" "" -- grep -q '0 new defect' "$STUB_NIGHTLY_DIR/vj-game"
+expect 0 "one clip without a verdict is unjudged and the run carries on" "UNJUDGED" -- env STUB_MODE=hang STUB_HANG=/pistol/fire VISUAL_JUDGE_TIMEOUT=2 bash "$judge" --clips "$c" --out "$t/o6"
+expect 0 "the unjudged clip is listed, the others are judged" "" -- bash -c 'grep -q "^pistol.fire" "$1/unjudged.tsv" && [ -d "$1/pass3/rifle/fire" ] && python3 -c "import json,sys;assert all(i[\"item\"]!=\"pistol\" for i in json.load(open(sys.argv[1]))[\"items\"])" "$1/verdict.json"' _ "$t/o6"
 expect 1 "a filing failure is reported and fails the run, not hidden" "could not be filed" -- env STUB_MODE=defect STUB_DEFECT=/rifle/fire NIGHTLY=/bin/false bash "$judge" --clips "$c" --out "$t/o5" --give-up
 
 # 5. a later round never inherits an earlier round's passes (stale verdict and packs are cleared).
