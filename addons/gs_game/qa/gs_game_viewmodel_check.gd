@@ -1,9 +1,8 @@
 extends RefCounted
 
-## The first-person view-model checks (docs/visual-qa.md, "Avatar, animation and view-model checks") on one frame: each hand bone near
-## the weapon's meshes (or its grip markers), the weapon's screen box under a fraction of the view, its barrel axis and roll within
-## range of the camera's, one weapon drawn, no mesh floating off the rest of its weapon or arms. Rows as GSClipMetrics; 0 = off;
-## preloaded by path. Coverage, near plane and drift stay in gs_game_arms_gate.gd.
+## The first-person view-model checks (docs/visual-qa.md) on one frame: hand bones near the weapon, its screen box, barrel axis and roll,
+## one weapon drawn, no mesh floating off. Rows as GSClipMetrics; 0 = off; preloaded by path. Coverage, near plane and drift stay in
+## gs_game_arms_gate.gd.
 
 const DEFAULTS := {
 	"hand_bones": [],

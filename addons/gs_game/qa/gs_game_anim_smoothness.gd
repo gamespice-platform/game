@@ -62,10 +62,9 @@ static func track_bones(anim: Animation, skeleton: Skeleton3D) -> PackedStringAr
 	return out
 
 
-## The check rows ({check, pass, value, limit, note}) of [param poses] (Arrays of Quaternion per bone, in [param names] order) sampled
-## at [param fps]: smooth_pop, smooth_snap, smooth_speed, smooth_bones. [param untracked] lists bones the clip drives but the rig lacks.
-## [param lead] is the pose one frame before the first (a capture's staged frame, [code]lead_pose[/code]): with it the step into
-## frame 1 is judged against the step that led into frame 0, as every later step is; without it that side counts as still.
+## The check rows ({check, pass, value, limit, note}) of [param poses] (Quaternion per bone, in [param names] order) at [param fps]:
+## smooth_pop, smooth_snap, smooth_speed, smooth_bones. [param untracked] lists bones the rig lacks. [param lead] is the pose one
+## frame before the first ([code]lead_pose[/code]): with it frame 1 is judged like every later step; without it that side counts as still.
 static func evaluate(poses: Array, names: PackedStringArray, fps: float, limits: Dictionary, untracked := PackedStringArray(), lead: Array = []) -> Array[Dictionary]:
 	var lim := settings(limits)
 	var bones := _checked(names, lim)

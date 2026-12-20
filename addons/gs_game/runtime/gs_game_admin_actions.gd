@@ -2,9 +2,8 @@ class_name GSGameAdminActions
 extends RefCounted
 
 ## The workbench's admin action table: add or remove a bot, kick, ban, change map, restart the round, switch the web interface.
-## Each row names the admin flag it needs; [method run] re-checks that flag on every call, so the same table serves the
-## local panel, a connected admin's request ([GSGameWorkbenchRemote] op "action") and the console. Commands go through
-## [GSConsole] with a context that carries only the needed flag and no immunity, so a moderator cannot act on an immune player.
+## Each row names the admin flag it needs; [method run] re-checks it on every call, for the panel, a remote admin ([GSGameWorkbenchRemote]
+## op "action") and the console. Commands go through [GSConsole] with only the needed flag and no immunity.
 
 const CHANNEL := "game.workbench.actions"
 const MAX_ARG := 120

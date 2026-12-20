@@ -1,11 +1,9 @@
 class_name GSGameServerSettings
 extends RefCounted
 
-## Every live server setting (console cvar) as workbench sets, so moderators and admins see all of them, not a hand-picked few.
-## Cvars are grouped by their name prefix (`sv_`, `mp_`, `bot_`, ...) into kinds `server_<prefix>`. The cvars that decide who may
-## do what (protected, needs-permission, cheat, secrets, the workbench's own) go to kind [constant ADMIN_KIND], which needs
-## [constant ADMIN_FLAG]; the rest need only the ordinary edit flag (`cvar`, a moderator's). Values apply live through
-## [method GSGameWorkbench.bind_cvar_set] and persist with the workbench's Save.
+## Every live server setting (console cvar) as workbench sets. Cvars are grouped by name prefix (`sv_`, `mp_`, ...) into kinds
+## `server_<prefix>`. Those that decide who may do what (protected, cheat, secrets, the workbench's own) go to [constant ADMIN_KIND],
+## needing [constant ADMIN_FLAG]; the rest need the `cvar` flag. Values apply live through [method GSGameWorkbench.bind_cvar_set].
 
 const KIND_PREFIX := "server_"
 const ADMIN_KIND := "server_admin"

@@ -1,17 +1,8 @@
 extends Node
 
-## Server tick probe any game shares (tools/gs_game_frozen_bench.sh runs it): loads `--probe-scene res://x.tscn` (or `=res://x.tscn`) beside itself
-## (the scene's own arguments pass through), waits `--probe-warmup S`, measures `--probe-seconds S` and prints one line
-##   TICK_PROBE {"ticks", "tick_hz", "tick_ms": {p50,p95,p99,mean,max}, "script_ms": {...}, "frame_ms": {...},
-##              "max_step_ms": {...}, "cpu_ms_per_tick", "cpu_pct", "rss_mb", "rss_peak_mb", "seconds", "scene", "engine"}
-## Wall clock of each tick, stamped by two nodes: a helper first in the physics order stamps the start, the probe (last) stamps
-## the end of the scripts. script_ms is that span (every _physics_process); tick_ms runs from the start to whichever comes next,
-## the following tick's start or the idle frame's start, so it adds the physics server step (Jolt) and its sync. frame_ms is the
-## idle frame (first _process to the last). max_step_ms is Performance.TIME_PHYSICS_PROCESS sampled once a second: the engine
-## resets it each second, so it is the worst step of that second, not a per-tick cost (do not read it as one).
-## cpu_ms_per_tick is the process CPU time (all threads: Jolt, workers, gs-sim) from /proc/self/stat over the window, divided by
-## the ticks run, so it also counts work outside the timed spans. Exit 0 with a line, 1 when no tick ran, 2 on bad arguments.
-## Self-contained on purpose (no class_name, no other addon): the harness copies it into a checkout that predates it (an old tag).
+## Server tick probe any game shares (tools/gs_game_frozen_bench.sh runs it): loads `--probe-scene res://x.tscn`, waits `--probe-warmup S`,
+## measures `--probe-seconds S` and prints one TICK_PROBE json line (ticks, tick_hz, tick_ms, script_ms, frame_ms, max_step_ms, cpu, rss).
+## Self-contained (no class_name, no other addon): the harness copies it into an old checkout. Exit 0 with a line, 1 no tick, 2 bad arguments.
 
 var _scene := ""
 var _warmup := 20.0

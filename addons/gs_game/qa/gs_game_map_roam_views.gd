@@ -43,10 +43,9 @@ static func stop_shots(roam: Object, stops: Array[Dictionary]) -> Array[Dictiona
 	return shots
 
 
-## Whether the camera at [param eye] facing [param yaw] sits inside a sky hull, or sees mostly void: of a fan of rays below
-## the horizon across the frame, more than VOID_SHARE find nothing within the camera's far plane or end on a sky hull
-## (gs-map's `hull_kind` meta). At and below the horizon only: an open map rightly shows sky above it, and at a rim the floor
-## under the eye catches every ray pitched down, so the horizon row is what finds the void beyond.
+## Whether the camera at [param eye] facing [param yaw] sits inside a sky hull, or sees mostly void: of a fan of rays below the horizon,
+## more than VOID_SHARE find nothing within the far plane or end on a sky hull (gs-map's `hull_kind` meta). Below the horizon only:
+## an open map rightly shows sky above it, and at a rim the downward rays are what find the void.
 static func void_view(roam: Object, eye: Vector3, yaw: float) -> bool:
 	var space: PhysicsDirectSpaceState3D = roam._space
 	var far: float = roam._cam.far

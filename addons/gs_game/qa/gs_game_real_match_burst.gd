@@ -1,12 +1,8 @@
 extends RefCounted
 
-## The real match's first-person burst (docs/real-match.md#the-first-person-burst): after a press of a burst clip, the first-person view is
-## shot at --burst-fps (60) for --burst-frames frames of game time, so a 0.36 s knife swing is a filmstrip of about 22 frames and not one
-## still. The capture runs at a fixed 60 fps (the outer visual_qa script's --fps 60 overrides the wrapper's --fps 5), so a drawn frame is
-## already one burst step; when frames are slower than that (an unfixed run, or a fixed fps below the burst fps) the engine's time is slowed
-## (Engine.time_scale) until a drawn frame is one burst step; on a fast box (headless) frames are skipped until a step has passed. Physics
-## follows the scaled delta (a fixed-fps run has no step cap; an unfixed one gets its cap raised), and both are put back after.
-## Preloaded by path (no class_name: a new one breaks every consumer until it is re-imported). Tool-only: no API level.
+## The real match's first-person burst (docs/real-match.md#the-first-person-burst): after a press of a burst clip, the first-person view
+## is shot at --burst-fps for --burst-frames frames of game time. Slow frames get Engine.time_scale until a frame is one step; fast ones
+## are skipped; physics follows, both put back after. Preloaded by path (no class_name). Tool-only: no API level.
 
 const FPS := 60
 const FRAMES := 36
@@ -42,9 +38,8 @@ class Probe extends Node:
 		physics += delta
 
 
-## A one-frame flash (FC knife burst 2026-12-18: one frame of 36 was a whole grey/white screen at +200 ms): a frame whose mean
-## luminance (0-1) jumps at least this far from both neighbours, the same way, while they stay together. A swing, a cut or a
-## muzzle flash moves the mean a few hundredths a frame; that grey frame moved it 0.38.
+## A one-frame flash (a knife burst frame was a whole grey screen): a frame whose mean luminance (0-1) jumps at least this far from
+## both neighbours, the same way, while they stay together. A swing, cut or muzzle flash moves the mean a few hundredths; that moved 0.38.
 const FLASH_JUMP := 0.15
 ## The size a frame is shrunk to before its mean luminance is taken (cheap, and blind to a small spark).
 const LUMA_SIZE := Vector2i(32, 18)
@@ -99,10 +94,9 @@ static func scale_for(step: float, raw: float) -> float:
 	return maxf(step / raw, 0.0001)
 
 
-## Shoots [param frames] frames, one per [param fps] step of game time, with [param shoot] (called with the frame index after the frame
-## is drawn; headless has no draw, so after the frame). [param capture_fps] is the run's fixed fps (0: measured each frame). Returns
-## {frames, want, fps, step, span (game seconds from the start to the last shot), physics_span, times (each shot's game time), gap_min,
-## gap_max, scale (the slowest time scale used)}. Engine.time_scale and max_physics_steps_per_frame are as they were after it.
+## Shoots [param frames] frames, one per [param fps] step of game time, with [param shoot] (called with the frame index after the frame is
+## drawn; headless: after the frame). [param capture_fps] is the run's fixed fps (0: measured). Returns {frames, want, fps, step, span,
+## physics_span, times, gap_min, gap_max, scale}. Engine.time_scale and max_physics_steps_per_frame are put back after.
 static func capture(tree: SceneTree, frames: int, fps: int, capture_fps: float, shoot: Callable) -> Dictionary:
 	var step := 1.0 / float(maxi(fps, 1))
 	var scale0 := Engine.time_scale

@@ -140,9 +140,8 @@ func build_stage() -> Node3D:
 
 
 ## Counts the capture's cameras (first person, behind, opponent) as cameras for gs-player-char's figure level of detail
-## (`GSHumanoidFrames.watchers`, looked up by name so gs-game needs no gs-player-char): a figure only the behind or opponent view
-## sees would otherwise be stepped as off-screen, skipping frames and catching them up at a multiplied turn cap, a snap the
-## smoothness checks then blame on the clip. Called before every stage; a no-op without gs-player-char.
+## (`GSHumanoidFrames.watchers`, by name so gs-game needs no gs-player-char): else a figure only the behind or opponent view sees is
+## stepped as off-screen and snaps. Called before every stage; a no-op without gs-player-char.
 func watch_cameras() -> void:
 	var frames: GDScript = null
 	for c: Dictionary in ProjectSettings.get_global_class_list():

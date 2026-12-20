@@ -211,11 +211,9 @@ static func limit_move(prev_off: Vector3, off: Vector3, min_dist: float, max_ste
 	return out
 
 
-## Makes the outside camera at [param at] (world) safe to show: its line of sight from [param target] is clear, it is no nearer than
-## MIN_DISTANCE and it moved no further than MAX_STEP from last frame's offset [param prev_off] (both times [param scale]). A blocked view is
-## pulled in to just before the hit; with that nearer than the minimum the first of [param spots] with a clear view takes over; failing both
-## the pulled-in camera stays at the minimum. The pull-in itself may exceed the step (a wall must not hide the player for the frames a
-## glide takes). Returns the world position.
+## Makes the outside camera at [param at] (world) safe to show: clear line of sight from [param target], no nearer than MIN_DISTANCE,
+## moved no further than MAX_STEP from [param prev_off] (times [param scale]). A blocked view is pulled in to before the hit; if too near,
+## the first of [param spots] with a clear view takes over, else the minimum. The pull-in may exceed the step. Returns the world position.
 static func refine(me: Node3D, target: Vector3, prev_off: Vector3, at: Vector3, spots: Array[Vector3], scale: float = 1.0) -> Vector3:
 	var space := me.get_world_3d().direct_space_state
 	var exclude := body_rids(me)
@@ -356,7 +354,7 @@ static func clear_ahead(space: PhysicsDirectSpaceState3D, from: Vector3, dir: Ve
 
 
 ## The horizontal heading nearest [param forward] (of [param count] round the player) with [param need] metres of open ground ahead of
-## [param from]; with none, the one with the most room. Used to turn a player off the wall he spawned against.
+## [param from]; with none, the one with the most room. Turns a player off the wall he spawned against.
 static func open_heading(space: PhysicsDirectSpaceState3D, from: Vector3, forward: Vector3, need: float, exclude: Array[RID], count: int = 16) -> Vector3:
 	var best := forward
 	var best_angle := INF
