@@ -113,6 +113,14 @@ static func roster_bot_handlers(world: Object, first_session: int, name_fn: Call
 	return bot_handlers(count_fn, set_fn)
 
 
+## The whole solo wiring of a round-based game on [param wb]: [method roster_bot_handlers] as its `solo_handlers`, and a restart that calls `world.start()`. [param wb] is a [GSGameWorkbench]; the game replaces its own copy of this with one call.
+static func solo_wiring(wb: Object, world: Object, first_session: int, name_fn: Callable) -> void:
+	wb.set("solo_handlers", roster_bot_handlers(world, first_session, name_fn))
+	wb.set("restart_round_fn", func(_args: Variant) -> GSResult:
+		world.call("start")
+		return GSResult.success("round restarted"))
+
+
 func _usable(id: String) -> bool:
 	if available.has(id) and not bool((available[id] as Callable).call()):
 		return false

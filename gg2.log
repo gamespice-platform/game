@@ -1,0 +1,18 @@
+heavy: the build VM (ph) took this suite: gs-game-workbench-all-1: godot --headless --path . res://examples/headless_workbench_remote.tscn
+/home/gamedev/godot/gs-bootstrap/tools/gpu.sh: line 407: warning: execute_coproc: coproc [383136:LANE] still exists
+gpu.sh: uploaded gs-game-workbench-all-1 (tree 104764343b7c) to ph in 1 s
+gpu.sh: importing gs-game-workbench-all-1 on ph-tmc-dev after 0s waiting (cold)
+gpu.sh: imported gs-game-workbench-all-1 on ph-tmc-dev in 12s from the first wait
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+gs-game: remote workbench
+Could not create child process: gio
+Could not create child process: kioclient5
+Could not create child process: gvfs-trash
+
+45 passed, 0 failed
+WARNING: 74 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 33 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)
+gpu.sh: ph peak_mb=129 cpu_s=2 oom_kill=0 wall_s=2

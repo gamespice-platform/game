@@ -113,6 +113,7 @@ static func world_available() -> bool:
 
 
 func _ready() -> void:
+	add_to_group(&"gs_map_edit")
 	ensure_action(toggle_action)
 	ensure_world_action(world_toggle_action)
 

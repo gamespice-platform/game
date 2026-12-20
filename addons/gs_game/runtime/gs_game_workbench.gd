@@ -608,6 +608,15 @@ static func text_has_focus(focus: Control) -> bool:
 	return false
 
 
+## Whether a panel exists or is built on first use: the pause menu's Server page shows its button only then. Joins group `gs_workbench` so a menu finds it with no wiring.
+func usable() -> bool:
+	return overlay != null or _panel_pending
+
+
+func _enter_tree() -> void:
+	add_to_group(&"gs_workbench")
+
+
 func is_open() -> bool:
 	return overlay != null and overlay.visible
 

@@ -213,6 +213,12 @@ func _check_solo() -> void:
 	_check(roster.players.has(&"u100") and roster.players[&"u100"].is_bot and not roster.players[&"local"].is_bot, "roster bots are keyed from the first session and flagged")
 	_check(ra.run("bot_remove", {}, all).ok and roster.players.size() == 2 and roster.players.has(&"local"), "roster bot_remove drops a bot, never the human")
 	_check(ra.run("bot_clear", {}, all).ok and roster.players.size() == 1, "roster bot_clear leaves only the human")
+	var wwb := GSGameWorkbench.new()
+	GSGameAdminActions.solo_wiring(wwb, roster, 200, func(i: int) -> String: return "B%d" % i)
+	wwb._build_actions(null)
+	_check(wwb.actions.run("bot_add", {}, all).ok and roster.players.has(&"u200"), "solo_wiring: the bot rows run over the roster")
+	_check(wwb.actions.run("restart_round", {}, all).ok and roster.started == 1, "solo_wiring: restart_round calls the world's start")
+	wwb.free()
 	var swb := GSGameWorkbench.new()
 	swb.solo_handlers = {"bot_add": func(_a: Dictionary) -> GSResult: return GSResult.success("x")}
 	swb._build_actions(null)
@@ -260,6 +266,10 @@ class _RosterPlayer:
 class _RosterWorld:
 	extends RefCounted
 	var players: Dictionary = {&"local": _RosterPlayer.new()}
+	var started := 0
+
+	func start() -> void:
+		started += 1
 
 	func add_player(id: StringName, _name: String) -> _RosterPlayer:
 		var who := _RosterPlayer.new()
