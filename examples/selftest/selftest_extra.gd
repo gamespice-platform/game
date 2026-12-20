@@ -13,7 +13,9 @@ func _test_chat_client_without_the_addons() -> void:
 	add_child(box)
 	await get_tree().process_frame
 
-	_check(box.window == null, "it builds no box, because there is no gs-ui")
+	# CI links every addon; the no-gs-ui path is checked only where gs-ui is not linked.
+	var has_ui := ResourceLoader.exists(GSGameChatClient.WINDOW_SCRIPT)
+	_check(has_ui or box.window == null, "it builds no box, because there is no gs-ui")
 	_check(
 		box.voice == null or ResourceLoader.exists(GSGameChatClient.VOICE_SCRIPT),
 		"and no microphone unless gs-voice is linked"
@@ -28,7 +30,7 @@ func _test_chat_client_without_the_addons() -> void:
 	bridge.chat_received.emit({"d": "Ada", "m": "hello", "c": "all"})
 	bridge.hello_received.emit(9)
 	_check(box.local_player_id == 9, "a later hello moves the id")
-	_check(not box.is_typing() and not bool(box.describe().get("box", true)),
+	_check(has_ui or (not box.is_typing() and not bool(box.describe().get("box", true))),
 		"a line with no box to draw it in is dropped, not a crash")
 
 	box.queue_free()
@@ -404,11 +406,15 @@ func _test_workbench_hosting() -> void:
 	_check(not GSGameWorkbench.default_panel(false, false, false, false), "a production client does not")
 	_check(not GSGameWorkbench.default_panel(true, true, true, true), "a dedicated server never builds a panel")
 	_check(not GSGameWorkbench.local_allowed(false, false, false), "the panel's actor is untrusted in production")
-	# this project links no GameSpice Workbench: start() says so and builds nothing
 	var wb := GSGameWorkbench.new()
 	add_child(wb)
-	var res := wb.start()
-	_check(res.ok and res.value == false and wb.overlay == null, "without the addon there is no workbench and no error")
+	# Without GameSpice Workbench linked start() says so and builds nothing; with it linked the
+	# headless_server_settings suite starts one, so it is not started here.
+	if not GSGameWorkbench.available():
+		var res := wb.start()
+		_check(res.ok and res.value == false and wb.overlay == null, "without the addon there is no workbench and no error")
+	else:
+		_check(wb.overlay == null, "with the addon linked, an unstarted workbench has no overlay")
 	_check(wb.accounts and wb.account_gate == null, "accounts default on, and no gate without gs-auth or gs-workbench")
 	var fake_auth := Node.new()
 	_check(not GSGameWorkbenchAuth.ticket_resolver(null).is_valid() and not GSGameWorkbenchAuth.ticket_resolver(fake_auth).is_valid(), "no auth server or no ticket key gives no resolver")
