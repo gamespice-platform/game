@@ -196,6 +196,29 @@ func _run() -> void:
 	_check(swb.actions != null and swb.actions.handlers.has("bot_add") and swb.actions.handlers.has("http_on"), "the workbench builds its table from solo_handlers when it has no console")
 	swb.free()
 
+	# The web interface port: configurable, 0 picks a free one, a taken one falls back honestly and is not retried every tick.
+	var squat := TCPServer.new()
+	_check(squat.listen(0, "127.0.0.1") == OK, "a port to squat on")
+	var taken := squat.get_local_port()
+	for case: Dictionary in [{"port": taken, "name": "a taken port"}, {"port": 0, "name": "port 0"}]:
+		var pwb := GSGameWorkbench.new()
+		pwb.panel_mode = 1
+		pwb.config = {"enabled": true, "port": case["port"], "token_file": "user://wb_port_check.token"}
+		add_child(pwb)
+		var started := pwb.start()
+		var st := pwb.http_state()
+		_check(started.ok and pwb.running_http and int(st["port"]) > 0 and int(st["port"]) != taken, "%s: the web interface runs on a free port, got %s" % [case["name"], str(st)])
+		_check((int(st["fallback_from"]) == taken) == (int(case["port"]) == taken), "%s: the fallback is reported only when the asked port was taken" % case["name"])
+		pwb.free()
+	var cwb := GSGameWorkbench.new()
+	cwb.panel_mode = 1
+	cwb.config = {"enabled": true, "port": taken, "token_file": "user://wb_port_check.token"}
+	_check(cwb.wanted_http_port() == taken, "workbench.port wins")
+	cwb.config = {}
+	_check(cwb.wanted_http_port() == GSGameServerSettings.HTTP_DEFAULT_PORT, "no config and no console: the default port")
+	cwb.free()
+	squat.stop()
+
 	# Toggle key reasons.
 	var wb2 := GSGameWorkbench.new()
 	wb2.dedicated = true

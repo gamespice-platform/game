@@ -13,6 +13,9 @@ const MISC_KIND := "server_misc"
 const ADMIN_FLAG := "root"
 const HTTP_CVAR := "sv_workbench_http"
 const HTTP_ALLOWED_CVAR := "sv_workbench_http_allowed"
+const HTTP_PORT_CVAR := "sv_workbench_http_port"
+## The web interface's port when neither cfg/server.yml (`workbench.port`) nor the cvar names one.
+const HTTP_DEFAULT_PORT := 8790
 const SECRET_WORDS := ["password", "rcon", "token", "secret", "workbench", "admin", "auth"]
 
 
@@ -22,6 +25,8 @@ static func ensure_cvars(console: GSConsole) -> void:
 		var _a := console.cvar(HTTP_CVAR, "1", "Serve the workbench web interface (0 off, 1 on); needs sv_workbench_http_allowed", GSConVar.FLAG_ARCHIVE).with_range(0, 1)
 	if console.find_cvar(HTTP_ALLOWED_CVAR) == null:
 		var _b := console.cvar(HTTP_ALLOWED_CVAR, "1", "Allow the workbench web interface at all (0 forbids it and hides its controls)", GSConVar.FLAG_ARCHIVE).with_range(0, 1)
+	if console.find_cvar(HTTP_PORT_CVAR) == null:
+		var _c := console.cvar(HTTP_PORT_CVAR, str(HTTP_DEFAULT_PORT), "Port of the workbench web interface (0 picks a free port; a port in use falls back to a free one); applies when the interface starts", GSConVar.FLAG_ARCHIVE).with_range(0, 65535)
 
 
 ## "int" | "bool" | "float" | "string", from the cvar's default and range.

@@ -65,6 +65,11 @@ var running_http := false
 var _http_clock := 0.0
 ## True once an admin switched the web interface by hand: from then on the cvar wins over cfg/server.yml.
 var _http_switch_seen := false
+## Set when the listener could not start; the 0.5 s sync does not retry until the switch is used again.
+var _http_failed := false
+## The port actually bound (0 while not running), and the one that was asked for when it was in use.
+var http_port := 0
+var http_port_fallback_from := -1
 
 ## Offer the GSServer's [constant THREAD_CVARS] as a set; Save writes `cfg/server/addon/gs_server/threads/server.yml`, applied at the next start.
 var thread_cvars: bool = true
@@ -372,16 +377,36 @@ func _start_http() -> GSResult:
 		if not made.ok:
 			return made
 	cfg["bind"] = cfg.get("bind", "127.0.0.1")
+	var wanted_port := wanted_http_port()
+	cfg["port"] = wanted_port
 	var http_script: GDScript = load(HTTP_SCRIPT)
 	http = http_script.new(api)
+	http_port_fallback_from = -1
 	var res: GSResult = http.call("start_from_config", cfg)
+	if not res.ok and wanted_port != 0 and res.error != null and str(res.error.message).begins_with("listen "):
+		# Taken (a second server or a concurrent suite): say so, then take a free port instead of failing.
+		GSLog.warn(CHANNEL, "workbench http port in use; using a free port", {"port": wanted_port, "error": res.error.message})
+		http_port_fallback_from = wanted_port
+		http = http_script.new(api)
+		cfg["port"] = 0
+		res = http.call("start_from_config", cfg)
 	if not res.ok:
 		GSLog.result(CHANNEL, "workbench http", res)
 		http = null
+		_http_failed = true
 		return res
+	http_port = int(res.value)
 	running_http = true
-	GSLog.info(CHANNEL, "workbench http listening", {"bind": cfg["bind"], "port": int(cfg.get("port", 8790)), "token_file": ProjectSettings.globalize_path(token_file)})
+	GSLog.info(CHANNEL, "workbench http listening", {"bind": cfg["bind"], "port": http_port, "token_file": ProjectSettings.globalize_path(token_file)})
 	return res
+
+
+## The port to ask for: cfg/server.yml `workbench.port`, else the `sv_workbench_http_port` cvar, else 8790. 0 means any free port.
+func wanted_http_port() -> int:
+	if config.has("port"):
+		return clampi(int(config["port"]), 0, 65535)
+	var cv := _http_cvar(GSGameServerSettings.HTTP_PORT_CVAR)
+	return clampi(cv.get_int(), 0, 65535) if cv != null else GSGameServerSettings.HTTP_DEFAULT_PORT
 
 
 func _http_cvar(name: String) -> GSConVar:
@@ -407,7 +432,8 @@ func http_wanted() -> bool:
 func http_state() -> Dictionary:
 	var allowed := _http_cvar(GSGameServerSettings.HTTP_ALLOWED_CVAR)
 	return {"allowed": allowed == null or allowed.get_bool(), "enabled": http_wanted(), "running": running_http,
-		"bind": str(config.get("bind", "127.0.0.1")), "port": int(config.get("port", 8790))}
+		"bind": str(config.get("bind", "127.0.0.1")), "port": http_port if running_http else wanted_http_port(),
+		"fallback_from": http_port_fallback_from, "failed": _http_failed}
 
 
 ## Switches the web interface on or off at runtime. Fails when the admin forbids it (`sv_workbench_http_allowed 0`).
@@ -417,6 +443,7 @@ func set_http_enabled(on: bool) -> GSResult:
 		return GSResult.fail(GSError.CODE_FORBIDDEN, "the web interface is forbidden on this server (sv_workbench_http_allowed 0)")
 	var cv := _http_cvar(GSGameServerSettings.HTTP_CVAR)
 	_http_switch_seen = true
+	_http_failed = false
 	if cv != null:
 		cv.force_set("1" if on else "0")
 	else:
@@ -428,6 +455,8 @@ func set_http_enabled(on: bool) -> GSResult:
 func _sync_http() -> GSResult:
 	var want := http_wanted()
 	if want and not running_http:
+		if _http_failed:
+			return GSResult.success(false)
 		if api == null:
 			return GSResult.fail(GSError.CODE_STATE, "workbench is not running")
 		return _start_http()
@@ -436,6 +465,7 @@ func _sync_http() -> GSResult:
 			http.call("stop")
 		http = null
 		running_http = false
+		http_port = 0
 		GSLog.info(CHANNEL, "workbench http stopped")
 	return GSResult.success(running_http)
 
