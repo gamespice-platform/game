@@ -335,6 +335,13 @@ func _on_submitted(text: String, channel_id: StringName) -> void:
 ## One routed line, already decided: `{d: speaker, m: text, c: channel}`. Drawn exactly as
 ## the server addressed it.
 func _on_line(wire: Dictionary) -> void:
+	# The server's emoji/links policy (GameSpice Chat's `GSChatRules.policy_wire`: `{p, emoji, links}`, no `m`), first in a
+	# joining client's backlog. The box applies it; a server that never sends one leaves emoji on and links off.
+	if wire.has("p") and not wire.has("m"):
+		if window != null and window.has_method(&"set_policy"):
+			window.call(&"set_policy", bool(wire.get("emoji", true)), bool(wire.get("links", false)))
+		return
+
 	var speaker := str(wire.get("d", ""))
 	var text := str(wire.get("m", ""))
 	var channel_id := StringName(str(wire.get("c", "all")))
