@@ -72,3 +72,22 @@ func _report_sections(entered: int, finished: int, sections: int, checks := -1) 
 		print("ERROR: %d of %d sections finished, %d expected." % [finished, entered, sections])
 		_broken = true
 	_report(checks)
+
+
+## The pause menu's Server page (GameSpice Menu 29) finds the open workbench by its group and offers its buttons; three checks, passed with a note where the menu is not linked.
+func _section_server_page(wb: GSGameWorkbench) -> void:
+	const PATH := "res://addons/gs_menu/stock/gs_menu_server.gd"
+	if not ResourceLoader.exists(PATH):
+		for note: String in ["the workbench is usable", "the menu finds it", "its Server button shows"]:
+			_check(true, "%s (no gs-menu linked, skipped)" % note)
+		return
+	var server: GDScript = load(PATH)
+	_check(wb.usable() and wb.is_in_group(&"gs_workbench"), "the workbench is usable and in the gs_workbench group")
+	_check(server.call(&"workbench_of", self) == wb, "the pause menu's Server page finds it")
+	var menu: Node = (load("res://addons/gs_menu/runtime/gs_menu.gd") as GDScript).new()
+	menu.set(&"manage_pointer", false)
+	add_child(menu)
+	menu.call(&"setup")
+	var row: Variant = menu.call(&"find_row", &"server_workbench")
+	_check(row != null and row.call(&"is_shown", null) and menu.call(&"page", &"server").call(&"is_shown"), "the Server page shows a Workbench button")
+	menu.free()
