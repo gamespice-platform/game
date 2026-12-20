@@ -42,3 +42,8 @@ screenshots/
 /addons/gs_sql
 /addons/gs_voice
 /addons/gs_spawn
+/addons/gs_input
+/addons/gs_menu
+/addons/gs_settings
+/addons/gs_ui
+/addons/gs_workbench

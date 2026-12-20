@@ -62,7 +62,6 @@ var http: RefCounted = null
 var overlay: Control = null
 var exporter: RefCounted = null
 var running_http := false
-var _http_clock := 0.0
 ## True once an admin switched the web interface by hand: from then on the cvar wins over cfg/server.yml.
 var _http_switch_seen := false
 ## Set when the listener could not start; the 0.5 s sync does not retry until the switch is used again.
@@ -191,6 +190,7 @@ func start(runtime: Object = null) -> GSResult:
 		_panel_pending = true
 	elif want_panel:
 		_build_panel()
+	_watch_http_cvars()
 	var res := _start_http()
 	if not res.ok:
 		if bool(config.get("enabled", false)):
@@ -451,6 +451,20 @@ func set_http_enabled(on: bool) -> GSResult:
 	return _sync_http()
 
 
+## The web interface follows its cvars: a change (console, admin, a saved profile) syncs once, nothing polls.
+func _watch_http_cvars() -> void:
+	for name: String in [GSGameServerSettings.HTTP_CVAR, GSGameServerSettings.HTTP_ALLOWED_CVAR, GSGameServerSettings.HTTP_PORT_CVAR]:
+		var cv := _http_cvar(name)
+		if cv != null and not cv.changed.is_connected(_on_http_cvar):
+			cv.changed.connect(_on_http_cvar)
+
+
+func _on_http_cvar(_old: String, _new: String) -> void:
+	_http_failed = false
+	if api != null:
+		var _r := _sync_http()
+
+
 ## Starts or stops the listener so it matches [method http_wanted].
 func _sync_http() -> GSResult:
 	var want := http_wanted()
@@ -481,11 +495,6 @@ func _make_token(path: String) -> GSResult:
 
 
 func _process(delta: float) -> void:
-	_http_clock += delta
-	if _http_clock >= 0.5:
-		_http_clock = 0.0
-		if api != null:
-			var _r := _sync_http()
 	if remote_server != null:
 		remote_server.poll()
 	if running_http and http != null:

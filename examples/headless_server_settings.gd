@@ -5,6 +5,10 @@ extends Node
 var _passed := 0
 var _failed := 0
 var _failures := PackedStringArray()
+var console: GSConsole
+var acts: GSGameAdminActions
+var adm: Callable
+var mod: Callable
 
 
 class FakeApi:
@@ -37,7 +41,7 @@ func _held_of(flags: Array) -> Callable:
 
 func _run() -> void:
 	print("gs-game: server settings and admin actions")
-	var console := GSConsole.new()
+	console = GSConsole.new()
 	add_child(console)
 	var _a := console.cvar("mp_roundtime", "5", "Round minutes", GSConVar.FLAG_ARCHIVE).with_range(1, 30)
 	var _b := console.cvar("mp_friendlyfire", "0", "Friendly fire", GSConVar.FLAG_ARCHIVE).with_range(0, 1)
@@ -48,7 +52,21 @@ func _run() -> void:
 	var _g := console.cvar(GSGameAdminActions.BOT_CVAR, "0", "Bots", GSConVar.FLAG_ARCHIVE)
 	var _h := console.cvar(GSGameAdminActions.BOT_MODE_CVAR, "off", "Bot mode", GSConVar.FLAG_ARCHIVE)
 	var _i := console.cvar("hidden_one", "1", "Hidden", GSConVar.FLAG_HIDDEN)
+	_check_types()
+	_check_install()
+	_check_actions()
+	_check_remote()
+	await _check_panel()
+	_check_solo()
+	_check_port()
+	_check_toggle_key()
 
+	print("%d passed, %d failed" % [_passed, _failed])
+	for f in _failures:
+		print("FAIL: " + f)
+	get_tree().quit(1 if _failed > 0 else 0)
+
+func _check_types() -> void:
 	# Types and tiers.
 	_check(GSGameServerSettings.type_of(console.find_cvar("mp_friendlyfire")) == "bool", "0..1 default is a bool")
 	_check(GSGameServerSettings.type_of(console.find_cvar("mp_roundtime")) == "int", "an integer default is an int")
@@ -68,6 +86,7 @@ func _run() -> void:
 	_check(not all_names.has("hidden_one"), "hidden cvars are not offered")
 	_check(all_names.has("sv_motd") and not admin.has("sv_motd"), "an ordinary cvar is a moderator's")
 
+func _check_install() -> void:
 	# Install into a workbench.
 	var runtime := GSProfileRuntime.new()
 	runtime.permit = func(_x: Variant, _f: String) -> bool: return true
@@ -81,14 +100,15 @@ func _run() -> void:
 	_check(r.ok and console.get_int("mp_roundtime") == 9, "an edit applies live to the cvar %s" % (r.error.message if not r.ok else ""))
 	wb.free()
 
+func _check_actions() -> void:
 	# Actions.
-	var acts := GSGameAdminActions.new(console)
+	acts = GSGameAdminActions.new(console)
 	var calls: Array = []
 	acts.handlers["http_on"] = func(_a2: Dictionary) -> GSResult:
 		calls.append("on")
 		return GSResult.success("on")
-	var mod := _held_of(["cvar"])
-	var adm := _held_of(["cvar", "kick", "ban", "changemap", "config", "root"])
+	mod = _held_of(["cvar"])
+	adm = _held_of(["cvar", "kick", "ban", "changemap", "config", "root"])
 	var ids := acts.list(mod).map(func(row: Dictionary) -> String: return row["id"])
 	_check(ids == ["bot_add", "bot_remove", "bot_clear"], "a moderator lists only the bot rows, got %s" % str(ids))
 	var ids2 := acts.list(adm).map(func(row: Dictionary) -> String: return row["id"])
@@ -113,6 +133,7 @@ func _run() -> void:
 	_check(acts.run("kick", {"target": "bob; quit"}, adm).code() == GSError.CODE_INVALID, "a ';' in an argument is refused")
 	_check(acts.run("changemap", {"map": ""}, adm).code() == GSError.CODE_INVALID, "a required argument may not be empty")
 
+func _check_remote() -> void:
 	# Remote: default on, kind gating, action op.
 	var rc := GSConsole.new()
 	add_child(rc)
@@ -145,6 +166,7 @@ func _run() -> void:
 	var good := remote._serve_request(5, JSON.stringify({"op": "action", "id": "bot_add"}))
 	_check(good.ok and rc != null and console.get_int("bot_quota") == 1, "a remote admin's action runs")
 
+func _check_panel() -> void:
 	# The panel's actions card.
 	var wbs := GSGameWorkbench.new()
 	var rapi := GSWorkbenchApi.new(GSProfileRuntime.new())
@@ -167,6 +189,7 @@ func _run() -> void:
 		(ov as Node).queue_free()
 	wbs.free()
 
+func _check_solo() -> void:
 	# Solo: no console, the game's own handlers give the same rows and run.
 	var bots := {"n": 2}
 	var solo := GSGameAdminActions.new(null)
@@ -196,6 +219,7 @@ func _run() -> void:
 	_check(swb.actions != null and swb.actions.handlers.has("bot_add") and swb.actions.handlers.has("http_on"), "the workbench builds its table from solo_handlers when it has no console")
 	swb.free()
 
+func _check_port() -> void:
 	# The web interface port: configurable, 0 picks a free one, a taken one falls back honestly and is not retried every tick.
 	var squat := TCPServer.new()
 	_check(squat.listen(0, "127.0.0.1") == OK, "a port to squat on")
@@ -219,16 +243,13 @@ func _run() -> void:
 	cwb.free()
 	squat.stop()
 
+func _check_toggle_key() -> void:
 	# Toggle key reasons.
 	var wb2 := GSGameWorkbench.new()
 	wb2.dedicated = true
 	_check(not wb2.denied_reason().is_empty(), "a refused key has a player-readable reason")
 	wb2.free()
 
-	print("%d passed, %d failed" % [_passed, _failed])
-	for f in _failures:
-		print("FAIL: " + f)
-	get_tree().quit(1 if _failed > 0 else 0)
 
 
 class _RosterPlayer:
