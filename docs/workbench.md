@@ -64,7 +64,7 @@ The session that sent the secret holds every flag until it ends. It needs no acc
 
 ### Wiring a game
 
-1. Server: make the workbench and the bridge's `ensure_runtime()` runtime before the netcode, call `GSGameWorkbenchRemote.serve(net)` and attach a `GSNetProfileLink` to that runtime (`peer_joined` for each ready peer, `release` on unload), all before the seal; after the seal call `wb.serve_remote(net)`.
+1. Server: make the workbench and the bridge's `ensure_runtime()` runtime before the netcode, call `GSGameWorkbenchRemote.serve(net)` and attach a `GSNetProfileLink` to that runtime (`peer_joined` for each ready peer, `release` on unload), all before the seal; after the seal call `wb.serve_remote(net)`. If the link drops sends to a peer that is not ready yet, call `GSGameWorkbenchRemote.of(net).peer_ready(peer)` when it is, or the answer to its first `ask()` is lost.
 2. Client: before the seal create `GSGameWorkbenchRemoteClient.attach(net)` and its own `GSNetProfileLink` over the client's runtime; set `wb.remote_client` and `wb.remote_fn` before `wb.start(runtime)`, and call `ask()` once playing.
 3. Keep the local workbench for offline play only; online, only the remote one is trusted.
 4. `examples/headless_net.gd` gets a section that registers both ends in that order and checks that an admin's edit applies and replicates, and that a guest, a non-admin, a revoked admin and the cvar off are refused.

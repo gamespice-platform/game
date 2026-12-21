@@ -2,7 +2,7 @@ extends Node
 
 ## The remote workbench: an unauthenticated or unauthorised peer is refused before the api sees a request, an admin's edit is applied, audited and replicated, and a revoked flag closes the panel.
 
-const CHECKS := 66
+const CHECKS := 68
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 
 var _passed := 0
@@ -332,8 +332,9 @@ func _host_phase() -> void:
 	net.messages.seal()
 	cnet.messages.seal()
 	cnet.send_fn = func(_p: int, payload: PackedByteArray, _d: int) -> void: net.receive(payload, 5)
+	var held := [false]
 	net.send_fn = func(peer: int, payload: PackedByteArray, _d: int) -> void:
-		if peer == 5:
+		if peer == 5 and not held[0]:
 			cnet.receive(payload, 1)
 	var api := FakeApi.new()
 	var sessions := {5: 50, 6: 60}
@@ -356,6 +357,12 @@ func _host_phase() -> void:
 	var _r := client.request({"op": "set", "kind": "npc", "id": "zombie", "key": "health", "value": 1})
 	_check(api.calls.is_empty(), "and its edits never reach the api")
 	client.proof = secret
+	held[0] = true
+	client.ask()
+	held[0] = false
+	_check(not client.allowed, "an answer the link holds back from an unready peer is lost")
+	remote.peer_ready(5)
+	_check(client.allowed and client.owner, "and told again once the peer is ready")
 	client.ask()
 	_check(client.allowed and client.owner and client.flags == PackedStringArray(["cvar", "root"]), "the right proof gives every flag with the cvar off and no account")
 	var before := api.calls.size()

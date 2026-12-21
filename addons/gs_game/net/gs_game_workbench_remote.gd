@@ -113,6 +113,13 @@ func forget(peer_id: int) -> void:
 	_owners.erase(peer_id)
 
 
+## Tells [param peer] again where it stands, if it asked. For a game whose link holds back sends until a peer is ready:
+## the answer to an ask that came first was dropped there. Call when the peer is ready.
+func peer_ready(peer: int) -> void:
+	if _known.has(peer):
+		_tell_access(peer)
+
+
 ## Whether [param peer] proved it started this server, in the session it still has.
 func is_owner(peer: int) -> bool:
 	if not _owners.has(peer):
