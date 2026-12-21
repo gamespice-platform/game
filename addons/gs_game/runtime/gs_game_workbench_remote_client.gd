@@ -18,9 +18,20 @@ signal refused(seq: int, message: String)
 
 var allowed: bool = false
 var flags := PackedStringArray()
+## The secret of the server process this game started ([GSGameHostProof]), sent with [method ask]; "" for any other server.
+var proof: String = ""
+## The server accepted [member proof]: it is this player's own, so its saved files are too.
+var owner: bool = false
+## Requests per second sent to somebody else's server, and how many may go at once; more wait in line. Keep under the server's limiter (4 a second, 8 at once). 0 sends at once.
+var pace_per_sec: float = 3.0
+var pace_burst: float = 6.0
 
 var _net: GSNetManager = null
 var _seq := 0
+var _queue: Array[GSGameWorkbenchMessage] = []
+var _tokens := 6.0
+var _tokens_ms := 0
+var _pumping := false
 
 
 ## Registers the message and starts listening. Call before the schema seals, on the client's manager.
@@ -38,6 +49,7 @@ static func attach(net: GSNetManager) -> GSGameWorkbenchRemoteClient:
 func ask() -> void:
 	var m := GSGameWorkbenchMessage.new()
 	m.kind = GSGameWorkbenchMessage.KIND_ASK
+	m.text = proof
 	_send(m)
 
 
@@ -53,8 +65,40 @@ func request(req: Dictionary) -> int:
 	m.kind = GSGameWorkbenchMessage.KIND_REQUEST
 	m.seq = _seq
 	m.text = JSON.stringify(req)
-	_send(m)
+	_queue.append(m)
+	_pump()
 	return _seq
+
+
+## Requests still waiting for their turn.
+func waiting() -> int:
+	return _queue.size()
+
+
+func _pump() -> void:
+	var now := Time.get_ticks_msec()
+	if _tokens_ms == 0:
+		_tokens = pace_burst
+	else:
+		_tokens = minf(pace_burst, _tokens + (now - _tokens_ms) * 0.001 * pace_per_sec)
+	_tokens_ms = now
+	var free := owner or pace_per_sec <= 0.0
+	while not _queue.is_empty() and (free or _tokens >= 1.0):
+		if not free:
+			_tokens -= 1.0
+		_send(_queue.pop_front())
+	if _queue.is_empty() or _pumping:
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	_pumping = true
+	tree.create_timer(0.1, true, false, true).timeout.connect(_pump_again, CONNECT_ONE_SHOT)
+
+
+func _pump_again() -> void:
+	_pumping = false
+	_pump()
 
 
 ## Applies a decoded frame; also the entry point of a suite.
@@ -63,6 +107,9 @@ func handle_message(m: GSGameWorkbenchMessage) -> void:
 		GSGameWorkbenchMessage.KIND_ACCESS:
 			var was := allowed
 			allowed = m.allowed
+			owner = allowed and m.text == GSGameWorkbenchMessage.OWNER
+			if not allowed:
+				_queue.clear()
 			flags = PackedStringArray(m.flags.split(",", false)) if allowed else PackedStringArray()
 			if was != allowed:
 				access_changed.emit(allowed)

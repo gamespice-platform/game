@@ -8,6 +8,8 @@ const KIND_ASK := 0
 const KIND_REQUEST := 1
 const KIND_REPLY := 2
 const KIND_ACCESS := 3
+## Text of an ACCESS answer to the client that started this server ([GSGameHostProof]).
+const OWNER := "owner"
 ## Wire cap on the JSON text; the server also enforces its own `max_bytes`.
 const MAX_TEXT := 8192
 

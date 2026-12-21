@@ -2,7 +2,7 @@ extends Node
 
 ## The remote workbench: an unauthenticated or unauthorised peer is refused before the api sees a request, an admin's edit is applied, audited and replicated, and a revoked flag closes the panel.
 
-const CHECKS := 49
+const CHECKS := 66
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 
 var _passed := 0
@@ -23,6 +23,7 @@ class FakeApi:
 	var read_flag := "cvar"
 	var runtime := FakeRuntime.new()
 	var calls: Array = []
+	var write_exempt := {}
 
 	func handle(actor: Variant, req: Dictionary) -> GSResult:
 		# The server's own look at the old value is a get; only real requests count.
@@ -77,6 +78,14 @@ func _ask(remote: GSGameWorkbenchRemote, peer: int, text: String) -> void:
 	m.seq = 1
 	m.text = text
 	remote.handle_message(m)
+
+
+func _flood_phase(remote: GSGameWorkbenchRemote, api: FakeApi) -> void:
+	var before := api.calls.size()
+	for i in 30:
+		_ask(remote, 6, _req("set"))
+	var got := api.calls.size() - before
+	_check(got >= 1 and got < 30 and _log("WARN", "refused", "why", "rate limited") > 0, "a flood is rate limited and logged (%d of 30 passed)" % got)
 
 
 func _run() -> void:
@@ -148,15 +157,11 @@ func _run() -> void:
 	_check(not remote.permit_actor("remote:mod", "cvar"), "switching the cvar off revokes every remote actor at once")
 	enabled[0] = true
 
-	# Rate limit.
-	var before := api.calls.size()
-	for i in 30:
-		_ask(remote, 6, _req("set"))
-	var got := api.calls.size() - before
-	_check(got >= 1 and got < 30 and _log("WARN", "refused", "why", "rate limited") > 0, "a flood is rate limited and logged (%d of 30 passed)" % got)
-
+	_flood_phase(remote, api)
 	_panel_phase(_client_phase(net, remote, api, flags, clock))
 	_real_api(remote, flags, clock, enabled)
+	_host_phase()
+	await _pace_phase()
 	_finish()
 
 
@@ -311,6 +316,90 @@ func _real_api(remote: GSGameWorkbenchRemote, flags: Dictionary, clock: Array, e
 	_ask(remote, 6, ok_set)
 	_check(rows.size() == 2, "a flag revoked mid-session stops the next edit")
 	OS.move_to_trash(ProjectSettings.globalize_path(root))
+
+
+## Hosted solo: only the client that sends the secret this process was started with is let in, for as long as its session lives.
+func _host_phase() -> void:
+	var secret := "a1b2c3".repeat(8)
+	OS.set_environment(GSGameHostProof.ENV, secret)
+	_check(GSGameHostProof.take() == secret and GSGameHostProof.take().is_empty() and not OS.has_environment(GSGameHostProof.ENV), "the secret is read once and gone from the environment")
+	_check(GSGameHostProof.matches(secret, secret) and not GSGameHostProof.matches(secret, secret.left(47)) and not GSGameHostProof.matches("", ""), "only the same secret matches, and no secret matches nothing")
+
+	var net := _net(true)
+	var remote: GSGameWorkbenchRemote = GSGameWorkbenchRemote.serve(net).value
+	var cnet := _net(false)
+	var client := GSGameWorkbenchRemoteClient.attach(cnet)
+	net.messages.seal()
+	cnet.messages.seal()
+	cnet.send_fn = func(_p: int, payload: PackedByteArray, _d: int) -> void: net.receive(payload, 5)
+	net.send_fn = func(peer: int, payload: PackedByteArray, _d: int) -> void:
+		if peer == 5:
+			cnet.receive(payload, 1)
+	var api := FakeApi.new()
+	var sessions := {5: 50, 6: 60}
+	remote.api = api
+	remote.enabled_fn = func() -> bool: return false
+	remote.uid_fn = func(p: int) -> String: return "" if p == 5 else GSGameWorkbenchRemote.OWNER_UID
+	remote.connected_fn = func(p: int) -> bool: return sessions.has(p)
+	remote.session_fn = func(p: int) -> int: return sessions.get(p, 0)
+	remote.permit_uid_fn = func(_u: String, _f: String) -> bool: return false
+	client.proof = secret
+	client.ask()
+	_check(not client.allowed and not client.owner, "a dedicated server (no secret of its own) gives nothing for a proof")
+	remote.owner_proof = secret
+	client.proof = ""
+	client.ask()
+	_check(not client.allowed, "a peer that sends no proof has no access")
+	client.proof = "f".repeat(48)
+	client.ask()
+	_check(not client.allowed and _log("WARN", "host proof refused") == 1, "a wrong proof is refused and logged")
+	var _r := client.request({"op": "set", "kind": "npc", "id": "zombie", "key": "health", "value": 1})
+	_check(api.calls.is_empty(), "and its edits never reach the api")
+	client.proof = secret
+	client.ask()
+	_check(client.allowed and client.owner and client.flags == PackedStringArray(["cvar", "root"]), "the right proof gives every flag with the cvar off and no account")
+	var before := api.calls.size()
+	for i in 40:
+		_r = client.request({"op": "save", "kind": "npc", "id": "zombie"})
+	_check(api.calls.size() - before == 40 and client.waiting() == 0, "the host's own edits are not rate limited (an import is one per point)")
+	_check(api.write_exempt.has("remote:" + GSGameWorkbenchRemote.OWNER_UID), "nor by the api")
+	before = api.calls.size()
+	_ask(remote, 6, _req("set"))
+	_check(api.calls.size() == before and remote.flags_text(6).is_empty(), "another peer is refused while the host plays, even with an account named like it")
+	var leaked := false
+	for r: Dictionary in _records:
+		leaked = leaked or str(r).contains(secret)
+	_check(not leaked, "the secret is in no log line")
+	sessions[5] = 51
+	_check(not remote.is_owner(5) and remote.flags_text(5).is_empty(), "a new session on the same peer id is not the host")
+	client.ask()
+	sessions.erase(5)
+	_check(not remote.permit_actor("remote:" + GSGameWorkbenchRemote.OWNER_UID, "root"), "the actor holds nothing once the host has left")
+
+
+func _pace_phase() -> void:
+	var cnet := _net(false)
+	var client := GSGameWorkbenchRemoteClient.attach(cnet)
+	cnet.messages.seal()
+	var sent := [0]
+	cnet.send_fn = func(_p: int, _payload: PackedByteArray, _d: int) -> void: sent[0] += 1
+	client.pace_per_sec = 20.0
+	for i in 9:
+		var _r := client.request({"op": "save"})
+	_check(sent[0] == 6 and client.waiting() == 3, "somebody else's server gets a burst, the rest waits (%d sent)" % sent[0])
+	var until := Time.get_ticks_msec() + 5000
+	while client.waiting() > 0 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_check(sent[0] == 9 and client.waiting() == 0, "and is sent in turn (%d)" % sent[0])
+	client.pace_per_sec = 0.0
+	for i in 9:
+		var _r := client.request({"op": "save"})
+	_check(sent[0] == 18, "0 sends at once")
+	var wb := GSGameWorkbench.new()
+	add_child(wb)
+	var res: Variant = wb.console_command(PackedStringArray(["import", "/nowhere/x.zip"]))
+	_check(res is GSResult and not (res as GSResult).ok, "importing with nothing running is an error, not a crash")
+	wb.free()
 
 
 func _finish() -> void:

@@ -100,6 +100,9 @@ var restart_round_fn: Callable = Callable()
 ## (`bot_add`, `bot_remove`, `bot_clear` from [method GSGameAdminActions.bot_handlers], `changemap`, ...). Set before [method start]; ignored once a server console exists.
 var solo_handlers: Dictionary = {}
 
+## Who the server console's `workbench` command acts as; permitted only while that command runs.
+const SERVER_ACTOR := "server-console"
+var _in_server_command := false
 var _sets: Array = []
 var _labels: Dictionary = {}
 var _canvas: CanvasLayer = null
@@ -169,14 +172,15 @@ func start(runtime: Object = null) -> GSResult:
 			return local_allowed(editor, debug, listen, remote_fn.is_valid() and bool(remote_fn.call()))
 		if actor is String and actor == GSGameWorkbenchRemoteClient.ACTOR:
 			return remote_client != null and remote_client.permit(actor, flag)
+		if actor is String and actor == SERVER_ACTOR:
+			return _in_server_command
 		if actor is String and (actor as String).begins_with(GSGameWorkbenchRemote.ACTOR_PREFIX):
 			return remote_server != null and remote_server.permit_actor(actor, flag)
 		return permit_fn.is_valid() and bool(permit_fn.call(actor, flag)))
 	_attach_accounts()
 	var export_script: GDScript = load(EXPORT_SCRIPT)
 	exporter = export_script.new(api)
-	if cvars_fn.is_valid():
-		exporter.set("cvars_provider", cvars_fn)
+	_configure_exporter(exporter)
 	var want_panel := panel_mode == 2 or (panel_mode == 0 and bool(config.get("panel", default_panel(editor, debug, listen, dedicated))))
 	if dedicated or panel_mode == 1:
 		want_panel = false
@@ -288,12 +292,27 @@ func serve_remote(net: GSNetManager) -> GSGameWorkbenchRemote:
 	if remote == null:
 		return null
 	remote.api = api
+	remote.kind_flags = kind_flags
+	remote.actions = actions
 	remote.bind_server(GSRegistry.get_node_service(GSServer.SERVICE))
 	remote_server = remote
 	return remote
 
 
+## What an export holds and an import does. Edits saved in earlier sessions belong in the file only where the saved files are this player's own (solo, or a server process this game started) or the server's; an import always saves, or it would be gone at the next start.
+func _configure_exporter(e: Object) -> void:
+	if cvars_fn.is_valid():
+		e.set("cvars_provider", cvars_fn)
+	if &"include_saved" in e:
+		e.set("include_saved", remote_client == null or remote_client.owner)
+		e.set("save_imports", true)
+
+
 func _on_remote_access(allowed: bool) -> void:
+	if exporter != null:
+		_configure_exporter(exporter)
+	if overlay != null:
+		_configure_exporter(overlay.get("exporter"))
 	if allowed and overlay == null and api != null and not dedicated:
 		_build_panel(GSGameWorkbenchRemoteClient.ACTOR)
 	elif not allowed and overlay != null:
@@ -318,7 +337,7 @@ func _build_panel(actor: String = LOCAL_ACTOR) -> void:
 		return
 	overlay = built
 	overlay.visible = false
-	overlay.get("exporter").set("cvars_provider", cvars_fn)
+	_configure_exporter(overlay.get("exporter"))
 	_canvas = CanvasLayer.new()
 	_canvas.name = "WorkbenchLayer"
 	_canvas.layer = layer
@@ -535,6 +554,48 @@ func _start_server_tools(server: GSServer) -> void:
 	_build_actions(console)
 	if remote_server != null:
 		remote_server.actions = actions
+	if dedicated and console.find_command("workbench") == null:
+		var _c: Variant = console.command("workbench", _server_command, "Saved tuning and map edits: workbench export | import <folder or zip>", "root")
+
+
+## The server console's `workbench`: the console has already checked the caller holds root.
+func _server_command(ctx: GSCmdContext) -> void:
+	var args := ctx.args
+	if args.is_empty() or not ["export", "import"].has(args[0]):
+		ctx.reply("usage: workbench export | import <folder or zip>")
+		return
+	_in_server_command = true
+	var out: Variant = _transfer(args, SERVER_ACTOR)
+	_in_server_command = false
+	if out is GSResult:
+		ctx.reply("workbench: " + (out as GSResult).error.message)
+		return
+	for line: String in out:
+		ctx.reply(line)
+
+
+## `export` and `import <folder or zip>` as [param actor]. The lines to print, or the failed GSResult.
+func _transfer(args: PackedStringArray, actor: String) -> Variant:
+	if exporter == null:
+		return GSResult.fail(GSError.CODE_STATE, "workbench is not running")
+	if args[0] == "export":
+		var res: GSResult = exporter.call("export_changes")
+		if not res.ok:
+			return res
+		return PackedStringArray(["exported to " + ProjectSettings.globalize_path(res.value["dir"]), "zip: " + ProjectSettings.globalize_path(res.value["zip"])])
+	var path := " ".join(args.slice(1)).strip_edges()
+	if path.is_empty():
+		return GSResult.fail(GSError.CODE_INVALID, "usage: workbench import <folder or zip>")
+	if not FileAccess.file_exists(path) and not DirAccess.dir_exists_absolute(path):
+		return GSResult.fail(GSError.CODE_IO, "no such file or folder: " + path)
+	var got: GSResult = exporter.call("import_source", actor, path)
+	if not got.ok:
+		return got
+	var v: Dictionary = got.value
+	var lines := PackedStringArray(["imported %d values, saved %d profiles" % [int(v.get("applied", 0)), int(v.get("saved", 0))]])
+	for s: Variant in v.get("skipped", []):
+		lines.append("skipped: " + str(s))
+	return lines
 
 
 ## The action table over [param console] (null solo), with the web interface switch, the restart and the game's [member solo_handlers].
@@ -638,7 +699,7 @@ func open() -> void:
 	open_changed.emit(true)
 
 
-## The `workbench` console command: open, close, export, http.
+## The `workbench` console command: open, close, export, import, http.
 func console_command(args: PackedStringArray) -> Variant:
 	var verb := args[0] if args.size() > 0 else "toggle"
 	match verb:
@@ -653,10 +714,9 @@ func console_command(args: PackedStringArray) -> Variant:
 				overlay.call("close")
 			return "workbench " + ("open" if is_open() else "closed")
 		"export":
-			var res: GSResult = exporter.call("export_changes") if exporter != null else GSResult.fail(GSError.CODE_STATE, "workbench is not running")
-			if not res.ok:
-				return res
-			return PackedStringArray(["exported to " + ProjectSettings.globalize_path(res.value["dir"]), "zip: " + ProjectSettings.globalize_path(res.value["zip"])])
+			return _transfer(args, "")
+		"import":
+			return _transfer(args, LOCAL_ACTOR if remote_client == null else GSGameWorkbenchRemoteClient.ACTOR)
 		"http":
 			var sub := args[1] if args.size() > 1 else "status"
 			if sub == "on" or sub == "off":
@@ -677,7 +737,7 @@ func console_command(args: PackedStringArray) -> Variant:
 					params[names[i]] = args[2 + i]
 			var done := run_action(args[1], params)
 			return done if not done.ok else str(done.value)
-	return GSResult.fail(GSError.CODE_INVALID, "usage: workbench [open|close|toggle|export|http [on|off]|action <id> [args]]")
+	return GSResult.fail(GSError.CODE_INVALID, "usage: workbench [open|close|toggle|export|import <folder or zip>|http [on|off]|action <id> [args]]")
 
 
 func stop() -> void:
@@ -720,5 +780,5 @@ static func host_on(c: Node, wb: Node) -> void:
 			c.menu.call(&"overlay_opened"))
 	if c.console != null and is_instance_valid(c.console) and ResourceLoader.exists(c.LOCAL_SCRIPT):
 		var local: Object = (load(c.LOCAL_SCRIPT) as GDScript).new()
-		local.call(&"add_command", &"workbench", "Tuning panel: workbench [open|close|toggle|export|http]", Callable(wb, &"console_command"))
+		local.call(&"add_command", &"workbench", "Tuning panel: workbench [open|close|toggle|export|import <folder or zip>|http]", Callable(wb, &"console_command"))
 		c.console.call(&"add_source", local)

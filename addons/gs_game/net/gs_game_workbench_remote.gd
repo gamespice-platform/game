@@ -3,12 +3,15 @@ extends RefCounted
 
 ## The server half of the remote workbench: an admin's client edits profiles on a running server.
 ##
-## Every request is checked on the server, in this order: switched on (`sv_workbench_remote`), a known identity (a guest is never an admin), size, rate, then the flag the op needs, held now (so a revoked admin is refused on the next edit). Only then does [member api] see it, as the actor `remote:<uid>`, and the api's own permit asks [method permit_actor] again. A refusal is a WARN with the uid; an applied edit is an INFO audit line with old and new.
+## In hosted solo the client that started this process proves it with [member owner_proof] and needs neither the switch nor an account. Everybody else:
+## every request is checked on the server, in this order: switched on (`sv_workbench_remote`), a known identity (a guest is never an admin), size, rate, then the flag the op needs, held now (so a revoked admin is refused on the next edit). Only then does [member api] see it, as the actor `remote:<uid>`, and the api's own permit asks [method permit_actor] again. A refusal is a WARN with the uid; an applied edit is an INFO audit line with old and new.
 
 const CHANNEL := "game.workbench"
 const NET_META := &"gs_workbench_remote"
 const CVAR := "sv_workbench_remote"
 const ACTOR_PREFIX := "remote:"
+## The uid of a client that proved it started this server ([GSGameHostProof]); an account can never have it.
+const OWNER_UID := "@host"
 const READ_OPS := ["list", "get"]
 
 ## The [GSWorkbenchApi] (duck-typed: `handle`, `read_flag`, and its runtime's `edit_flag` / `save_flag`).
@@ -21,6 +24,10 @@ var uid_fn: Callable = Callable()
 var permit_uid_fn: Callable = Callable()
 ## func(peer_id: int) -> bool: the peer is still connected; revoked on leave.
 var connected_fn: Callable = Callable()
+## func(peer_id: int) -> int: an id of the peer's session, so a proof ends with the session that gave it.
+var session_fn: Callable = Callable()
+## The secret this server was started with ([method GSGameHostProof.take]). Whoever sends it holds every workbench flag. "" (a dedicated server) disables this.
+var owner_proof: String = ""
 ## Largest request text accepted, in bytes.
 var max_bytes: int = 4096
 ## kind -> extra flag a remote admin needs for that kind (the admin-only server settings).
@@ -35,6 +42,8 @@ var _net: GSNetManager = null
 ## peer -> last access notice sent (flags string), for peers that asked.
 var _known: Dictionary = {}
 var _last_sweep := 0
+## peer -> session id, for peers that proved they started this server.
+var _owners: Dictionary = {}
 
 
 ## Registers the message on [param net], answers it, and stores the result as [constant NET_META]. Call before the schema seals.
@@ -63,6 +72,9 @@ func bind_server(server: Object) -> void:
 		var session: Object = server.call(&"session_of", peer)
 		return str(session.call(&"uid")) if session != null else ""
 	connected_fn = func(peer: int) -> bool: return server.call(&"session_of", peer) != null
+	session_fn = func(peer: int) -> int:
+		var session: Object = server.call(&"session_of", peer)
+		return session.get_instance_id() if session != null else 0
 	permit_uid_fn = func(uid: String, flag: String) -> bool:
 		var admins: Object = server.get("admins")
 		return admins != null and bool(admins.call(&"uid_has_permission", uid, flag))
@@ -87,7 +99,7 @@ func permit_actor(actor: Variant, flag: String) -> bool:
 
 ## The flags [param uid] holds among those the workbench uses, comma separated; "" for none or when remote editing is off.
 func flags_of(uid: String) -> String:
-	if not _on() or uid.is_empty():
+	if uid.is_empty() or (uid != OWNER_UID and not _on()):
 		return ""
 	var held := PackedStringArray()
 	for f in _flag_names():
@@ -98,6 +110,39 @@ func flags_of(uid: String) -> String:
 
 func forget(peer_id: int) -> void:
 	_known.erase(peer_id)
+	_owners.erase(peer_id)
+
+
+## Whether [param peer] proved it started this server, in the session it still has.
+func is_owner(peer: int) -> bool:
+	if not _owners.has(peer):
+		return false
+	if _session(peer) != int(_owners[peer]):
+		_owners.erase(peer)
+		return false
+	return true
+
+
+func _session(peer: int) -> int:
+	if connected_fn.is_valid() and not bool(connected_fn.call(peer)):
+		return 0
+	return int(session_fn.call(peer)) if session_fn.is_valid() else peer
+
+
+## Checks the proof sent with an ask. Says nothing about the secret, right or wrong.
+func _claim(peer: int, given: String) -> void:
+	if is_owner(peer):
+		return
+	var session := _session(peer)
+	if session == 0 or not limiter.allow(peer) or not GSGameHostProof.matches(owner_proof, given):
+		GSLog.warn(CHANNEL, "host proof refused", {"peer": peer})
+		return
+	_owners[peer] = session
+	# An import is one write per spawn point; the host's own is not cut off (gs-workbench without the field keeps its limit).
+	var exempt: Variant = api.get(&"write_exempt") if api != null else null
+	if exempt is Dictionary:
+		exempt[ACTOR_PREFIX + OWNER_UID] = true
+	GSLog.info(CHANNEL, "the player who started this server has the workbench", {"peer": peer})
 
 
 ## Re-checks every peer that asked and tells those whose access changed: a revoked flag closes the panel. Call about once a second.
@@ -108,7 +153,7 @@ func poll() -> void:
 	_last_sweep = now
 	for peer: int in _known.keys():
 		if connected_fn.is_valid() and not bool(connected_fn.call(peer)):
-			_known.erase(peer)
+			forget(peer)
 		elif flags_text(peer) != _known[peer]:
 			_tell_access(peer)
 
@@ -124,6 +169,8 @@ func handle_message(m: GSGameWorkbenchMessage) -> void:
 		return
 	match m.kind:
 		GSGameWorkbenchMessage.KIND_ASK:
+			if not owner_proof.is_empty() and not m.text.is_empty():
+				_claim(peer, m.text)
 			_tell_access(peer)
 		GSGameWorkbenchMessage.KIND_REQUEST:
 			_reply(peer, m.seq, _serve_request(peer, m.text))
@@ -137,13 +184,14 @@ func _on_message(message: GSNetMessage) -> void:
 
 func _serve_request(peer: int, text: String) -> GSResult:
 	var uid := _uid(peer)
-	if not _on():
+	var owner := uid == OWNER_UID
+	if not owner and not _on():
 		return _refuse(peer, uid, "remote editing is off", "off")
 	if uid.is_empty() or (connected_fn.is_valid() and not bool(connected_fn.call(peer))):
 		return _refuse(peer, uid, "not an identified player", "no identity")
-	if text.to_utf8_buffer().size() > max_bytes:
+	if not owner and text.to_utf8_buffer().size() > max_bytes:
 		return _refuse(peer, uid, "request too large", "too large")
-	if not limiter.allow(peer):
+	if not owner and not limiter.allow(peer):
 		return _refuse(peer, uid, "too many requests", "rate limited")
 	var json := JSON.new()
 	var parsed: Variant = json.data if json.parse(text) == OK else null
@@ -210,10 +258,22 @@ func _on() -> bool:
 
 
 func _uid(peer: int) -> String:
-	return str(uid_fn.call(peer)) if uid_fn.is_valid() else ""
+	if is_owner(peer):
+		return OWNER_UID
+	var uid := str(uid_fn.call(peer)) if uid_fn.is_valid() else ""
+	return "" if uid == OWNER_UID else uid
+
+
+func _has_owner() -> bool:
+	for peer: int in _owners.keys():
+		if is_owner(peer):
+			return true
+	return false
 
 
 func _held(uid: String, flag: String) -> bool:
+	if uid == OWNER_UID:
+		return _has_owner()
 	return _on() and not uid.is_empty() and permit_uid_fn.is_valid() and bool(permit_uid_fn.call(uid, flag))
 
 
@@ -240,6 +300,7 @@ func _tell_access(peer: int) -> void:
 	out.kind = GSGameWorkbenchMessage.KIND_ACCESS
 	out.allowed = not flags.is_empty()
 	out.flags = flags
+	out.text = GSGameWorkbenchMessage.OWNER if is_owner(peer) else ""
 	_send(out, peer)
 
 

@@ -49,6 +49,19 @@ Flagged admins edit profiles from a connected client; nobody else even gets a pa
 - **No local trust against a remote server.** `local_allowed(editor, debug, listen, remote)`: set `wb.remote_fn` to "connected to somebody else's server"; only a listen host stays trusted then.
 - **Wired in** game-fatal-contact, game-zombie-zone, game-airdrift, game-hide-n-seek, game-murder-mystery, mg-prop-hunt, mg-buses-from-hell, mg-dangerous-delivery, mg-wipeout, mg-deathrun, mg-smash-copter and mg-look-at-me and game-hungario, wired before level 76 with `sv_workbench_remote` at 0 (now default 1). Still open: game-playlot.
 
+### Hosted solo: the player's own server process (API level 84)
+
+A game that plays solo against a server process it starts itself has no admin account there. The parent proves itself with a secret made per launch:
+
+1. Parent: start the process with `GSGameHostProof.start_process(path, args)` instead of `OS.create_process` and keep `proof` in memory; it travels in the child's environment, never in the arguments or a file. Set `remote_client.proof` before `ask()`.
+2. Child: build a `GSGameWorkbench` (`dedicated = true`) like the dedicated server does, then `var remote := wb.serve_remote(net); remote.owner_proof = GSGameHostProof.take()`. Without step 2 nothing changes, so a dedicated server keeps its admin rules. Take the secret even when it is not used.
+
+The session that sent the secret holds every flag until it ends. It needs no account and no `sv_workbench_remote`, and is not rate limited. Any other peer is judged as on a dedicated server.
+
+### Moving edits to a server
+
+`workbench export` (or the panel's button) writes a folder and a zip with every value that differs from the shipped defaults, including those saved in earlier sessions when the files are the player's own. `workbench import <folder or zip>` applies it and saves it: on the target server's console (needs `root`), or from the client of an admin there. Covered is whatever is a profile set: tuning, player spawns, weapon spawns, and zones and flag stands as far as the game lets them be edited and reads them. Cvars are listed in the export but not imported. `edits.json` of Shift+F9 is a different format and is not read here.
+
 ### Wiring a game
 
 1. Server: make the workbench and the bridge's `ensure_runtime()` runtime before the netcode, call `GSGameWorkbenchRemote.serve(net)` and attach a `GSNetProfileLink` to that runtime (`peer_joined` for each ready peer, `release` on unload), all before the seal; after the seal call `wb.serve_remote(net)`.
