@@ -54,6 +54,8 @@ seen=""
 failed=0
 failed_maps=()
 total=0
+fails=$out/fails.txt; : >"$fails"   # every FAIL line of this run: the posted summary.log carries them as the reasons
+fail() { echo "FAIL $*" | tee -a "$fails"; }
 
 for map in "${maps[@]}"; do
     for shot in "${shots[@]}"; do rm -f "screenshots/${map}_${shot}.png"; done
@@ -63,7 +65,7 @@ for map in "${maps[@]}"; do
         exit 75
     fi
     if [ $rc -ne 0 ]; then
-        echo "FAIL $map: render failed, see $out/$map.log"
+        fail "$map: render failed, see $out/$map.log"
         failed=$((failed + 1)); failed_maps+=("$map")
         continue
     fi
@@ -85,19 +87,19 @@ for map in "${maps[@]}"; do
         golden="tests/golden/${map}_${shot}.png"
         total=$((total + 1))
         if [ ! -s "$frame" ]; then
-            echo "FAIL $map $shot: no frame written, see $out/$map.log"
+            fail "$map $shot: no frame written, see $out/$map.log"
             bad=1
         elif [ $update -eq 1 ]; then
             cp "$frame" "$golden"
         elif [ ! -f "$golden" ]; then
-            echo "FAIL $map $shot: no golden $golden; run tools/visual_check.sh --update $map"
+            fail "$map $shot: no golden $golden; run tools/visual_check.sh --update $map"
             bad=1
         elif ! python3 -I "$SHARED/visual_compare.py" "$golden" "$frame" "$out/${map}_${shot}_diff.png" | tee -a "$out/$map.compare" | grep -v '^ok'; then
             :
         fi
     done
     if [ $update -eq 0 ]; then
-        grep -q '^FAIL' "$out/$map.compare" 2>/dev/null && bad=1
+        grep '^FAIL' "$out/$map.compare" 2>/dev/null >>"$fails" && bad=1
         rm -f "$out/$map.compare"
     fi
     if [ $bad -eq 1 ]; then failed=$((failed + 1)); failed_maps+=("$map"); echo "map $map: FAIL"; else echo "map $map: ok"; fi
@@ -107,7 +109,7 @@ summary="visual: $((${#maps[@]} - failed))/${#maps[@]} maps ok, $total frames$([
 echo "$summary"
 if [ $post -eq 1 ] && [ $update -eq 0 ]; then
     # qa-post.sh reads the "visual: N/M maps ok" line, the *_diff.png files and the *.mp4 clips (from each shot's .seq); it lives with the panel on dev01.
-    log=$out/summary.log; : >"$log"
+    log=$out/summary.log; cat "$fails" >"$log"
     for map in ${failed_maps[@]+"${failed_maps[@]}"}; do echo "map $map: FAIL" >>"$log"; done
     echo "$summary" >>"$log"
     rm -f "$out"/*.mp4; "$SHARED/seq_to_mp4.sh" screenshots "$out"
