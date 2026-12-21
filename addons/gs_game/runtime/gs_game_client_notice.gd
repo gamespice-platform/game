@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Puts a refused key on screen: a [GSGameWorkbench]'s `denied` and a [GSGameMapEditMode]'s `refused` reach the player as a notice, never only a log line. [GSGameClient] adopts every one that enters the tree (and those already in it when it wires), so a game writes nothing; a game with its own HUD line sets [member GSGameClient.notice_fn]. Preloaded by [GSGameClient], no class_name.
+## Puts a refused key on screen: a [GSGameWorkbench]'s `denied` and a [GSGameMapEditMode]'s `refused` reach the player as a notice, never only a log line. [GSGameClient] adopts every one that enters the tree (and those already in it when it wires), so a game writes nothing; a game with its own HUD line sets [member GSGameClient.notice_fn]. Preloaded by [GSGameClientPointer], no class_name.
 
 const WORKBENCH_GROUP := &"gs_workbench"
 const MAP_EDIT_GROUP := &"gs_map_edit"

@@ -1,7 +1,9 @@
 class_name GSGameClientPointer
 extends RefCounted
 
-## Holds [GSGameClient]'s pointer for nodes in the [code]gs_pointer_modal[/code] group (GameSpice UI's ballot) while their [code]pointer_mode_changed(on)[/code] says they freed the mouse. Duck-typed by group and signal, so this names nothing in GameSpice UI.
+## Holds [GSGameClient]'s pointer for nodes in the [code]gs_pointer_modal[/code] group (GameSpice UI's ballot) while their [code]pointer_mode_changed(on)[/code] says they freed the mouse. Duck-typed by group and signal, so this names nothing in GameSpice UI. It also hands every node entering the tree to gs_game_client_notice.gd, which puts a refused workbench or map-editor key on screen.
+
+const _Notice := preload("res://addons/gs_game/runtime/gs_game_client_notice.gd")
 
 
 static func wire(c: Node) -> void:
@@ -12,9 +14,11 @@ static func wire(c: Node) -> void:
 		tree.node_added.connect(c._on_node_added)
 	for node in tree.get_nodes_in_group(&"gs_pointer_modal"):
 		adopt(node, c)
+	_Notice.wire(c)
 
 
 static func adopt(node: Node, c) -> void:
+	_Notice.adopt(node, c)
 	if not node.is_in_group(&"gs_pointer_modal") or not node.has_signal(&"pointer_mode_changed"):
 		return
 	# A bound static Callable compares equal across clients: connect would refuse the second, so a lambda.

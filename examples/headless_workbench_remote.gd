@@ -243,7 +243,7 @@ func _notice_phase(wb: GSGameWorkbench) -> void:
 	var c2 := GSGameClient.new()
 	add_child(c2)
 	c2._wire_pointer_modals()
-	_check(not c2.say("x") and _log("WARN", "nowhere to show a notice") == 1, "with no HUD, menu or chat the notice is a logged warning")
+	_check(not preload("res://addons/gs_game/runtime/gs_game_client_notice.gd").say(c2, "x") and _log("WARN", "nowhere to show a notice") == 1, "with no HUD, menu or chat the notice is a logged warning")
 	mode.free()
 	admin.free()
 	c2.free()
