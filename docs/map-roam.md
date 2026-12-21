@@ -9,7 +9,7 @@ A walk through a whole map the way a player could, captured for the fresh judge 
 | `tools/map_roam.gd` | `extends GSGameMapRoam`; overrides `_load_map(id, holder)` (builds scene, lighting and collision under `holder`; returns `{scene, body, spawns, nav_source}`) `_load_original(id, holder)` (the same map unconverted, from its `<id>_orig` pack; same return; empty skips the original) and, as needed, `_scratch`, `_mount_pack` (`--local-packs`), `_default_maps` |
 | `tools/map_roam.sh` | `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_map_roam.sh" "$@"` |
 | `tools/map_roam_shot.sh` | `exec bash addons/gs_game/tools/gs_game_visual_qa_shot.sh --script tools/map_roam.gd --out screenshots/map_roam --fps 5 --keep '^ROAM\|map_roam:' -- "$@"` (after `cd` to the repo; gpu.sh runs only a game's `tools/*.sh`) |
-| `tools/map_roam.conf` | `MAP_ROAM_NAME`, `MAP_ROAM_REPOS` (judge `--repos`), `MAP_ROAM_ASSET_PACK` (the verdict's asset is `pack/map`) |
+| `tools/map_roam.conf` | `MAP_ROAM_NAME`, `MAP_ROAM_REPOS` (judge `--repos`), `MAP_ROAM_ASSET_PACK` (the verdict's asset is `pack/map`), `MAP_ROAM_ASSET_PACKS` (`glob=pack ...` for maps that ship in another pack, e.g. `surf_*=fc-surf-dm-maps`) |
 
 `--local-packs DIR` mounts every `<id>/` in DIR through `_mount_pack` and roams all of them (all maps of a regenerated pack set, before publish). Without `--maps` the game's `_default_maps()` run, at most `--map-count`.
 
@@ -21,6 +21,7 @@ A walk through a whole map the way a player could, captured for the fresh judge 
 | `tools/map_roam.sh --no-judge` | capture and sweep only |
 | `tools/map_roam.sh --no-capture` | re-read `screenshots/map_roam/*/report.json` and judge the clips already there |
 | `--publish [KEY]` | after the run, put every roam on the Nightly review item KEY (default `map-roams`), original as `before`, converted as `after` (gs-map-convert `tools/roam_publish.py`) |
+| `--require-gpu` | never render on this machine: with no GPU box free the run ends with exit 76 and publishes nothing (batch drivers use it) |
 | `--step 4 --spin 8 --max-frames 150 --eye 1.7` | metres between frames, frames per 360 spin, frame cap (the step grows to fit it), eye height |
 
 Run as gamedev from the checkout or a `~/wt` worktree, through `hv <worktree> local bash tools/map_roam.sh` when a queue slot is wanted. Never from a Chrome; the capture is Godot under xvfb on the box. Exit 0 needs a clean sweep and a production-ready judge.

@@ -3,19 +3,21 @@
 # fresh judge reads the contact sheet and writes screenshots/map_roam/<map>/judge/verdict.json with the asset it is about. A game's
 # tools/map_roam.sh is `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_map_roam.sh" "$@"`; its tools/map_roam.conf (sourced) sets
 #   MAP_ROAM_NAME="the FC maps"  MAP_ROAM_REPOS=game-x   MAP_ROAM_ASSET_PACK=fc-dm-maps   (asset = pack/map)
+#   MAP_ROAM_ASSET_PACKS="surf_*=fc-surf-dm-maps"   (glob=pack ..., for maps that ship in another pack; --asset-pack overrides both)
 # Run as gamedev from the checkout or a ~/wt worktree (staging01/02 through gpu.sh, never Chrome here):
 #   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
-#        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]]
+#        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]] [--require-gpu]
 # --orig-packs DIR stages the unconverted `<id>_orig` pack folders (gs-map-convert `regen --orig-textures`) the game's `_load_original` builds for the roam of the original.
 # `<id>_orig` folders are references: swept and published, never judged and never counted in the exit code.
 # --publish puts every roam under screenshots/map_roam (the converted map and its `<id>_orig` original, same camera coordinates) on the Nightly
 # review item KEY (default map-roams) through gs-map-convert/tools/roam_publish.py ($ROAM_PUBLISH, else ../gs-map-convert, else the gamedev checkout).
-# Exit: 0 clean sweep and production-ready verdicts, 1 sweep flags or a judge defect, 2 usage.
+# --require-gpu never renders on this machine when no GPU box takes the capture (gs_game_visual_qa.sh waits GPU_SHOT_WAIT x GPU_TRIES): exit 76, nothing published.
+# Exit: 0 clean sweep and production-ready verdicts, 1 sweep flags or a judge defect, 2 usage, 76 no GPU box (--require-gpu).
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/map_roam.conf ]] && source tools/map_roam.conf
 out=screenshots/map_roam
-cap=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams
+cap=() vqa=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams pack_rules=${MAP_ROAM_ASSET_PACKS:-}
 while (($#)); do
   case $1 in
     --maps | --map) maps=$2; cap+=(--maps "$2"); shift 2 ;;
@@ -28,18 +30,20 @@ while (($#)); do
       [[ -d $2 ]] || { echo "map_roam.sh: --orig-packs $2 is not a directory" >&2; exit 2; }
       rm -rf orig_packs && mkdir orig_packs && cp -a "$2"/. orig_packs/ || exit 2
       cap+=("$1" orig_packs); shift 2 ;;
-    --asset-pack) pack=$2; shift 2 ;;
+    --asset-pack) pack=$2 pack_rules=; shift 2 ;;
     --publish)
       publish=1; shift
       if [[ ${1:-} && $1 != --* ]]; then pub_key=$1; shift; fi ;;
     --no-capture) capture=0; shift ;;
     --no-judge) judge=0; shift ;;
+    --require-gpu) vqa+=(--require-gpu); shift ;;
     *) echo "map_roam.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 rc=0
 if ((capture)); then
-  bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/map_roam_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=1
+  bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/map_roam_shot.sh --out "$out" --fresh all --no-report "${vqa[@]}" -- "${cap[@]}"
+  case $? in 0) ;; 76) exit 76 ;; *) rc=1 ;; esac
 fi
 # gpu.sh copies back images and video only; the script also prints each report on a ROAMREPORT line
 if [[ -f $out/capture.log ]]; then
@@ -83,16 +87,28 @@ if ! ((judge)); then
   publish_roams || rc=1
   exit "$rc"
 fi
-repos=${MAP_ROAM_REPOS:-}${pack:+${MAP_ROAM_REPOS:+,}$pack}
+# the pack a map ships in: the first MAP_ROAM_ASSET_PACKS glob that matches its id, else MAP_ROAM_ASSET_PACK
+pack_of() {
+  local rule
+  local -a rules
+  read -ra rules <<< "$pack_rules"
+  for rule in "${rules[@]}"; do
+    # shellcheck disable=SC2053  # the left side of the rule is a glob
+    [[ $1 == ${rule%%=*} ]] && { echo "${rule#*=}"; return; }
+  done
+  echo "$pack"
+}
 for dir in "$out"/*/; do
   item=$(basename "$dir")
   mp4=$dir/roam.mp4
   [[ -f $mp4 ]] || continue
   [[ $item == *_orig ]] && { echo "map_roam.sh: $item is the original (reference), not judged as an asset"; continue; }
+  item_pack=$(pack_of "$item")
+  repos=${MAP_ROAM_REPOS:-}${item_pack:+${MAP_ROAM_REPOS:+,}$item_pack}
   bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims roam --out "${dir}judge" \
     --subject "a roam of the whole map $item of ${MAP_ROAM_NAME:-the game} at eye height: every spawn spun 360, a frame every few metres through rooms and open areas; judge walls, floors, props and vehicles for missing, wrong, stretched or flat-coloured materials" --repos "$repos"
   j=$?
-  [[ -f ${dir}judge/verdict.json ]] && python3 - "${dir}judge/verdict.json" "${pack:+$pack/}$item" "${dir}report.json" << 'PY'
+  [[ -f ${dir}judge/verdict.json ]] && python3 - "${dir}judge/verdict.json" "${item_pack:+$item_pack/}$item" "${dir}report.json" << 'PY'
 import json, sys, datetime
 p = sys.argv[1]
 j = json.load(open(p))
