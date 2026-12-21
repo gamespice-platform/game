@@ -23,11 +23,7 @@ const NBSP := " "
 const BULLET := "\u2022 "
 ## The marker of a note row among the findings ("not checked ...", "... 3 more"), so it never reads as a wrap.
 const NOTE := "\u2013"
-const BG := Color(0.06, 0.07, 0.09, 1.0)
-const TITLE := Color(1.0, 0.85, 0.35)
-const DIM := Color(0.72, 0.75, 0.8)
-const ON := Color(0.35, 0.9, 0.45)
-const BAD := Color(1.0, 0.42, 0.35)
+const Look := preload("gs_game_map_edit_look.gd")
 
 ## Body text size in px; titles are 4 px larger.
 @export var font_size := 19
@@ -41,6 +37,7 @@ const BAD := Color(1.0, 0.42, 0.35)
 @export var min_font_size := 14
 
 var editor: Node = null
+var look := Look.new()
 var _box: VBoxContainer = null
 var _labels: Dictionary = {}
 var _key_grid: GridContainer = null
@@ -80,11 +77,7 @@ func _ready() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var style := StyleBoxFlat.new()
-	style.bg_color = BG
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(14)
-	card.add_theme_stylebox_override(&"panel", style)
+	card.add_theme_stylebox_override(&"panel", look.plate(look.colour(&"background"), look.colour(&"outline"), 14.0))
 	scroll.add_child(card)
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -103,7 +96,7 @@ func _ready() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.add_theme_font_size_override(&"font_size", font_size + (4 if id == "title" else 0))
-		l.add_theme_color_override(&"font_outline_color", Color.BLACK)
+		l.add_theme_color_override(&"font_outline_color", look.colour(&"background"))
 		l.add_theme_constant_override(&"outline_size", 3)
 		_box.add_child(l)
 		_labels[id] = l
@@ -113,16 +106,16 @@ func _ready() -> void:
 	_key_grid.add_theme_constant_override(&"v_separation", 2)
 	_box.add_child(_key_grid)
 	for row: Variant in KEYS:
-		var k := _key_label(str(row[0]), Color.WHITE)
+		var k := _key_label(str(row[0]), look.colour(&"text"))
 		k.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		k.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		var d := _key_label(str(row[1]), DIM)
+		var d := _key_label(str(row[1]), look.colour(&"text_dim"))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_key_grid.add_child(k)
 		_key_grid.add_child(d)
-	_color("title", TITLE)
-	_color("keys", DIM)
+	_color("title", look.colour(&"text"))
+	_color("keys", look.colour(&"text_dim"))
 	resized.connect(_queue_fit)
 	resized.connect(_publish_rect)
 	card.resized.connect(_publish_rect)
@@ -170,12 +163,12 @@ func redraw() -> void:
 	if not bad.is_empty():
 		sel_text += "\nfails: " + ", ".join(_rules_named(bad))
 	_text("selected", sel_text)
-	_color("selected", BAD if not bad.is_empty() else Color.WHITE)
+	_color("selected", look.colour(&"danger") if not bad.is_empty() else look.colour(&"text"))
 	_text("tags", _tags_text(s))
-	_color("tags", Color.WHITE if bool(s.get("tags_live", false)) else DIM)
+	_color("tags", look.colour(&"text") if bool(s.get("tags_live", false)) else look.colour(&"text_dim"))
 	_check_text(s)
 	_text("status", str(s.get("status", "")))
-	_color("status", BAD if str(s.get("status", "")).contains("failed") else ON)
+	_color("status", look.colour(&"danger") if str(s.get("status", "")).contains("failed") else look.colour(&"good"))
 	var help := bool(s.get("help", true))
 	_text("keys", "" if help else "H: keys")
 	_key_grid.visible = help
@@ -321,21 +314,21 @@ func _check_text(s: Dictionary) -> void:
 	var mode_name := mode if not mode.is_empty() else "every mode"
 	if not bool(s.get("check_on", false)):
 		_text("check", "check overlay off (V)   checks: %s" % mode_name)
-		_color("check", DIM)
+		_color("check", look.colour(&"text_dim"))
 		_set_findings(PackedStringArray())
 		return
 	var rules: Dictionary = s.get("rules", {})
 	var findings: Array = s.get("findings", [])
 	if findings.is_empty():
 		_text("check", "check %s: clean" % mode_name)
-		_color("check", ON)
+		_color("check", look.colour(&"good"))
 	else:
 		var parts := PackedStringArray()
 		for rule: Variant in rules:
 			# one chip never wraps inside: "enemy in sight 2"
 			parts.append((_rule(str(rule)) + " " + str(int(rules[rule]))).replace(" ", NBSP))
 		_text("check", "check %s: %d findings\n%s" % [mode_name, findings.size(), "   ".join(parts)])
-		_color("check", BAD)
+		_color("check", look.colour(&"danger"))
 	var lines := PackedStringArray()
 	for f: Variant in findings:
 		if finding_lines > 0 and lines.size() >= finding_lines:
@@ -366,10 +359,10 @@ func _set_findings(lines: PackedStringArray) -> void:
 	var px := _fitted if _fitted > 0 else font_size
 	for line in lines:
 		var plain := line.begins_with("\t")
-		var b := _key_label(NOTE if plain else BULLET.strip_edges(), DIM)
+		var b := _key_label(NOTE if plain else BULLET.strip_edges(), look.colour(&"text_dim"))
 		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		b.add_theme_font_size_override(&"font_size", px)
-		var t := _key_label(line.trim_prefix("\t"), DIM)
+		var t := _key_label(line.trim_prefix("\t"), look.colour(&"text_dim"))
 		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		t.add_theme_font_size_override(&"font_size", px)
@@ -391,7 +384,7 @@ func _key_label(text: String, c: Color) -> Label:
 	l.text = text
 	l.add_theme_font_size_override(&"font_size", font_size)
 	l.add_theme_color_override(&"font_color", c)
-	l.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	l.add_theme_color_override(&"font_outline_color", look.colour(&"background"))
 	l.add_theme_constant_override(&"outline_size", 3)
 	return l
 

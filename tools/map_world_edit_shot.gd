@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Frames of GSGameMapEditMode's world-doc editor (Shift+F9) on the suite's fixture world, for the visual judge: a floor, a sun and a camera, the mode driven by real input events. `tools/map_world_edit_shot.sh` (1920x1080 into screenshots/map_world_edit/; `heavy -- timeout 600` routes it to a GPU box).
-## Files: 1_open, 2_select, 3_place_tags, 4_check, 5_keys_back. Exit 0 with every shot written, 2 without GameSpice Spawn, 4 for a flat frame (a null renderer), 5 when Shift+F9 did not start the editor.
+## Files: 1_open, 2_select, 3_place_tags, 4_check, 5_details, 6_all. Exit 0 with every shot written, 2 without GameSpice Spawn, 4 for a flat frame (a null renderer), 5 when Shift+F9 did not start the editor.
 
 const Suite := preload("res://examples/headless_map_world_edit.gd")
 
@@ -49,15 +49,12 @@ func _run() -> void:
 	var bad := not await _shot("1_open")
 	# aim at the blue spawn's post from the side away from the control point, and click
 	_look(Vector3(2.0, 9.0, -14.0), Vector3(10.0, 0.9, 0.0))
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = Vector2(root.size) / 2.0
-	root.push_input(click)
-	await _settle(10)
+	await _click_centre()
 	bad = not await _shot("2_select") or bad
 	# place a spawn on the floor ahead, tag it ffa and gungame
 	_look(OVERVIEW, Vector3(-8.0, 0.0, 12.0))
+	_point_at_centre()
+	await _settle(2)
 	_press(KEY_P)
 	# a quarter turn, so its facing arrow lies across the view rather than along its post
 	for i in 6:
@@ -70,9 +67,17 @@ func _run() -> void:
 	_press(KEY_V)
 	await _settle(10)
 	bad = not await _shot("4_check") or bad
-	_press(KEY_H)
+	_press(KEY_V)
+	var details := _mode.shell.bars.buttons[&"details"] as Button
+	details.button_pressed = true
+	_mode.shell.run_action(&"details")
 	await _settle(10)
-	bad = not await _shot("5_keys_back") or bad
+	bad = not await _shot("5_details") or bad
+	details.button_pressed = false
+	_mode.shell.run_action(&"details")
+	_mode.shell.model.select_all()
+	await _settle(10)
+	bad = not await _shot("6_all") or bad
 	quit(4 if bad else 0)
 
 
@@ -161,6 +166,26 @@ func _press(code: Key, shift := false) -> void:
 	var up := e.duplicate() as InputEventKey
 	up.pressed = false
 	root.push_input(up)
+
+
+func _point_at_centre() -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(root.size) / 2.0
+	motion.global_position = motion.position
+	root.push_input(motion)
+
+
+func _click_centre() -> void:
+	_point_at_centre()
+	for down: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		click.position = Vector2(root.size) / 2.0
+		click.global_position = click.position
+		root.push_input(click)
+		await _settle(2)
+	await _settle(8)
 
 
 func _settle(frames: int) -> void:

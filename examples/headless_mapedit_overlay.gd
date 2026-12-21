@@ -77,7 +77,7 @@ func _run() -> void:
 	_pts = pts
 	ov.set_points({"version": 1, "points": pts})
 	_check(ov.marker_count() == 4, "one marker per point")
-	_check(ov.color_of(pts[2]) == GSGameMapEditOverlay.DISABLED, "a disabled point is grey")
+	_check(ov.color_of(pts[2]) == ov.look.series(GSGameMapEditOverlay.DISABLED_TOKEN), "a disabled point is the theme's faint text")
 	_check(ov.color_of(pts[0]) != ov.color_of(pts[1]), "kinds differ in colour")
 	_check(ov.color_of(pts[1]) != ov.color_of(pts[3]), "a team tints the colour")
 	_check(ov.color_of(pts[3]) == ov.color_of(pts[3]), "a team colour is stable")

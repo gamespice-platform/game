@@ -1,8 +1,8 @@
 extends SceneTree
 
-## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs; run through gs_game_map_edit_shot.sh on a GPU box. The game's real client (offline) is loaded, F9 pressed as a key event and the editor driven with real input events (clicks, W and Z, mouse motion; the team pick is sent as key events too). 2D games get the same sequence on the plane.
-## Options after `--`: `--scene=res://x.tscn`, `--size=1280x720`, `--out=res://screenshots/map_edit`, `--frames=N` (settle frames, default 40), `--ready=property` (default `player`), `--set=key=value` (repeatable), `--timeout=SEC` (120), `--wait=SEC` (0), `--turn=PX` (160), `--no-weapons`, `--no-zones`, `--no-spawns`.
-## Files: 1_play, 2_edit_on, 3_spawn, 4_weapon, 5_zone, 6_final (missing tools are skipped and say so). Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame, 5 when F9 did not start the editor.
+## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs; run through gs_game_map_edit_shot.sh on a GPU box. The game's real client (offline) is loaded and turned to the floor, F9 pressed as a key event, then each tab is opened, an object of its first kind placed with a real mouse click, and the whole tab selected.
+## Options after `--`: `--scene=res://x.tscn`, `--size=1280x720`, `--out=res://screenshots/map_edit`, `--frames=N` (settle frames, default 40), `--ready=property` (default `player`), `--set=key=value` (repeatable), `--timeout=SEC` (120), `--wait=SEC` (0), `--turn=PX` (160), `--skip=TAB` (repeatable: `spawn`, `weapon_spawn`, `map_zone`, `world` or a provider's id).
+## Files: 1_play, 2_edit_on, tab_<id> (one object placed and selected), 6_final (everything in the last tab selected). Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame, 5 when F9 did not start the editor.
 
 const DEFAULT_SIZE := Vector2i(1280, 720)
 
@@ -13,9 +13,7 @@ var _ready_property := "player"
 var _timeout := 120.0
 var _turn := 160.0
 var _wait := 0.0
-var _weapons := true
-var _zones := true
-var _spawns := true
+var _skip := PackedStringArray()
 var _size := DEFAULT_SIZE
 var _props := {}
 var _node: Node = null
@@ -47,12 +45,8 @@ func _initialize() -> void:
 			_wait = float(argument.trim_prefix("--wait="))
 		elif argument.begins_with("--turn="):
 			_turn = float(argument.trim_prefix("--turn="))
-		elif argument == "--no-weapons":
-			_weapons = false
-		elif argument == "--no-zones":
-			_zones = false
-		elif argument == "--no-spawns":
-			_spawns = false
+		elif argument.begins_with("--skip="):
+			_skip.append(argument.trim_prefix("--skip="))
 		elif argument.begins_with("--set="):
 			var pair := argument.trim_prefix("--set=").split("=", true, 1)
 			if pair.size() == 2:
@@ -104,6 +98,12 @@ func _run() -> void:
 		await create_timer(_wait).timeout
 	if not await _shot("1_play"):
 		return
+	var flat := not _mode.camera_fn.is_valid()
+	if not flat:
+		# The pointer is the view's until the window takes it.
+		_capture_pointer()
+		await _aim(flat, Vector2(0.0, _turn * 0.6))
+		await _aim_at_ground(flat)
 	_press(KEY_F9)
 	await _settle(8)
 	if not _mode.is_active():
@@ -112,68 +112,44 @@ func _run() -> void:
 		return
 	if not await _shot("2_edit_on"):
 		return
-	var flat := not _mode.camera_fn.is_valid()
-	await _tool_sequence(flat)
+	if not await _tabs():
+		return
 	if not await _shot("6_final"):
 		return
 	print("map_edit_shot: ", ", ".join(_log))
 	quit(0)
 
 
-func _tool_sequence(flat: bool) -> void:
-	var ed := _mode.editor
-	var before := (ed.get("points") as Dictionary).size()
-	if not flat:
-		# A player has clicked to play, so the pointer is the view's; a first click that only captures it would place nothing.
-		_capture_pointer()
-		await _look_down(flat)
-	if _spawns:
-		_press(KEY_1)
-		await _settle(2)
-		await _click(flat, Vector2(-220, -120))
+## Opens every tab there is, places one object in each and takes its frame. False once a frame failed.
+func _tabs() -> bool:
+	var model := _mode.shell.model
+	var tabs := PackedStringArray()
+	for provider in model.providers:
+		tabs.append(provider.id())
+	for offer in model.offers:
+		if not tabs.has(str(offer["id"])):
+			tabs.append(str(offer["id"]))
+	for tab in tabs:
+		if _skip.has(tab):
+			continue
+		model.open_tab(tab)
 		await _settle(6)
-		# A click on an existing point selects it instead of adding one (the crosshair can sit on a spawn): remove that one and click again, so the frame shows a point placed at the crosshair.
-		if not flat and (ed.get("points") as Dictionary).size() <= before:
-			_press(KEY_DELETE)
+		if model.active == null or model.active.id() != tab:
+			_log.append("%s did not open" % tab)
+			continue
+		var before := model.total()
+		var kinds := model.active.kinds()
+		if not kinds.is_empty():
+			model.set_brush(str(kinds[0]["id"]))
+			await _click()
 			await _settle(6)
-			await _click(flat)
-			await _settle(6)
-		var after := (ed.get("points") as Dictionary).size()
-		_log.append("spawn %d -> %d (selected %s)" % [before, after, str(ed.get("selected"))])
-		await _shot("3_spawn")
-	await _turn_view(flat)
-	if _weapons and _mode.weapon_shown_fn.is_valid() and not _mode.weapon_ids.is_empty():
-		_press(KEY_W)
-		await _settle(6)
-		var w0 := (ed.get("points") as Dictionary).size()
-		await _click(flat, Vector2(240, -100))
-		await _settle(6)
-		_log.append("weapon %d -> %d (%s)" % [w0, (ed.get("points") as Dictionary).size(), str(ed.get("place_weapon"))])
-		await _shot("4_weapon")
-		_press(KEY_W)
-		await _settle(6)
-	else:
-		_log.append("weapon tool skipped")
-	await _turn_view(flat)
-	await _look_down(flat)
-	if _zones and _mode.zone_shown_fn.is_valid() and not _mode.zone_ids.is_empty():
-		_press(KEY_Z)
-		await _settle(6)
-		await _aim_at_ground(flat)
-		var z0 := (ed.get("points") as Dictionary).size()
-		await _click(flat, Vector2(-200, 160))
-		await _settle(6)
-		_log.append("zone %d -> %d (%s)" % [z0, (ed.get("points") as Dictionary).size(), str(ed.get("place_zone"))])
-		await _shot("5_zone")
-		_press(KEY_Z)
-		await _settle(6)
-	else:
-		_log.append("zone tool skipped")
-
-
-## Tilts a 3D view toward the floor, where a placed point can stand; the crosshair of a level view often meets a far wall.
-func _look_down(flat: bool) -> void:
-	await _aim(flat, Vector2(0.0, _turn * 0.6))
+			if not model.brush.is_empty():
+				model.set_brush(model.brush)
+		_log.append("%s %d -> %d (selected %s)" % [tab, before, model.total(), ", ".join(model.selection)])
+		if not await _shot("tab_" + tab):
+			return false
+	model.select_all()
+	return true
 
 
 ## Feeds mouse motion the way a player's hand does and logs when the view did not turn (a game that ignores synthetic motion shows no change, and its clicks then land on the same far wall).
@@ -212,17 +188,11 @@ func _capture_pointer() -> void:
 		_node.set("mouse_capture_override", true)
 
 
-func _turn_view(flat: bool) -> void:
-	if flat:
-		return
-	await _aim(flat, Vector2(_turn, 0.0))
-
-
-func _click(flat: bool, offset := Vector2.ZERO) -> void:
+func _click() -> void:
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
-	click.position = Vector2(_size) / 2.0 + (offset if flat else Vector2.ZERO)
+	click.position = Vector2(_size) / 2.0
 	click.global_position = click.position
 	Input.parse_input_event(click)
 	await process_frame

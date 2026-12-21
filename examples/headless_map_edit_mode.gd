@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 38
+const CHECKS := 43
 const ROOT := "user://map_edit_mode_test"
 const MENU_BINDINGS := "res://addons/gs_menu/core/gs_menu_bindings.gd"
 
@@ -105,6 +105,7 @@ func _run() -> void:
 	_weapons(mode)
 	_binding()
 	_plane()
+	_providers(mode)
 	await _spawns()
 	mode.workbench = null
 	_check(mode.stop().ok and not mode.may_edit(), "a mode with no workbench cannot edit")
@@ -131,6 +132,21 @@ func _weapons(mode: GSGameMapEditMode) -> void:
 	_check(str(mode.editor.get("profile_kind")) == "map_zone" and (mode.editor.get("points") as Dictionary).has("z_0"), "Z shows the map's zones")
 	mode.editor.call("_tool_key", KEY_Z)
 	_check((mode.editor.get("points") as Dictionary).has("sp_0"), "Z again shows the player spawns")
+
+
+class TimerZones extends GSGameMapEditMode.Provider:
+	func id() -> String:
+		return "timer_zones"
+
+
+func _providers(mode: GSGameMapEditMode) -> void:
+	var seen := [0]
+	mode.providers_changed.connect(func() -> void: seen[0] += 1)
+	var zones := TimerZones.new()
+	_check(mode.register_provider(zones) and mode.find_provider("timer_zones") == zones and seen[0] == 1, "another addon registers its objects")
+	_check(not mode.register_provider(TimerZones.new()) and not mode.register_provider(RefCounted.new()) and mode.providers.size() == 1, "a taken id or a foreign object is refused")
+	_check(zones.title() == "Timer Zones" and zones.rows().is_empty() and zones.outline("none").size.y > 0.0 and not zones.dirty(), "a provider that overrides only its id is harmless")
+	_check(mode.unregister_provider("timer_zones") and not mode.unregister_provider("timer_zones") and mode.providers.is_empty(), "and it can be taken out again")
 
 
 func _spawns() -> void:
@@ -175,6 +191,10 @@ func _spawns() -> void:
 	map[0] = "dm_b" + tag
 	_check(model.spawn_list().size() == 2, "another map has its own edits")
 	m.stop()
+	var reopened := m.start().ok and m.is_open()
+	world.free()
+	await get_tree().process_frame
+	_check(reopened and not m.is_open() and not m.is_active(), "the editor closes with its world")
 	wb.queue_free()
 
 

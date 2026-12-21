@@ -81,6 +81,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | Chat, voice, moderation | a `GSGameServices` subclass: channels, rules, voice config, `_can_hear`, `_peer_can_receive` |
 | The live admin tools | `_mod_abilities()`, `_mod_unsupported()`, `_mod_can_teleport()` / `_mod_position()` / `_mod_teleport()`, `_mod_configure_commands()`, `_mod_configure_tools()`; call `mod_player_respawned(id)` from the spawn path |
 | The map the server lists, and the per-map settings it applies | `report_map(map_id)`, on every change; `_map_config_keys()` (+ `_map_config_defaults`, `_map_config_game`, `_map_config_get`/`_set`); client `map_changed`. [map-config](docs/map-config.md) |
+| A tab in the in-game map editor (F9) | `GSGameMapEditMode.register_provider()` with a `runtime/gs_game_map_edit_provider.gd` subclass. [map-edit](docs/map-edit.md#the-editor-window-and-its-providers) |
 | Tab board columns and teams | `_game_board_fields`, `_game_board_extra` |
 | The client's chat and voice | `GSGameChatClient`: `channels`, `line_colours`, `max_length`, `voice_config`, `window_settings`, `voice_method`, `server_lines`, `self_mute_enabled`, `attach(bridge)` |
 | Who a peer is, for a lobby | `GSGameRoster.session_fn` |

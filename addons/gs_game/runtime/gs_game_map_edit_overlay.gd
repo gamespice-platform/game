@@ -8,8 +8,10 @@ extends Node3D
 signal picked(id: StringName)
 signal command_sent(line: String)
 
-const KIND_COLORS := {"player": Color(0.25, 0.55, 1.0), "npc": Color(1.0, 0.35, 0.3), "both": Color(0.75, 0.4, 1.0)}
-const DISABLED := Color(0.5, 0.5, 0.5)
+const Look := preload("gs_game_map_edit_look.gd")
+## Point kind -> the theme token it is drawn in.
+const KIND_TOKENS: Dictionary = {"player": &"accent", "npc": &"danger", "both": &"highlight"}
+const DISABLED_TOKEN := &"text_faint"
 const POLE := 1.8
 const PICK_RADIUS := 0.7
 const RING_SEGMENTS := 48
@@ -22,6 +24,9 @@ var send_fn: Callable = Callable()
 
 ## Prepended to every command sent, matching [member GSGameMapEdit.prefix].
 var command_prefix: String = ""
+
+## The theme the markers and the form are drawn from; [method Look.build] runs with the form.
+var look := Look.new()
 
 ## `team` -> Color; a team not listed gets a hue from its name.
 var team_colors: Dictionary = {}
@@ -99,9 +104,9 @@ func marker(id: StringName) -> Node3D:
 ## The color a point is drawn in.
 func color_of(p: Dictionary) -> Color:
 	if not bool(p.get("enabled", true)):
-		return DISABLED
+		return look.series(DISABLED_TOKEN)
 
-	var c: Color = KIND_COLORS.get(str(p.get("kind", "both")), KIND_COLORS["both"])
+	var c: Color = look.series(KIND_TOKENS.get(str(p.get("kind", "both")), KIND_TOKENS["both"]))
 	var team := str(p.get("team", ""))
 
 	if team != "":
@@ -280,7 +285,7 @@ func _build_marker(p: Dictionary, chosen: bool) -> Node3D:
 
 	var drawn := MeshInstance3D.new()
 	drawn.mesh = _line_mesh(lines)
-	drawn.material_override = _mat(Color.WHITE if chosen else col, true)
+	drawn.material_override = _mat(look.colour(&"text") if chosen else col, true)
 	m.add_child(drawn)
 
 	if radius > 0.0:
@@ -310,7 +315,7 @@ func _link_line(l: Dictionary) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "L_%s" % str(l.get("id", ""))
 	mi.mesh = _line_mesh(PackedVector3Array([pa, pb]))
-	mi.material_override = _mat(Color(1.0, 0.85, 0.2), true)
+	mi.material_override = _mat(look.series(&"tag_warn"), true)
 	return mi
 
 
@@ -355,7 +360,7 @@ func _set_show_mesh(on: bool) -> void:
 	if on and nav_mesh != null:
 		_mesh_node = MeshInstance3D.new()
 		_mesh_node.mesh = nav_mesh
-		var m := _mat(Color(0.2, 0.9, 0.5, 0.25))
+		var m := _mat(Color(look.series(&"good"), 0.25))
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mesh_node.material_override = m
 		_root.add_child(_mesh_node)
@@ -375,17 +380,15 @@ func _ensure_panel() -> void:
 	panel.offset_right = -10.0
 	panel.offset_top = 10.0
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.09, 0.1, 0.13, 0.96)
-	back.set_content_margin_all(10.0)
-	back.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", back)
+	panel.theme = look.build(1.0)
+	panel.add_theme_stylebox_override("panel", look.plate(look.colour(&"background"), look.colour(&"outline"), 10.0))
 	_layer.add_child(panel)
 	var box := VBoxContainer.new()
 	box.name = "Box"
 	panel.add_child(box)
 	var title := Label.new()
 	title.name = "Title"
+	title.theme_type_variation = &"MapEditTitle"
 	box.add_child(title)
 	form = GSGameMapEditForm.new()
 	form.name = "Form"

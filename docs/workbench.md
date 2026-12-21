@@ -84,6 +84,8 @@ Test: `examples/headless_workbench_remote.tscn` (the real-api half needs `addons
 
 Test: `examples/headless_map_edit_mode.tscn` (needs `addons/gs_workbench` linked, skips otherwise).
 
+The window it opens, and how another addon adds a tab: [map-edit](map-edit.md#the-editor-window-and-its-providers).
+
 ### Games with no spawn editor of their own: GSGameMapEditSpawns
 
 `runtime/gs_game_map_edit_spawns.gd` (api 79) is the spawn-override data model for games that have none. The game gives `make(game, map_id_fn, base_fn)` the map's own points (`base_fn(map_id)` returns `[{id, pos, yaw, team}]`), calls `register(wb)` before `wb.start`, then `attach_when_ready(host, wb, camera_fn, world_fn)` (or `attach` once `wb.api` exists). F9 then edits the saved `spawn` profile of the running map, and the game spawns from `spawn_list(team)` so removed points are gone and authored ones are in. `applied_fn(map_id)` fires after a save, for a game that wants to respawn at once. A box-world style doc (`spawns: {side: [{at, yaw}]}`, GSMapBoxWorld's) is `doc_points(doc, ["hiders", "seekers"])` for `base_fn` (side i is team "i+1"), and `seat(team, n)` answers `[pos, yaw]` with the same ring rule as `GSMapBoxWorld.spawn` (`[]` when the team has no point; fall back to the map's own). A game's `headless_workbench` overrides `_make_spawn_model()` (api 81) to run the F9 checks. Suite: `examples/headless_map_edit_mode.tscn`.

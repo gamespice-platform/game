@@ -1,7 +1,7 @@
 class_name GSGameMapEditMode
 extends Node
 
-## The in-game map editor as a mode of a game: one key (InputMap action [constant TOGGLE_ACTION], F9 unless something bound it) adds gs-workbench's spawn editor under the world, aimed from the crosshair, and the same key removes it. Everything it writes goes through [member workbench]'s api, so the workbench's permit, rate limit and save apply: solo and listen hosts write as the local actor, a connected admin as the remote client (and the server checks it again). The game hands over a camera, a physics ray, the map id and the points shown; after an edit it applies them to the running match. Use: `add_child`, set the callables, `workbench` and `world`.
+## The in-game map editor as a mode of a game: one key (InputMap action [constant TOGGLE_ACTION], F9 unless something bound it) opens one window (gs_game_map_edit_shell.gd) with a tab per kind of object: gs-workbench's spawns, weapons and zones, the converted map's own objects, and what other addons register with [method register_provider]. The same key closes it. Everything the point tabs write goes through [member workbench]'s api, so the workbench's permit, rate limit and save apply: solo and listen hosts write as the local actor, a connected admin as the remote client (and the server checks it again). The game hands over a camera, a physics ray, the map id and the points shown; after an edit it applies them to the running match. Use: `add_child`, set the callables, `workbench` and `world`.
 
 const EDITOR_SCRIPT := "res://addons/gs_workbench/gs_workbench_spawn_editor.gd"
 const TOGGLE_ACTION := &"gs_map_edit_toggle"
@@ -9,9 +9,17 @@ const TOGGLE_ACTION := &"gs_map_edit_toggle"
 const WORLD_TOGGLE_ACTION := &"gs_map_world_edit_toggle"
 const WorldEditor := preload("gs_game_map_edit_world.gd")
 const WorldPanel := preload("gs_game_map_edit_world_panel.gd")
+## What another addon extends to put its objects (timer zones, props) in this editor.
+const Provider := preload("gs_game_map_edit_provider.gd")
+const Shell := preload("gs_game_map_edit_shell.gd")
+const Points := preload("gs_game_map_edit_points.gd")
+const WorldProvider := preload("gs_game_map_edit_world_provider.gd")
+const WORLD_TAB := "world"
+## How long the "unsaved changes" warning waits for the second press that discards them.
+const DISCARD_MS := 6000
 const CHANNEL := "game.mapedit"
-const HELP := "MAP EDIT  click: place / select   0..8: team (0 random)   F: flag stand   W: weapon spawns   Z: zones ([ ] pick, - = size)   Q/E turn   T team   V enable   [ ] weight   M move   Del remove   Ctrl+Z / Ctrl+Y undo / redo"
 
+## The editor window opened or closed.
 signal active_changed(on: bool)
 ## A toggle key was pressed but the editor refused (no permission, no map). [param reason] is player-readable.
 signal refused(reason: String)
@@ -19,6 +27,8 @@ signal refused(reason: String)
 signal edited(id: String)
 ## The world-doc editor wrote its edits file (the path).
 signal world_exported(path: String)
+## A provider was registered or removed.
+signal providers_changed
 
 @export var toggle_action: StringName = TOGGLE_ACTION
 @export var world_toggle_action: StringName = WORLD_TOGGLE_ACTION
@@ -59,14 +69,18 @@ var world_nav_fn: Callable = Callable()
 var world_mode_tags: PackedStringArray = []
 ## Entity classes the world editor places; empty keeps its own list.
 var world_entity_classes: PackedStringArray = []
+## The registered providers (gs_game_map_edit_provider.gd), in tab order; change it through [method register_provider].
+var providers: Array[RefCounted] = []
 var editor: Node3D = null
 ## The open world-doc editor (gs_game_map_edit_world.gd), or null.
 var world_editor: Node3D = null
 var world_panel: Control = null
+## The open editor window, or null.
+var shell: Shell = null
 var _world_layer: CanvasLayer = null
 var _plane: GSGameMapEditPlane = null
-var _help: Label = null
 var _layer: CanvasLayer = null
+var _warned_at := -DISCARD_MS
 
 
 ## Puts the toggle on the Controls page: a "Map editor" row on [param bindings] (a GSMenuBindings, duck-typed so this addon needs no gs-menu), on F9 or the next free key. A game's own row for the action is kept.
@@ -112,6 +126,37 @@ static func world_available() -> bool:
 	return WorldEditor.available()
 
 
+## Puts another addon's objects in the editor: [param provider] extends gs_game_map_edit_provider.gd. False (and a log line) when its id is empty or taken. It may be registered at any time, before or while the editor is open.
+func register_provider(provider: RefCounted) -> bool:
+	if not (provider is Provider) or (provider as Provider).id().is_empty() or find_provider((provider as Provider).id()) != null:
+		GSLog.warn(CHANNEL, "map edit provider not registered: it needs the provider script and a free id")
+		return false
+	providers.append(provider)
+	if shell != null and (provider as Provider).refuse_reason().is_empty():
+		shell.model.add(provider as Provider, _context())
+	providers_changed.emit()
+	return true
+
+
+func unregister_provider(provider_id: String) -> bool:
+	var found := find_provider(provider_id)
+	if found == null:
+		return false
+	providers.erase(found)
+	if shell != null:
+		shell.model.drop(found as Provider)
+		_show_what_is_left()
+	providers_changed.emit()
+	return true
+
+
+func find_provider(provider_id: String) -> RefCounted:
+	for p in providers:
+		if (p as Provider).id() == provider_id:
+			return p
+	return null
+
+
 func _ready() -> void:
 	add_to_group(&"gs_map_edit")
 	ensure_action(toggle_action)
@@ -136,6 +181,8 @@ func may_edit() -> bool:
 
 ## Why the player cannot open the editor now, in words a player can read; empty when they can. The pause menu's Server page shows it under a disabled button.
 func refuse_reason() -> String:
+	if not _allowed_providers().is_empty():
+		return ""
 	if not available():
 		return "The map editor is not in this build."
 	if workbench == null or workbench.api == null:
@@ -147,8 +194,14 @@ func refuse_reason() -> String:
 	return "Map editing needs the workbench permission."
 
 
+## Whether the editor is open with the game's points, or with only other addons' objects.
 func is_active() -> bool:
-	return editor != null
+	return editor != null or (shell != null and world_editor == null)
+
+
+## Whether the window is open, on any tab.
+func is_open() -> bool:
+	return shell != null
 
 
 ## In [method Node._input] so a menu or pointer-capture layer cannot swallow the key.
@@ -171,25 +224,55 @@ func _input(event: InputEvent) -> void:
 
 
 func toggle() -> GSResult:
-	return stop() if is_active() else start()
+	return close() if is_open() else start()
 
 
-## Opens the editor. Fails (and changes nothing) without the addon, a world, a camera, a map or the permission.
-func start() -> GSResult:
-	if is_active():
-		return GSResult.success(true)
+## Closes the window and every tab. With unsaved changes the first call only says so; a second within a few seconds discards them.
+func close() -> GSResult:
+	if shell == null:
+		return GSResult.success(false)
+	if shell.model.any_dirty() and Time.get_ticks_msec() - _warned_at > DISCARD_MS:
+		_warned_at = Time.get_ticks_msec()
+		shell.say("Unsaved changes: Ctrl+S saves them, closing again discards them")
+		return GSResult.success(false)
 	stop_world()
-	if not available():
-		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
+	stop()
+	_close_shell()
+	return GSResult.success(true)
+
+
+## Opens the editor on the game's points, or on the registered providers when the points cannot be edited here. Fails (and changes nothing) without the addon, a world, a camera, a map or the permission.
+func start() -> GSResult:
+	if editor != null:
+		shell.model.open_tab(Points.SPAWNS)
+		return GSResult.success(true)
+	var res := _start_points()
+	if res.ok or shell != null or _allowed_providers().is_empty():
+		return res
+	var cam: Camera3D = camera_fn.call() if camera_fn.is_valid() else null
+	var map_id := str(map_id_fn.call()) if map_id_fn.is_valid() else ""
+	if cam == null or map_id.is_empty() or world == null:
+		return res
+	_open_shell(cam, ray_fn, map_id, false)
+	_show_what_is_left()
+	return GSResult.success(true)
+
+
+func _start_points() -> GSResult:
 	if world_fn.is_valid():
 		world = world_fn.call() as Node
+	if not available():
+		return GSResult.fail(GSError.CODE_STATE, "gs-workbench is not in this build")
 	var flat := not camera_fn.is_valid() and camera2d_fn.is_valid()
 	if workbench == null or workbench.api == null or (world == null and not flat) or not (camera_fn.is_valid() or flat) or not map_id_fn.is_valid():
 		return GSResult.fail(GSError.CODE_STATE, "the map editor is not wired")
 	if not may_edit():
 		GSLog.info(CHANNEL, "map editor refused: no permission", {"actor": str(actor())})
 		return GSResult.fail(GSError.CODE_FORBIDDEN, "map editing needs the workbench permission")
-	var cam: Camera3D = null
+	var map_id := str(map_id_fn.call())
+	var cam: Camera3D = null if flat else camera_fn.call()
+	if (cam == null and not flat) or map_id.is_empty():
+		return GSResult.fail(GSError.CODE_STATE, "no camera or map to edit")
 	var edit_ray := ray_fn
 	if flat:
 		_plane = GSGameMapEditPlane.new()
@@ -198,11 +281,19 @@ func start() -> GSResult:
 		cam = _plane.camera
 		world = _plane.content
 		edit_ray = Callable(GSGameMapEditPlane, "ray")
-	else:
-		cam = camera_fn.call()
-	var map_id := str(map_id_fn.call())
-	if cam == null or map_id.is_empty():
-		return GSResult.fail(GSError.CODE_STATE, "no camera or map to edit")
+	_build_editor(cam, edit_ray, map_id, flat)
+	_open_shell(cam, edit_ray, map_id, flat)
+	shell.model.add(Points.new(editor, Points.SPAWNS), _context())
+	if weapon_shown_fn.is_valid():
+		shell.model.add(Points.new(editor, Points.WEAPONS), _context())
+	if zone_shown_fn.is_valid():
+		shell.model.add(Points.new(editor, Points.ZONES), _context())
+	shell.model.open_tab(Points.SPAWNS)
+	GSLog.info(CHANNEL, "map editor on", {"map": map_id, "actor": str(actor())})
+	return GSResult.success(true)
+
+
+func _build_editor(cam: Camera3D, edit_ray: Callable, map_id: String, flat: bool) -> void:
 	var script: GDScript = load(EDITOR_SCRIPT)
 	editor = script.new()
 	editor.name = "MapEditSpawns"
@@ -221,30 +312,124 @@ func start() -> GSResult:
 	if (weapon_shown_fn.is_valid() or zone_shown_fn.is_valid()) and editor.has_signal(&"profile_kind_changed"):
 		editor.connect("profile_kind_changed", _on_kind_changed)
 	world.add_child(editor)
+	# The window reads the mouse and the keys; the editor under it only stores and draws.
+	editor.set_process_unhandled_input(false)
 	if _plane != null:
 		_plane.gizmo_host = editor
 	editor.call("load_points", shown_fn.call() if shown_fn.is_valid() else [])
 	editor.connect("changed", _on_changed)
-	_build_help()
-	GSLog.info(CHANNEL, "map editor on", {"map": map_id, "actor": str(actor())})
+
+
+# --- the window ---
+
+func _context() -> Dictionary:
+	return {"camera": shell.camera, "ray_fn": shell.ray_fn, "map_id": shell.map_id, "world": world}
+
+
+## The registered providers this player may use here.
+func _allowed_providers() -> Array[Provider]:
+	var out: Array[Provider] = []
+	for p in providers:
+		if (p as Provider).refuse_reason().is_empty():
+			out.append(p as Provider)
+	return out
+
+
+func _open_shell(cam: Camera3D, edit_ray: Callable, map_id: String, flat: bool) -> void:
+	if shell != null:
+		return
+	shell = Shell.new()
+	shell.camera = cam
+	shell.ray_fn = edit_ray
+	shell.map_id = map_id
+	shell.frees_pointer = not flat
+	shell.model.flat = flat
+	if flat:
+		shell.model.grid = 8.0
+	if editor == null and may_edit() and available():
+		shell.model.offers.append({"id": Points.SPAWNS, "title": "Spawns"})
+	if _may_open_world().ok:
+		shell.model.offers.append({"id": WORLD_TAB, "title": "World"})
+	_layer = CanvasLayer.new()
+	_layer.layer = 120
+	_layer.add_child(shell)
+	add_child(_layer)
+	shell.model.tab_wanted.connect(_on_tab_wanted)
+	shell.close_wanted.connect(close)
+	shell.details_wanted.connect(_on_details_wanted)
+	for p in _allowed_providers():
+		shell.model.add(p, _context())
+	if not world.tree_exiting.is_connected(_on_world_gone):
+		world.tree_exiting.connect(_on_world_gone)
 	active_changed.emit(true)
-	return GSResult.success(true)
 
 
+func _close_shell() -> void:
+	if shell == null:
+		return
+	for p: Provider in shell.model.providers.duplicate():
+		shell.model.drop(p)
+	if is_instance_valid(world) and world.tree_exiting.is_connected(_on_world_gone):
+		world.tree_exiting.disconnect(_on_world_gone)
+	shell = null
+	_layer.queue_free()
+	_layer = null
+	_warned_at = -DISCARD_MS
+	active_changed.emit(false)
+
+
+## After a tab went away: opens another one that is loaded, or closes the window when none is.
+func _show_what_is_left() -> void:
+	if shell == null or shell.model.active != null:
+		return
+	if shell.model.providers.is_empty():
+		_close_shell()
+	else:
+		shell.model.open_tab(shell.model.providers[0].id())
+
+
+func _on_tab_wanted(tab_id: String) -> void:
+	var res := start_world() if tab_id == WORLD_TAB else start()
+	if not res.ok:
+		shell.say(str(res.error.message))
+
+
+func _on_details_wanted(on: bool) -> void:
+	if world_panel != null:
+		world_panel.visible = on
+
+
+## The map changed under the open editor: its objects are gone, so there is nothing left to save into.
+func _on_world_gone() -> void:
+	_drop_all.call_deferred()
+
+
+func _drop_all() -> void:
+	stop_world()
+	stop()
+	_close_shell()
+
+
+## Puts the game's points away; the window stays while another tab is loaded.
 func stop() -> GSResult:
 	if editor == null:
 		return GSResult.success(false)
-	editor.queue_free()
+	_drop_tabs([Points.SPAWNS, Points.WEAPONS, Points.ZONES])
+	if is_instance_valid(editor):
+		editor.queue_free()
 	editor = null
 	if _plane != null:
 		_plane.queue_free()
 		_plane = null
-	if _layer != null:
-		_layer.queue_free()
-		_layer = null
-		_help = null
-	active_changed.emit(false)
+	_show_what_is_left()
 	return GSResult.success(true)
+
+
+func _drop_tabs(ids: Array[String]) -> void:
+	for tab_id in ids:
+		var found := shell.model.find(tab_id) if shell != null else null
+		if found != null:
+			shell.model.drop(found)
 
 
 ## Reloads the gizmos from [member shown_fn] (the match's points changed under the editor).
@@ -269,56 +454,45 @@ func _on_changed(id: String) -> void:
 	edited.emit(id)
 
 
-func _build_help() -> void:
-	_layer = CanvasLayer.new()
-	_layer.layer = 120
-	_help = Label.new()
-	_help.text = HELP
-	# The middle half of the bottom edge, wrapped: the corners hold the health, ammo and minimap of most games.
-	_help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_help.anchor_left = 0.25
-	_help.anchor_right = 0.75
-	_help.offset_left = 0.0
-	_help.offset_right = 0.0
-	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_help.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_help.offset_bottom = -8.0
-	_help.offset_top = -8.0
-	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_help.add_theme_color_override(&"font_outline_color", Color.BLACK)
-	_help.add_theme_constant_override(&"outline_size", 4)
-	_layer.add_child(_help)
-	add_child(_layer)
-
-
 func is_world_active() -> bool:
 	return world_editor != null
 
 
+## Shift+F9: opens the editor on the World tab, goes to it, or closes the editor when it is showing.
 func toggle_world() -> GSResult:
-	return stop_world() if is_world_active() else start_world()
+	if is_world_active() and shell.model.active == shell.model.find(WORLD_TAB):
+		return close()
+	return start_world()
 
 
-## Opens the world-doc editor on [member world_doc_fn]'s json, closing the spawn editor first. Fails (and changes nothing) without GameSpice Spawn, a world, a camera, a world json or the permission; a world json that does not load (or whose edits file does not apply) fails with the reason.
-func start_world() -> GSResult:
-	if is_world_active():
-		return GSResult.success(true)
+func _may_open_world() -> GSResult:
 	if not world_available():
 		return GSResult.fail(GSError.CODE_STATE, "gs-spawn is not in this build")
-	if world_fn.is_valid():
-		world = world_fn.call() as Node
 	if world == null or not camera_fn.is_valid() or not world_doc_fn.is_valid():
 		return GSResult.fail(GSError.CODE_STATE, "the world editor is not wired")
 	var permitted := bool(world_permit_fn.call()) if world_permit_fn.is_valid() else may_edit()
 	if not permitted:
-		GSLog.info(CHANNEL, "world editor refused: no permission", {"actor": str(actor())})
 		return GSResult.fail(GSError.CODE_FORBIDDEN, "world editing needs the workbench permission")
+	if str(world_doc_fn.call()).is_empty():
+		return GSResult.fail(GSError.CODE_STATE, "no camera or world json to edit")
+	return GSResult.success(true)
+
+
+## Opens the world-doc editor on [member world_doc_fn]'s json as the window's World tab. Fails (and changes nothing) without GameSpice Spawn, a world, a camera, a world json or the permission; a world json that does not load (or whose edits file does not apply) fails with the reason.
+func start_world() -> GSResult:
+	if is_world_active():
+		shell.model.open_tab(WORLD_TAB)
+		return GSResult.success(true)
+	if world_fn.is_valid():
+		world = world_fn.call() as Node
+	var may := _may_open_world()
+	if not may.ok:
+		GSLog.info(CHANNEL, "world editor refused", {"actor": str(actor()), "reason": str(may.error.message)})
+		return may
 	var path := str(world_doc_fn.call())
 	var cam: Camera3D = camera_fn.call()
-	if cam == null or path.is_empty():
+	if cam == null:
 		return GSResult.fail(GSError.CODE_STATE, "no camera or world json to edit")
-	stop()
 	var ed := WorldEditor.new()
 	ed.name = "MapEditWorld"
 	ed.camera = cam
@@ -337,29 +511,38 @@ func start_world() -> GSResult:
 		GSLog.warn(CHANNEL, "world editor did not open", {"path": path, "error": err})
 		return GSResult.fail(GSError.CODE_STATE, err)
 	world_editor = ed
+	ed.set_process_unhandled_input(false)
 	ed.exported.connect(_on_world_exported)
+	_open_shell(cam, ray_fn, map_id, false)
 	_world_layer = CanvasLayer.new()
-	_world_layer.layer = 120
+	_world_layer.layer = 121
 	var panel := WorldPanel.new()
 	world_panel = panel
+	panel.visible = false
 	_world_layer.add_child(panel)
 	add_child(_world_layer)
 	panel.attach(ed)
+	panel.offset_left -= shell.right_inset()
+	panel.offset_right -= shell.right_inset()
+	panel.offset_top += shell.top_inset()
+	shell.model.add(WorldProvider.new(ed), _context())
+	shell.model.open_tab(WORLD_TAB)
 	GSLog.info(CHANNEL, "world editor on", {"path": path, "actor": str(actor())})
-	active_changed.emit(true)
 	return GSResult.success(true)
 
 
+## Puts the World tab away without saving it; the window stays while another tab is loaded.
 func stop_world() -> GSResult:
 	if world_editor == null:
 		return GSResult.success(false)
-	world_editor.queue_free()
+	_drop_tabs([WORLD_TAB])
+	if is_instance_valid(world_editor):
+		world_editor.queue_free()
 	world_editor = null
 	world_panel = null
-	if _world_layer != null:
-		_world_layer.queue_free()
-		_world_layer = null
-	active_changed.emit(false)
+	_world_layer.queue_free()
+	_world_layer = null
+	_show_what_is_left()
 	return GSResult.success(true)
 
 

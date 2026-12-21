@@ -17,3 +17,35 @@ Edits change the working set; `mapdata_save` persists it. Every edit is an INFO 
 ## The world-doc editor
 
 A converted map's world json (spawns, control points, regen volumes, entities, mode tags) is edited in game by `GSGameMapEditMode`'s world editor (Shift+F9), which exports an `edits.json` for the maps repo: [workbench](workbench.md#the-world-doc-editor-shiftf9).
+
+## The editor window and its providers
+
+F9 and Shift+F9 open one window (api 86). Its tabs are kinds of thing on the map: spawns, weapon spawns and map zones (the workbench's profiles), the converted map's world doc, and whatever another addon registers. Every tab has the same list with search and filters, palette, click and box selection, handles with grid snap, properties, undo and redo, unsaved mark, save, revert, export and import. F9 opens on the spawns, Shift+F9 on the world doc.
+
+| File (`addons/gs_game/runtime/`) | What |
+| --- | --- |
+| `gs_game_map_edit_provider.gd` | the interface: one tab's objects. Every member has a default |
+| `gs_game_map_edit_points.gd`, `gs_game_map_edit_world_provider.gd` | the two built-in providers, over the workbench's spawn editor and the world doc editor |
+| `gs_game_map_edit_model.gd` | tabs, filters, selection, snap, and one undo step per action |
+| `gs_game_map_edit_shell.gd` | the window: mouse, keys, layout. It asks for a free pointer through the `gs_pointer_modal` group |
+| `gs_game_map_edit_{bars,list,inspector,gizmo,drag,files,look}.gd` | its parts. `look` is the only place a colour comes from: `GSUiTheme` tokens, or the engine's default theme without GameSpice UI |
+
+Another addon adds its objects without GameSpice Game knowing it:
+
+```gdscript
+extends "res://addons/gs_game/runtime/gs_game_map_edit_provider.gd"
+
+func id() -> String: return "timer_zones"
+func title() -> String: return "Timer zones"
+func refuse_reason() -> String: return "" if _may_edit() else "you may not edit zones"
+func kinds() -> Array[Dictionary]: return [{"id": "start", "label": "Start"}]
+```
+
+- `mode.register_provider(provider)` before or while the editor is open, `unregister_provider(provider)` to take it back. A provider that refuses has no tab, and one that allows opens the editor even in a game with no spawn editor.
+- Objects are string ids. `rows()` lists them, `placement(id)` says where one is and whether it turns and resizes, `outline(id)` is its box around that place, `place(id, to)` writes a finished drag. Dragging previews; the provider is written once, on release.
+- One write is one entry in `undo_count()`. The model groups the writes of one action, so a provider does not think about multi-selection.
+- Emit `changed` after any write, `status(text)` for a line in the footer, `selection_wanted(ids)` to select from outside.
+- `save`, `revert` and `import_text` return an empty string or the reason they failed. Exports go to `user://map_exports`.
+- Closing with unsaved changes asks for the key again within six seconds.
+
+Test: `examples/headless_map_edit_shell.tscn`, which also fails on a colour written into any `gs_game_map_edit*` file.
