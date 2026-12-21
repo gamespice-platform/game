@@ -2,7 +2,7 @@ extends Node
 
 ## The remote workbench: an unauthenticated or unauthorised peer is refused before the api sees a request, an admin's edit is applied, audited and replicated, and a revoked flag closes the panel.
 
-const CHECKS := 45
+const CHECKS := 49
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 
 var _passed := 0
@@ -215,6 +215,39 @@ func _panel_phase(client: GSGameWorkbenchRemoteClient) -> void:
 	_check(str(wb.console_command(PackedStringArray(["open"]))) == "workbench: not allowed" or not GSGameWorkbench.available(), "the console says a neutral not allowed")
 	wb.toggle()
 	_check(not wb.is_open(), "F9 does nothing for a non-admin")
+	_notice_phase(wb)
+
+
+## A refused key is never silent: the client puts the workbench's and the map editor's reason on screen (the owner's "F9 does nothing", 2026-12-21).
+func _notice_phase(wb: GSGameWorkbench) -> void:
+	var said: Array = []
+	var gc := GSGameClient.new()
+	gc.notice_fn = func(text: String) -> void: said.append(text)
+	add_child(gc)
+	gc._wire_pointer_modals()
+	GSGameWorkbench.ensure_action(wb.toggle_action)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_SEMICOLON
+	key.pressed = true
+	get_viewport().push_input(key)
+	_check(said.size() == 1 and str(said[0]) == wb.denied_reason() and str(said[0]).contains("admin"), "a non-admin's workbench key shows the server's refusal on screen")
+	var mode := GSGameMapEditMode.new()
+	add_child(mode)
+	mode.refused.emit(mode.refuse_reason())
+	_check(said.size() == 2 and not str(said[1]).is_empty(), "a refused map editor key shows its reason on screen")
+	var admin := GSGameWorkbench.new()
+	admin.dedicated = false
+	add_child(admin)
+	admin.toggle()
+	_check(said.size() == 2, "a workbench with nothing refused shows no notice")
+	var c2 := GSGameClient.new()
+	add_child(c2)
+	c2._wire_pointer_modals()
+	_check(not c2.say("x") and _log("WARN", "nowhere to show a notice") == 1, "with no HUD, menu or chat the notice is a logged warning")
+	mode.free()
+	admin.free()
+	c2.free()
+	gc.free()
 
 
 ## Needs GameSpice Workbench linked into this project; skipped (and counted as such) when it is not.

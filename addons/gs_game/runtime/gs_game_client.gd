@@ -25,6 +25,7 @@ const _Vis := preload("res://addons/gs_game/runtime/gs_game_client_vis.gd")
 const _RenderQuality := preload("res://addons/gs_game/runtime/gs_game_render_quality.gd")
 const _Profiler := preload("res://addons/gs_game/runtime/gs_game_profiler.gd")
 const _Life := preload("res://addons/gs_game/runtime/gs_game_client_life.gd")
+const _Notice := preload("res://addons/gs_game/runtime/gs_game_client_notice.gd")
 
 ## Whether the player's input should be off now: the cover is up, a menu or the console is open, or the chat or [member busy_fn] has the keyboard.
 signal input_blocked_changed(blocked: bool)
@@ -234,6 +235,8 @@ var landing: Node = null
 var noblock: GSGameNoblock = null
 ## The settings' menu (GameSpice Menu's `GSMenu`), its board and its map menu. A game with its own menu assigns [member menu] before [method setup] (or calls [method adopt_menu]); an assigned [member board] is kept.
 var menu: Object = null
+## [code]func(text: String)[/code]: the game's HUD line for a refused workbench or map-editor key (F9, ;). Unset uses the menu's toast, else the chat. See [method say].
+var notice_fn: Callable = Callable()
 var board: Object = null:
 	set(value):
 		board = value
@@ -769,10 +772,17 @@ func hold_pointer(key: Variant) -> void:
 
 func _wire_pointer_modals() -> void:
 	GSGameClientPointer.wire(self)
+	_Notice.wire(self)
 
 
 func _on_node_added(node: Node) -> void:
 	GSGameClientPointer.adopt(node, self)
+	_Notice.adopt(node, self)
+
+
+## Shows [param text] to the player (a refused key's reason): [member notice_fn], else the menu's toast, else the chat. True when something drew it.
+func say(text: String) -> bool:
+	return _Notice.say(self, text)
 
 
 ## Ends [method hold_pointer]; the pointer is taken back once no hold and no menu remains.

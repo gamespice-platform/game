@@ -134,6 +134,19 @@ func may_edit() -> bool:
 	return workbench.api.permits(who, str(rt.get("edit_flag"))) and workbench.api.permits(who, str(rt.get("save_flag")))
 
 
+## Why the player cannot open the editor now, in words a player can read; empty when they can. The pause menu's Server page shows it under a disabled button.
+func refuse_reason() -> String:
+	if not available():
+		return "The map editor is not in this build."
+	if workbench == null or workbench.api == null:
+		return "The map editor needs the workbench, which is not running here."
+	if may_edit():
+		return ""
+	if workbench.remote_client != null:
+		return "Map editing needs an admin account on this server."
+	return "Map editing needs the workbench permission."
+
+
 func is_active() -> bool:
 	return editor != null
 
@@ -204,7 +217,8 @@ func start() -> GSResult:
 		editor.set("weapon_ids", weapon_ids)
 	if zone_shown_fn.is_valid():
 		editor.set("zone_ids", zone_ids)
-	if weapon_shown_fn.is_valid() or zone_shown_fn.is_valid():
+	# An older gs-workbench's spawn editor has no kind switch: connecting would be an engine error on every F9.
+	if (weapon_shown_fn.is_valid() or zone_shown_fn.is_valid()) and editor.has_signal(&"profile_kind_changed"):
 		editor.connect("profile_kind_changed", _on_kind_changed)
 	world.add_child(editor)
 	if _plane != null:
