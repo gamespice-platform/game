@@ -68,7 +68,7 @@ func seat(team: String, seat_index: int, map_id: String = "") -> Array:
 	return [at, float(base["yaw"])]
 
 
-## The map's sites with the saved edits applied: removed points gone, authored ones added.
+## The map's sites with its layer and then the saved edits applied: removed points gone, authored ones added.
 func sites(map_id: String = "") -> Array[GSSpawnSite]:
 	if map_id.is_empty() and map_id_fn.is_valid():
 		map_id = str(map_id_fn.call())
@@ -78,6 +78,9 @@ func sites(map_id: String = "") -> Array[GSSpawnSite]:
 	for p: Variant in base_fn.call(map_id):
 		var d: Dictionary = p
 		out.append(GSSpawnSite.point(StringName(str(d.get("id", ""))), d.get("pos", Vector3.ZERO), float(d.get("yaw", 0.0)), StringName(str(d.get("team", "")))))
+	var layers := GSGameMapLayers.current(map_id)
+	if layers != null:
+		GSSpawnOverrides.apply(out, layers.layer.table(GSGameMapLayer.SPAWNS))
 	if spawn_set != null and not map_id.is_empty() and spawn_set.has_id(map_id):
 		var res := spawn_set.load_profile(map_id)
 		if res.ok:

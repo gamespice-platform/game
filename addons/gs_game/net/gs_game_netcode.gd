@@ -124,6 +124,9 @@ static func build(
 	if not bench.ok:
 		GSLog.warn(CHANNEL, "remote workbench not served", {"why": bench.error.message})
 
+	# The running map's edit layer; GSGameModule.report_map opens it.
+	var _layers := GSGameMapLayers.attach(net)
+
 	# After the bridge, never before: see the class note.
 	net.messages.seal()
 	if server != null:

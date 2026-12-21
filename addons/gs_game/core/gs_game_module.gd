@@ -481,6 +481,9 @@ func report_map(map_id: String) -> bool:
 	if map_id != _reported_map and _reported_map != "":
 		mark_reloading()
 	_reported_map = map_id
+	var layers := GSGameMapLayers.of(net)
+	if layers != null:
+		var _opened := layers.open(map_id)
 
 	if server == null or server.games == null:
 		return false

@@ -1,5 +1,7 @@
 # Map edit commands
 
+The runtime edit layer (props, spawns, zones, points over the base map, synced to clients) is [map-layer.md](map-layer.md).
+
 `GSGameMapEdit` is the admin command set from GameSpice Spawn's `docs/map-data-tools.md`: `spawn_list`, `spawn_add`, `spawn_set`, `spawn_remove`, `spawn_toggle`, `spawn_test`, `spawn_strategy`, `nav_rebake`, `nav_link_mark`, `nav_link_add`, `nav_link_remove`, `mapdata_save`, `mapdata_revert`, `mapdata_export`, `mapdata_import`. Every command needs `map_edit_flag` (default `config`).
 
 It is duck-typed on the host (`add_command` or `command`) like `GSModToolCommands`, and on three collaborators the game assigns: `points` (GameSpice Spawn's `GSSpawnPointSet`), `store` (GameSpice Map's `GSMapDataStore`: `load`, `save`) and `nav` (`rebake`, `add_link`, `remove_link`, `links_dict`, `load_links`). A missing collaborator makes its commands reply with a plain refusal. The contract is on the class doc.

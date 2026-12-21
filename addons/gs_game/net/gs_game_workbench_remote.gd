@@ -246,6 +246,11 @@ func _refuse(peer: int, uid: String, why: String, tag: String, extra: Dictionary
 	return GSResult.fail(GSError.CODE_FORBIDDEN, why)
 
 
+## Whether [param peer] may do [param op] ("get", "set" or "save") here; the map layer asks this for its own frames.
+func permits_peer(peer: int, op: String) -> bool:
+	return peer > 0 and _held(_uid(peer), _flag_for(op))
+
+
 func _flag_for(op: String) -> String:
 	if READ_OPS.has(op):
 		return str(api.get("read_flag")) if api != null else "cvar"

@@ -1,0 +1,62 @@
+# Map layers
+
+One file per map that loads over the base map at runtime: player and weapon spawns, zones, control points, regen volumes, entities, props placed from installed assets, and edits to the map's own items. Nothing is republished: the server keeps `user://map_layers/<map>.json`, and clients get it on joining and on every change.
+
+Order of precedence: the base map, then the layer, then the F9 profile overrides.
+
+| Class | What it is |
+|---|---|
+| `GSGameMapLayers` (runtime) | The node on each end: open, save, import, export, sync. `GSGameNetcode` attaches the server's and `GSGameModule.report_map` opens it. |
+| `GSGameMapLayer` (core) | The document and the editing calls. |
+| `GSGamePropCatalogue` (core) | The props an editor can place: every model under `res://addons/gs_map/props`, plus folders a game adds. |
+| `GSGameMapLayerProps` (runtime) | Draws the props in batches per 64 m cell and gives them collision. |
+
+## Editing
+
+An editor uses the same calls on a server, on a client and solo:
+
+```gdscript
+var layers := GSGameMapLayers.of(net)
+var id: String = layers.layer.add_prop("crate", at, Vector3(0, 90, 0)).value
+layers.layer.move("props", id, to)          # rotate(degrees), scale, change, copy_item, remove
+layers.layer.begin_group()                  # several edits, one undo step
+layers.layer.end_group()
+layers.layer.undo()
+layers.save()
+```
+
+- A client's edit shows at once and goes to the server, which checks the remote workbench's edit flag. A refusal emits `refused(why)` and puts the client's copy back.
+- Saving needs the save flag. An edit by somebody who holds it is written about 2 seconds later (`save_delay`); an edit by somebody who does not is live until a holder saves.
+- While dragging, move a ghost (`catalogue.instance(id)`) and commit once on release: every commit redraws the prop's cell.
+- `props.prop_at(collider, shape)` names the prop a ray hit.
+
+## Wiring a game
+
+1. Client: `GSGameMapLayers.attach(net)` before the manager's `messages.seal()`. An old client without it still connects and sees no layer.
+2. Server: call `report_map(map_id)` on each map load, which most games already do.
+3. Converted maps: `GSGameMapLayers.patch_world(world, map_id)` on the world dictionary before the game builds control points, volumes and entities from it.
+4. Player spawns: `GSGameMapEditSpawns.sites` already includes the layer's. A game with its own list, weapon spawns and zones read `layer.table("spawns" | "weapons" | "zones")`, which are the shapes GameSpice Spawn's `GSSpawnOverrides`, `GSWeaponSpawnOverrides` and `GSZoneOverrides` take.
+5. A game that runs in its own world sets `world_fn` to the node the props go under.
+
+Points, volumes and entities are read when the map is built, so an edit to them shows on the next map load. Props and spawns are live. Bots do not re-plan around placed props: the navmesh is not rebaked.
+
+## Collision and cost
+
+A prop collides with a convex hull per mesh, so the space under a table or between a ladder's rungs is solid. `props.exact = true`, then `rebuild()`, uses every triangle instead. `"collide": false` on an item turns its collision off.
+
+`examples/bench_map_layer.tscn`, once on ph-tmc-dev (2026-12-21): 1000 props 6 m apart, 204 KB on disk, 64 bodies moving among them, stock Godot physics.
+
+| Measure | Result |
+|---|---|
+| Open the layer, collision included | 343 ms, in one frame |
+| 64 bodies' moves a tick, no layer | 0.31 ms mean, 0.48 worst |
+| With hulls | 3.8 ms mean, 16.8 worst |
+| With `exact` | 9.1 ms mean, 68.6 worst |
+
+## The wire
+
+`GSGameMapLayerMessage`: the server announces a revision and a SHA-256; a client whose cache (`user://map_layers/cache`, 32 files, `cache_keep`) holds that hash downloads nothing, others ask for the document. Edits travel as small deltas numbered by revision, and a client that misses one asks for the document again. Bodies go in pieces at 60 frames a second a peer.
+
+`layer.max_items` and `layer.max_bytes` bound a layer; 0 is unlimited.
+
+Tests: `examples/headless_map_layer.tscn`, `examples/headless_map_layer_sync.tscn`.

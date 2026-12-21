@@ -70,6 +70,7 @@ func _game_load() -> GSResult:
 | Avatar actions | Emotes, poses and gestures checked by the server and played on every client. [docs/avatar-actions.md](docs/avatar-actions.md) |
 | `GSGameConfigBinder` | Turns a game's config class into settings an operator can change. [docs/config-binder.md](docs/config-binder.md) |
 | Per-map settings and map edit commands | [docs/map-config.md](docs/map-config.md), [docs/map-edit.md](docs/map-edit.md) |
+| The runtime edit layer: props, spawns, zones and points over a map, synced to clients | [docs/map-layer.md](docs/map-layer.md) |
 | `GSGameNoblock` | Teammates pass through each other, enemies stop. [docs/noblock.md](docs/noblock.md) |
 | Touch controls | On-screen buttons for phones. [docs/touch-controls.md](docs/touch-controls.md), [docs/touch-layout.md](docs/touch-layout.md) |
 | `GSGameWorkbench` | Hosts GameSpice Workbench inside a game. [docs/workbench.md](docs/workbench.md) |
