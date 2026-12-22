@@ -66,3 +66,46 @@ func _test_avatar_library_race() -> void:
 			return true)
 	_check(rows.is_empty() and asked == ["wearable/3/1"], "a listed wearable with no file is fetched before it is hung", str(asked))
 	_done()
+
+
+class FakeActionInput extends Node:
+	signal action_requested(entry: Dictionary)
+	var enabled := true
+	var actions: Object = RefCounted.new()
+
+
+## Asks for the loadouts repeat until the server has said who this client is: a broadcast alone is not an answer.
+func _check_asks(client: GSGameAvatarActionClient, asks: Array, deliver: Callable, lm: GSGameAvatarLoadoutMessage) -> void:
+	_check(asks.size() == 1, "attaching asks the server for the loadouts it may have missed", str(asks.size()))
+	client._process(1.1)
+	_check(asks.size() == 2, "and asks again while none has come")
+	deliver.call(lm)
+	client._process(10.0)
+	_check(asks.size() == 3, "a broadcast before it was told who is who is not an answer", str(asks.size()))
+	var me := GSGameAvatarActionMessage.PeerMessage.new()
+	me.actor = 4
+	me.userid = 2
+	deliver.call(me)
+	deliver.call(lm)
+	client._process(10.0)
+	_check(asks.size() == 3, "and it stops once one is answered", str(asks.size()))
+
+
+## The client writes the input's enabled only when blocked_fn's answer changes.
+func _check_blocked_input(client: GSGameAvatarActionClient, input: FakeActionInput) -> void:
+	var blocked := [true]
+	client.blocked_fn = func() -> bool: return blocked[0]
+	client._process(0.01)
+	var off := not input.enabled
+	blocked[0] = false
+	client._process(0.01)
+	var on := input.enabled
+	input.enabled = false
+	client._process(0.01)
+	var kept := not input.enabled
+	blocked[0] = true
+	client._process(0.01)
+	blocked[0] = false
+	client._process(0.01)
+	_check(off and on and kept and input.enabled, "the input follows blocked_fn, written only when it changes")
+	client.blocked_fn = Callable()
