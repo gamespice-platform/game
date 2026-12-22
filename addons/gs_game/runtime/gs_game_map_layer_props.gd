@@ -3,6 +3,8 @@ extends Node3D
 
 ## Draws and collides the props of a [GSGameMapLayer], following its edits.
 ##
+## A layer of more than [member at_once] props is built a cell at a time, [member frame_ms] of each frame, so opening it does not stall one frame; its later cells are not solid until they are built. [method flush] finishes at once.
+##
 ## Props are grouped in cells of [member cell] metres. A cell is one drawn group (merged by GameSpice Map's GSMapPropBatch when it is installed) and one static body with a shape per prop. A changed prop swaps its own shape and redraws only its cells, once a frame however many edits arrived.
 
 const CHANNEL := "game.map_layer"
@@ -24,6 +26,10 @@ var exact := false:
 		_shapes.clear()
 		_meshes.clear()
 var collision_layer := 1
+## Milliseconds of a frame spent building a whole layer; 0 builds it all at once.
+var frame_ms := 8.0
+## A layer of no more props than this is built at once.
+var at_once := 64
 var catalogue: GSGamePropCatalogue = null
 
 var _layer: GSGameMapLayer = null
@@ -34,11 +40,26 @@ var _cell_of: Dictionary = {}
 var _owners: Dictionary = {}
 var _dirty: Dictionary = {}
 var _queued := false
-## "prop|scale" -> Array[Shape3D]
+## The whole-layer build: ids in cell order, how far it is, the ones still to place, and the cells drawn.
+var _order := PackedStringArray()
+var _next := 0
+var _waiting: Dictionary = {}
+var _built := 0
+## prop -> {scale: Array[Shape3D]}
 var _shapes: Dictionary = {}
 ## prop -> Array[PackedVector3Array], the points of each mesh.
 var _meshes: Dictionary = {}
 var _missing: Dictionary = {}
+## GameSpice Map's merger, or null when that addon is not installed; looked up once, not per cell.
+var _batcher: GDScript = load(BATCHER) as GDScript if ResourceLoader.exists(BATCHER) else null
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # a paused solo game still finishes the layer it was given
+
+
+func _ready() -> void:
+	set_process(building())
 
 
 ## Follows [param layer], building everything it holds now.
@@ -59,19 +80,75 @@ func unbind() -> void:
 	_clear()
 
 
-## Builds every cell again, now.
+## Builds every cell again: at once for a small layer, else over the coming frames.
 func rebuild() -> void:
 	_clear()
 	if _layer == null:
 		return
 	var items := _layer.table(GSGameMapLayer.PROPS)
+	var cells: Dictionary = {}
 	for id: String in items:
+		var key := _key_of(items[id])
+		if not cells.has(key):
+			cells[key] = []
+		(cells[key] as Array).append(id)
+		_waiting[id] = true
+	for key: Vector3i in cells:
+		for id: String in cells[key]:
+			_order.append(id)
+	if items.size() <= at_once or frame_ms <= 0.0 or not is_inside_tree():
+		flush()
+	else:
+		set_process(true)
+
+
+## True while a whole layer is still being built.
+func building() -> bool:
+	return not _waiting.is_empty()
+
+
+## Builds for about [param budget_ms] (a prop, or a cell's drawing, is never split); 0 or less finishes. True when nothing is left.
+func build_step(budget_ms: float) -> bool:
+	var until := Time.get_ticks_usec() + int(budget_ms * 1000.0)
+	while _next < _order.size():
+		var id := _order[_next]
+		_next += 1
+		if not _waiting.erase(id):
+			continue  # edited or removed since, so placed or gone already
+		var items := _layer.table(GSGameMapLayer.PROPS)
+		var key := _key_of(items[id])
 		_place(id, items[id])
-	flush()
+		if _next >= _order.size() or not items.has(_order[_next]) or _key_of(items[_order[_next]]) != key:
+			_draw_cell(key)
+			_dirty.erase(key)
+			_built += 1
+		if budget_ms > 0.0 and Time.get_ticks_usec() >= until:
+			break
+	if _next < _order.size():
+		return false
+	var done := _built
+	_order.clear()
+	_waiting.clear()
+	_next = 0
+	_built = 0
+	set_process(false)
+	_draw_dirty()
+	if done > 0:
+		rebuilt.emit(done)
+	return true
 
 
-## Draws the changed cells now instead of at the end of the frame.
+## Finishes building and draws the changed cells now.
 func flush() -> void:
+	var _done := build_step(0.0)
+	_draw_dirty()
+
+
+func _process(_delta: float) -> void:
+	var _done := build_step(frame_ms)
+
+
+func _draw_dirty() -> void:
 	_queued = false
 	var n := _dirty.size()
 	for key: Vector3i in _dirty:
@@ -103,16 +180,21 @@ static func transform_of(item: Dictionary) -> Transform3D:
 func _on_changed(kind: String, id: String, item: Dictionary) -> void:
 	if kind != GSGameMapLayer.PROPS:
 		return
+	var _was := _waiting.erase(id)
 	_take_out(id)
 	if not item.is_empty():
 		_place(id, item)
 	if not _queued:
 		_queued = true
-		flush.call_deferred()
+		_draw_dirty.call_deferred()
+
+
+func _key_of(item: Dictionary) -> Vector3i:
+	return Vector3i((GSGameMapLayer.vec(item["pos"]) / cell).floor())
 
 
 func _place(id: String, item: Dictionary) -> void:
-	var key := Vector3i((GSGameMapLayer.vec(item["pos"]) / cell).floor())
+	var key := _key_of(item)
 	if not _cells.has(key):
 		_cells[key] = {"ids": {}, "owners": {}, "view": null, "body": null}
 	_cells[key]["ids"][id] = true
@@ -137,13 +219,12 @@ func _take_out(id: String) -> void:
 
 
 func _collide(key: Vector3i, id: String, item: Dictionary) -> void:
-	var shapes := _shapes_of(str(item["prop"]), GSGameMapLayer.vec(item["scale"]))
+	var shapes := _shapes_of(item["prop"] as String, GSGameMapLayer.vec(item["scale"]))
 	if shapes.is_empty():
 		return
 	var body: StaticBody3D = _cells[key]["body"]
 	if body == null:
 		body = StaticBody3D.new()
-		body.name = "Body_%d_%d_%d" % [key.x, key.y, key.z]
 		body.set_meta(&"cell", key)
 		body.collision_layer = collision_layer
 		body.collision_mask = 0
@@ -174,17 +255,17 @@ func _draw_cell(key: Vector3i) -> void:
 	if not visuals:
 		return
 	var view := Node3D.new()
-	view.name = "Props_%d_%d_%d" % [key.x, key.y, key.z]
 	var items := _layer.table(GSGameMapLayer.PROPS)
 	for id: String in ids:
-		var made := catalogue.instance(str(items[id]["prop"])) if catalogue != null else null
+		var prop: String = items[id]["prop"]
+		var made := catalogue.instance(prop) if catalogue != null else null
 		if made == null:
-			_say_missing(str(items[id]["prop"]))
+			_say_missing(prop)
 			continue
 		made.transform = transform_of(items[id]) * made.transform
 		view.add_child(made)
-	if ResourceLoader.exists(BATCHER):
-		var batcher: RefCounted = (load(BATCHER) as GDScript).new()
+	if _batcher != null:
+		var batcher: RefCounted = _batcher.new()
 		batcher.set("cell", cell)
 		batcher.set("instance_cell", cell)
 		var _n: Variant = batcher.call(&"batch", view)
@@ -194,14 +275,13 @@ func _draw_cell(key: Vector3i) -> void:
 
 ## The prop's collision at [param size] (physics shapes do not scale), a shape per mesh; empty when it has none. Copies at one size share it.
 func _shapes_of(prop: String, size: Vector3) -> Array[Shape3D]:
-	var key := "%s|%s" % [prop, size]
-	if _shapes.has(key):
-		return _shapes[key]
-	var made: Array[Shape3D] = []
+	var by_size: Dictionary = _shapes.get_or_add(prop, {})
+	if by_size.has(size):
+		return by_size[size]
+	var made: Array[Shape3D]
+	var scaling := Transform3D(Basis.from_scale(size))
 	for mesh: PackedVector3Array in _meshes_of(prop):
-		var points := mesh.duplicate()
-		for i in points.size():
-			points[i] *= size
+		var points: PackedVector3Array = scaling * mesh
 		if exact:
 			var faces := ConcavePolygonShape3D.new()
 			faces.backface_collision = size.x * size.y * size.z < 0.0  # mirrored: the faces point inwards
@@ -211,7 +291,7 @@ func _shapes_of(prop: String, size: Vector3) -> Array[Shape3D]:
 			var hull := ConvexPolygonShape3D.new()
 			hull.points = points
 			made.append(hull)
-	_shapes[key] = made
+	by_size[size] = made
 	return made
 
 
@@ -219,7 +299,7 @@ func _shapes_of(prop: String, size: Vector3) -> Array[Shape3D]:
 func _meshes_of(prop: String) -> Array[PackedVector3Array]:
 	if _meshes.has(prop):
 		return _meshes[prop]
-	var out: Array[PackedVector3Array] = []
+	var out: Array[PackedVector3Array]
 	var root := catalogue.instance(prop) if catalogue != null else null
 	if root == null:
 		_say_missing(prop)
@@ -258,3 +338,8 @@ func _clear() -> void:
 	_cell_of.clear()
 	_owners.clear()
 	_dirty.clear()
+	_order.clear()
+	_waiting.clear()
+	_next = 0
+	_built = 0
+	set_process(false)

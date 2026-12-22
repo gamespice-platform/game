@@ -2,7 +2,7 @@ extends Node
 
 ## The per-map edit layer: edits and undo, what a hostile file is refused for, equal documents being equal text, the prop catalogue, and placed props standing in the world with collision.
 
-const CHECKS := 58
+const CHECKS := 62
 
 var _passed := 0
 var _failed := 0
@@ -206,6 +206,20 @@ func _test_props() -> void:
 	_check(props.cell_count() == 2, "an emptied cell is gone")
 	l.clear()
 	_check(props.cell_count() == 0 and props.get_child_count() == 0, "clearing the layer takes everything out")
+	for i in 100:
+		var _p := l.add_prop("crate", Vector3(i * 4, 0, 0))
+	props.frame_ms = 0.001  # a prop a frame
+	props.rebuild()
+	_check(props.building() and props.cell_count() == 0, "a large layer is not built in the frame it opens")
+	var ids := l.table("props").keys()
+	var _m2 := l.move("props", str(ids[60]), Vector3(1000, 0, 0))
+	var _r2 := l.remove("props", str(ids[70]))
+	await _settle()
+	_check(props.building() and props.cell_count() > 0, "it is built over the frames that follow")
+	props.flush()
+	await _settle()
+	_check(not props.building() and props._cell_of.size() == 99, "every prop still in the layer is built once (%d)" % props._cell_of.size())
+	_check(_ray(Vector3(240, 50, 0)).is_empty() and _ray(Vector3(280, 50, 0)).is_empty() and not _ray(Vector3(1000, 50, 0)).is_empty(), "one moved or removed while it was waiting is where the layer says")
 	props.free()
 
 

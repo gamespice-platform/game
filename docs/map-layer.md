@@ -42,13 +42,16 @@ Points, volumes and entities are read when the map is built, so an edit to them 
 
 ## Collision and cost
 
+Opening a layer of more than 64 props (`props.at_once`) builds it a cell at a time, 8 ms of each frame (`props.frame_ms`, 0 = all at once). A cell is solid once it is built; `props.building()` says whether any is left and `props.flush()` finishes now.
+
 A prop collides with a convex hull per mesh, so the space under a table or between a ladder's rungs is solid. `props.exact = true`, then `rebuild()`, uses every triangle instead. `"collide": false` on an item turns its collision off.
 
 `examples/bench_map_layer.tscn`, once on ph-tmc-dev (2026-12-21): 1000 props 6 m apart, 204 KB on disk, 64 bodies moving among them, stock Godot physics.
 
 | Measure | Result |
 |---|---|
-| Open the layer, collision included | 343 ms, in one frame |
+| Open the layer, the frame it opens in | 75 to 136 ms, three runs (was 343 ms with every prop) |
+| Building it after that | 21 or 22 frames, 17.6 to 19.7 ms worst |
 | 64 bodies' moves a tick, no layer | 0.31 ms mean, 0.48 worst |
 | With hulls | 3.8 ms mean, 16.8 worst |
 | With `exact` | 9.1 ms mean, 68.6 worst |

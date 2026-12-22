@@ -45,8 +45,13 @@ func _run() -> void:
 	var t := Time.get_ticks_usec()
 	var opened := layers.open("bench")
 	var read_ms := (Time.get_ticks_usec() - t) / 1000.0
-	if layers.props != null:
-		layers.props.flush()
+	var steps := 1
+	var worst_step := 0.0
+	while layers.props != null and layers.props.building():
+		var s := Time.get_ticks_usec()
+		var _done := layers.props.build_step(layers.props.frame_ms)
+		worst_step = maxf(worst_step, (Time.get_ticks_usec() - s) / 1000.0)
+		steps += 1
 	var all_ms := (Time.get_ticks_usec() - t) / 1000.0
 	_reset()
 	var full := await _ticks()
@@ -54,11 +59,12 @@ func _run() -> void:
 	if layers.props != null:
 		layers.props.exact = true
 		layers.props.rebuild()
+		layers.props.flush()
 		_reset()
 		exact = await _ticks()
-	print("bench: %d props, %d KB on disk, open %.1f ms, with collision %.1f ms, ok %s, cells %d" % [
+	print("bench: %d props, %d KB on disk, open %.1f ms, with collision %.1f ms, ok %s, cells %d, then %d build frames, worst %.1f ms" % [
 		layers.layer.count(), FileAccess.get_file_as_bytes(layers.path_of("bench")).size() / 1024, read_ms, all_ms, opened.ok,
-		layers.props.cell_count() if layers.props != null else 0])
+		layers.props.cell_count() if layers.props != null else 0, steps - 1, worst_step])
 	print("bench: %d bodies move, mean/worst ms a tick: bare %.3f/%.3f, hulls %.3f/%.3f, exact %.3f/%.3f" % [BODIES, bare.x, bare.y, full.x, full.y, exact.x, exact.y])
 	var _r := DirAccess.remove_absolute(layers.path_of("bench"))
 	get_tree().quit()
