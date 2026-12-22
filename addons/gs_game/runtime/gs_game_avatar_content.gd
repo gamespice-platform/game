@@ -64,6 +64,14 @@ static func server_id_from_audience(audience: String) -> int:
 	return int(text) if text.is_valid_int() and int(text) > 0 else 0
 
 
+## This server's own site id, from GameSpice Auth's join audience; 0 while unknown.
+static func own_server_id() -> int:
+	var auth: Object = GSRegistry.get_service(&"gs_auth_server")
+	if auth != null and auth.has_method(&"join_audience"):
+		return server_id_from_audience(String(auth.call(&"join_audience")))
+	return 0
+
+
 static func available() -> bool:
 	return ResourceLoader.exists(FETCHER)
 
@@ -102,10 +110,16 @@ static func fetch_clip(host: Node, http: GSHttp, base_url: String, server_id: in
 	if base_url == "" or server_id <= 0:
 		return GSResult.fail(GSError.CODE_STATE, "No site to fetch avatar clips from.")
 	var script := load(FETCHER) as GDScript
+	# Several clips are asked for at once on a join; those after the first wait for its read.
+	while library.get("reading", false) and is_instance_valid(host) and host.is_inside_tree():
+		await host.get_tree().process_frame
+	if not is_instance_valid(host):
+		return GSResult.fail(GSError.CODE_STATE, "the client left before the avatar library was read", id)
 	var now := Time.get_ticks_msec()
 	var rows: Dictionary = library.get("rows", {})
 	if not rows.has(id) and (not library.has("at") or now - int(library["at"]) > 60000):
 		library["at"] = now
+		library["reading"] = true
 		var own: GSHttp = http
 		if own == null:
 			own = GSHttp.new()
@@ -113,6 +127,7 @@ static func fetch_clip(host: Node, http: GSHttp, base_url: String, server_id: in
 		var lib: GSResult = await own.get_json("%s/api/avatar/v1/library?server=%d" % [base_url.trim_suffix("/"), server_id])
 		if http == null and is_instance_valid(own):
 			own.queue_free()
+		library["reading"] = false
 		if not lib.ok:
 			return lib.wrap("reading the avatar library")
 		rows = script.call(&"index_library", lib.value)

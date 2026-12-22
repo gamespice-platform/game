@@ -611,10 +611,7 @@ func _avatar_action_veto(peer_id: int, id: String) -> bool:
 
 ## This server's id on the site, advertised as [constant GSGameAvatarContent.SERVER_CVAR]; 0 while unknown. Default: GameSpice Auth's `server:<id>` audience.
 func _site_server_id() -> int:
-	var auth: Object = GSRegistry.get_service(&"gs_auth_server")
-	if auth != null and auth.has_method(&"join_audience"):
-		return GSGameAvatarContent.server_id_from_audience(String(auth.call(&"join_audience")))
-	return 0
+	return GSGameAvatarContent.own_server_id()
 
 
 ## Seconds between looks for the site id while GameSpice Auth has not read it yet, and how many looks.

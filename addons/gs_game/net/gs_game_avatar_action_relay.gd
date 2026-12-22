@@ -56,6 +56,8 @@ static func serve(net: GSNetManager, game: Object = null, server: Object = null,
 		roster.call(&"follow", relay.loadouts)
 	net.add_child(relay.loadouts)
 	net.set_meta(NET_META, relay)
+	if game is Node and not game is GSGameModule and game.has_method(&"add_cvar") and &"console" in game:
+		GSGameModuleWiring.advertise_site_id(game as Node, GSGameAvatarContent.own_server_id)
 	return GSResult.success(relay)
 
 

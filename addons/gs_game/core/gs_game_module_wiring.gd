@@ -24,22 +24,29 @@ static func bind_hooks(m: GSGameModule) -> void:
 
 ## Publishes the site server id, and keeps looking while GameSpice Auth has not read it.
 static func advertise_site_server(m: GSGameModule) -> void:
-	if m.console == null:
+	advertise_site_id(m, m._site_server_id, m.site_server_retry_sec, m.site_server_retries)
+
+
+## [method advertise_site_server] for any [GSModule]. A module not on [GSGameModule] gets it from
+## [method GSGameAvatarActionRelay.serve]: without the id its clients cannot fetch a worn item or an uploaded clip.
+static func advertise_site_id(m: Node, id_fn: Callable, retry_sec: float = 5.0, retries: int = 24) -> void:
+	var console: Object = m.get(&"console")
+	if console == null or console.call(&"find_cvar", GSGameAvatarContent.SERVER_CVAR) != null:
 		return
-	var id := m._site_server_id()
-	var cv := m.add_cvar(GSGameAvatarContent.SERVER_CVAR, str(id),
+	var id: int = id_fn.call()
+	var cv: GSConVar = m.call(&"add_cvar", GSGameAvatarContent.SERVER_CVAR, str(id),
 		"This server's id on the site, where clients read its avatar library.",
 		GSConVar.FLAG_NOTIFY | GSConVar.FLAG_REPLICATED)
-	if cv == null or id > 0 or m.site_server_retries <= 0 or not m.is_inside_tree():
+	if cv == null or id > 0 or retries <= 0 or not m.is_inside_tree():
 		return
 	# A Timer child, so a module freed mid-wait takes the retry with it.
 	var timer := Timer.new()
 	timer.name = "SiteServerRetry"
-	timer.wait_time = maxf(0.05, m.site_server_retry_sec)
+	timer.wait_time = maxf(0.05, retry_sec)
 	m.add_child(timer)
-	var left := [m.site_server_retries]
+	var left := [retries]
 	timer.timeout.connect(func() -> void:
-		var found: int = m._site_server_id()
+		var found: int = id_fn.call()
 		left[0] -= 1
 		if found > 0:
 			var _set := cv.set_value(str(found))

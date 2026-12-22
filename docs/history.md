@@ -27,3 +27,9 @@ Neither is in this addon, and both had been there for as long as modules have.
 ## The platform module outlived the game
 
 Before `_teardown` unloaded the GameSpice Platform module `_build_identity` had loaded, it outlived the game: after `changelevel` away from mg-buses-from-hell, the next player to connect was admitted through the freed hub and the server crashed with signal 11. Found when GameSpice Server Deploy's `live_switch` and `admin_live` suites started booting buses; both crashed without the fix.
+
+## A worn hat that never appeared
+
+Joining asked for every equipped emote and wearable in one frame. The first ask read the site's library; the others saw a read already stamped, found no rows, and failed with "the site's library does not list this action". Once the rows did arrive, a wearable whose file had never been downloaded was "hung" as nothing and remembered as done. It showed as wearables missing on some clients, a different one each time. `GSGameAvatarContent.fetch_clip` now waits for a read in flight, and `wear_rows` returns only rows whose file is kept and fetches the rest.
+
+Fatal Contact, Airdrift and Playlot showed none at all, for another reason: only `GSGameModule` advertised `sv_site_server`, and their modules extend `GSModule`. The clients held the worn list but had "No site to fetch avatar clips from". `GSGameAvatarActionRelay.serve` now advertises it for such a module.

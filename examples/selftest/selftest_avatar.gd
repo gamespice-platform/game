@@ -1,4 +1,4 @@
-extends "selftest_base.gd"
+extends "selftest_avatar_delivery.gd"
 
 ## The avatar sections of game_selftest.gd: actions, loadouts, prejoin, content.
 
@@ -682,6 +682,7 @@ class FakeLink extends RefCounted:
 	var replicated_cvars := {}
 
 
+## A server module on GSModule itself, as Fatal Contact, Airdrift and Playlot have.
 func _test_site_server() -> void:
 	_section("the server's site id: advertised as a replicated rule, read by prejoin and the client")
 	_check(GSGameAvatarContent.server_id_from_audience("server:42") == 42 and GSGameAvatarContent.server_id_from_audience("app:42") == 0
@@ -703,6 +704,7 @@ func _test_site_server() -> void:
 			timer.timeout.emit()
 		_check(cv != null and cv.get_string() == "42", "it takes the audience gs-auth read", cv.get_string() if cv != null else "")
 		_unload_module()
+	_check_bare_module()
 	GSRegistry.unregister_instance(&"gs_auth_server", auth)
 
 	var pj := GSGamePrejoin.new()

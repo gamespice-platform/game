@@ -60,7 +60,7 @@ var worn: Dictionary = {}
 var _wearers: Dictionary = {}
 var _worn_on: Dictionary = {}
 var _wear_wait := 0.0
-## Wearable ids already fetched once, so a failed download is not retried every second.
+## Wearable id -> when it was last fetched, so a failed download is not retried every second.
 var _wear_tried: Dictionary = {}
 ## Whether the keys were last built with a placeholder url, to rebuild them once the library names the real one.
 var _flags: Dictionary = {}
@@ -319,6 +319,8 @@ func _fetch_clip(entry: Dictionary) -> void:
 			# The file is in the cache now; each figure builds its own copy from there.
 			((res as GSResult).value as Node3D).free()
 			for peer: int in worn:
+				if (worn[peer] as PackedStringArray).has(id):
+					var _o := _worn_on.erase(peer)
 				var _w := wear(peer)
 		else:
 			_scenes[id] = (res as GSResult).value
@@ -384,7 +386,7 @@ func wear(peer_id: int) -> bool:
 		_worn_on[peer_id] = [figure.get_instance_id(), ids]
 		return true
 	var rows := GSGameAvatarActionSupport.wear_rows(ids, wearable_row_fn, _wear_tried, fetch_clip)
-	if rows.size() < ids.size():
+	if rows.is_empty() or (rows.size() < ids.size() and GSGameAvatarActionSupport.any_fetching(ids, _fetching)):
 		return false
 	if wearer == null:
 		wearer = GSGameAvatarActionSupport.new_wearer()

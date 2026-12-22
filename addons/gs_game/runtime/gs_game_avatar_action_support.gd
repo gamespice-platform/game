@@ -30,18 +30,43 @@ static func input_rows(entries: Array, current: Object, url_fn: Callable, flags:
 	return rows
 
 
-## The library row of each id, or what was read so far when one is missing (it is then fetched once).
+## Milliseconds before a wearable whose fetch failed is asked for again.
+const WEAR_REFETCH_MS := 60000
+
+
+## The library rows of the [param ids] whose file is kept; each other one is fetched, at most once a minute.
 static func wear_rows(ids: PackedStringArray, wearable_row_fn: Callable, tried: Dictionary, fetch: Callable) -> Array:
 	var rows := []
+	var now := Time.get_ticks_msec()
 	for id in ids:
 		var row: Dictionary = wearable_row_fn.call(id) if wearable_row_fn.is_valid() else {}
-		if row.is_empty():
-			if not tried.has(id):
-				tried[id] = true
-				var _f := fetch.call({"id": id})
-			return rows
-		rows.append(row)
+		if not row.is_empty() and _is_kept(row):
+			rows.append(row)
+		elif not tried.has(id) or now - int(tried[id]) > WEAR_REFETCH_MS:
+			tried[id] = now
+			var _f := fetch.call({"id": id})
 	return rows
+
+
+## Whether any of [param ids] is still on its way.
+static func any_fetching(ids: PackedStringArray, fetching: Dictionary) -> bool:
+	for id in ids:
+		if fetching.has(id):
+			return true
+	return false
+
+
+static func _is_kept(row: Dictionary) -> bool:
+	var cache := _content_cache()
+	return cache == null or bool(cache.call(&"has", row))
+
+
+static func _content_cache() -> RefCounted:
+	if _cache == null:
+		var kept := script("res://addons/gs_user_avatar/actions/gs_avatar_content_cache.gd")
+		if kept != null:
+			_cache = kept.new()
+	return _cache
 
 
 static func new_wearer() -> RefCounted:
@@ -49,9 +74,7 @@ static func new_wearer() -> RefCounted:
 	if script == null:
 		return null
 	var wearer: RefCounted = script.new()
-	if _cache == null:
-		_cache = script("res://addons/gs_user_avatar/actions/gs_avatar_content_cache.gd").new()
-	wearer.set(&"cache", _cache)
+	wearer.set(&"cache", _content_cache())
 	return wearer
 
 
