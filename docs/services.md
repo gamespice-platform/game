@@ -54,3 +54,28 @@ One cvar, `stats_report` (default 1, archived; `stats_report 0` opts out), turns
 ## App points and the Store page
 
 A `GSGameModule` attaches `GSPointsReporter` (`module.points`) when the server has an app id and an integration key (`user://app_points.json`, or the reporter's environment variables); a game reports with `report_points(session, event_key, count, meta)`, which fails quietly without one. `GSGameClient` adds the in-game Store page to the Escape menu when the store addons are present; `use_store_page = false` leaves it out.
+
+## Cloud saves
+
+A signed-in player's save, kept on the site for this app and written only by the server. It needs GameSpice Save (api 4) and a server credential with the `SAVES_READ` and `SAVES_WRITE` scopes; without them nothing is read or written and the game plays on.
+
+```gdscript
+func _cloud_save_slot() -> String:
+	return "main"
+
+func _cloud_save_loaded(session: GSClientSession, payload: Dictionary) -> void:
+	coins[session.userid] = int(payload.get("coins", 0))
+
+func _on_coins_changed(session: GSClientSession) -> void:
+	save_to_cloud(session, {"coins": coins[session.userid]})
+```
+
+| Rule | Why |
+|---|---|
+| The save arrives after the player is seated | The site is asked when they join; `_cloud_save_loaded` runs once, when it answers |
+| `save_to_cloud` returns false until then | A slow read must not be overwritten by a new player's values |
+| A guest is never saved | They have no key; `_cloud_save_loaded` is not called |
+| Call it on every change | Writes are gathered and sent every `cloud_flush_seconds` (GameSpice Save's settings) |
+| `quit` and an auto-update wait for unsent saves | GameSpice Server api 25; a killed process loses what was not sent yet |
+
+A module that is not a `GSGameModule` calls `attach(self, server)` on `runtime/gs_game_cloud_save.gd`, connects `loaded`, and calls `join`, `save` and `leave`.

@@ -30,6 +30,7 @@ const _Profiler := preload("res://addons/gs_game/runtime/gs_game_profiler.gd")
 const _WIRING_PATH := "res://addons/gs_game/core/gs_game_module_wiring.gd"
 const _STATS_REPORT_PATH := "res://addons/gs_game/runtime/gs_game_stats_report.gd"
 const _POINTS_PATH := "res://addons/gs_game/runtime/gs_game_points.gd"
+const _CLOUD_SAVE_PATH := "res://addons/gs_game/runtime/gs_game_cloud_save.gd"
 
 ## Seconds a seat may stay loading before it counts as loaded anyway, with a warning.
 @export var load_timeout_sec: float = 30.0
@@ -73,6 +74,9 @@ var stats_board: GSGameStatsBoard = null
 
 ## The app points reporter (GameSpice Achievements' GSPointsReporter), or null while events are off.
 var points: Node = null
+
+## Cloud saves (gs_game_cloud_save.gd), or null while [method _cloud_save_slot] is "" or GameSpice Save is absent.
+var cloud_save: Node = null
 
 ## Authoritative ticks since load. The number the bridge is driven with.
 var tick: int = 0
@@ -191,6 +195,21 @@ func report_points(session: GSClientSession, event_key: String, count: int = 1, 
 	return (load(_POINTS_PATH) as GDScript).report(points, session, event_key, count, meta)
 
 
+## Override: the slot (a-z 0-9 _ -) this game keeps each signed-in player's cloud save in. "" saves nothing.
+func _cloud_save_slot() -> String:
+	return ""
+
+
+## Override: [param session]'s cloud save arrived, some time after they were seated. [param payload] is {} for a player with none.
+func _cloud_save_loaded(_session: GSClientSession, _payload: Dictionary) -> void:  # perf-lint: allow untyped_array a decoded JSON object is untyped
+	pass
+
+
+## Keeps [param payload] as the player's cloud save. False while there is nothing to save to: a guest, a save still being read, cloud saves off.
+func save_to_cloud(session: GSClientSession, payload: Dictionary) -> bool:  # perf-lint: allow untyped_array a decoded JSON object is untyped
+	return cloud_save != null and bool(cloud_save.call(&"save", session, payload))
+
+
 ## Wires a GSNpcSpawner to `sv_threads_npc` and the `npc_lod*` / `npc_sense_quiet` cvars (all off by default; see [GSGameNpcLod]). Call it once the spawner is in the tree; [param players] returns the positions NPCs measure distance from (default: the spawner's candidates).
 func attach_npc_lod(spawner: Object, players: Callable = Callable()) -> GSGameNpcLod:
 	if npc_lod != null:
@@ -279,6 +298,7 @@ func _module_load() -> GSResult:
 	if console != null and console.find_cvar("stats_report") == null:
 		var _report := bind_stats_report()
 	points = (load(_POINTS_PATH) as GDScript).attach(self)
+	cloud_save = (load(_CLOUD_SAVE_PATH) as GDScript).attach_module(self)
 	_follow_hibernation()
 	_attach_board()
 	start_auto_update(server)
@@ -663,6 +683,8 @@ func _teardown() -> void:
 	if points != null and is_instance_valid(points):
 		points.queue_free()
 	points = null
+	_drop(cloud_save)
+	cloud_save = null
 	_detach_board()
 	_release_cover_reports()
 

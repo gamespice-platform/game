@@ -16,3 +16,5 @@ addons/gs_game/runtime/gs_game_screen_fit.gd
 # Setup, cvar declarations and menu wiring run once per load or per change.
 cold+: ^(declare|declare_on|cvar_spec|surf_cvar_specs|ensure_cvars|sprint_defaults|track_tunables|_make)$
 cold+: ^(_module_load|_wire_menu|_settings_menu|_finish_setup|set_hud|refuse_peer|begin_map_change|detach)$
+# Once per join and once per change worth saving.
+cold+: ^(_cloud_save_loaded|save_to_cloud)$

@@ -6,7 +6,7 @@ extends "selftest/selftest_client.gd"
 
 ## Every check this suite runs, the section guard's own included.
 ## A runtime error aborts a section after it announced itself, so the section counter alone misses lost checks. See docs/testing.md.
-const CHECKS := 701
+const CHECKS := 713
 
 func _ready() -> void:
 	GSLog.set_level(
@@ -28,6 +28,7 @@ func _run() -> void:
 			_test_still_loading()
 			_test_stats_feed()
 			_test_stats_report()
+			_test_cloud_save()
 			await _test_stats_board()
 			_test_stats_keys()
 			await _test_the_tick()

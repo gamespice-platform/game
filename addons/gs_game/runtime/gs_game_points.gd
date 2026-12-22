@@ -34,13 +34,18 @@ static func attach(module: Node, config_path: String = CONFIG_PATH) -> Node:
 	return reporter
 
 
+## The key the backbone issued the player on [param session] for this app, or "" for a guest and a bot.
+static func key_of(session: GSClientSession) -> String:
+	var identity: Variant = session.identity if session != null else null
+	var claims: Variant = (identity as Object).get("claims") if identity is Object else null
+	return str((claims as Dictionary).get("scoped_key", "")) if claims is Dictionary else ""
+
+
 ## Files [param event_key] under the key the backbone issued the player on [param session].
 static func report(reporter: Node, session: GSClientSession, event_key: String, count: int, meta: Dictionary) -> GSResult:
 	if reporter == null:
 		return GSResult.fail(GSError.CODE_STATE, "App points events are off.")
-	var identity: Variant = session.identity if session != null else null
-	var claims: Variant = (identity as Object).get("claims") if identity is Object else null
-	var key := str((claims as Dictionary).get("scoped_key", "")) if claims is Dictionary else ""
+	var key := key_of(session)
 	if key == "":
 		return GSResult.fail(GSError.CODE_STATE, "This player has no platform key.")
 	return reporter.call(&"report", key, event_key, count, meta)

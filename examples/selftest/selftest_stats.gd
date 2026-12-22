@@ -83,6 +83,106 @@ func _test_stats_report() -> void:
 	_done()
 
 
+## GameSpice Save's GSSaveCloud and its slots, as the cloud save calls them.
+class _FakeCloud extends Node:
+	signal answered
+	var held := false
+	var texts: Dictionary = {}
+	var refuse: GSResult = null
+	var log: Array[String] = []
+	var open_seats: Dictionary = {}
+	func is_available() -> bool: return true
+	func worth_retry(_res: GSResult) -> bool: return false
+	func flush_all() -> int: return 0
+	func open(player: String) -> GSResult:
+		log.append("open " + player)
+		if held:
+			await answered
+		if refuse != null:
+			return refuse
+		open_seats[player] = _FakeSlots.new(texts, player)
+		return GSResult.success(open_seats[player])
+	func slots_of(player: String) -> Object: return open_seats.get(player)
+	func close(player: String) -> void: log.append("close " + player)
+
+
+class _FakeSlots extends RefCounted:
+	var texts: Dictionary
+	var player: String
+	func _init(p_texts: Dictionary, p_player: String) -> void:
+		texts = p_texts
+		player = p_player
+	func slots() -> PackedStringArray:
+		return PackedStringArray(["main"]) if texts.has(player) else PackedStringArray()
+	func load_slot(_slot: String) -> GSResult:
+		if texts[player] == null:
+			return GSResult.fail(GSError.CODE_INTEGRITY, "damaged")
+		return GSResult.success({"payload": texts[player]})
+	func save(_slot: String, payload: Dictionary) -> GSResult:
+		texts[player] = payload
+		return GSResult.success(null)
+
+
+func _test_cloud_save() -> void:
+	_section("a cloud save is read before it is written, and only for a signed-in player")
+	_check(_module.cloud_save == null and not _module.save_to_cloud(null, {}), "a game that names no slot has no cloud save")
+
+	var cloud := _FakeCloud.new()
+	add_child(cloud)
+	GSRegistry.register(&"gs_save_cloud", cloud)
+	var saver: Node = load("res://addons/gs_game/runtime/gs_game_cloud_save.gd").attach(self, _server)
+	var got: Array = []
+	saver.connect(&"loaded", func(s: GSClientSession, payload: Dictionary) -> void: got.append([s.userid, payload]))
+	if "drain_fns" in _server:
+		_check((_server.get(&"drain_fns") as Array).has(Callable(cloud, &"flush_all")), "a quit waits for the unsent saves")
+		(_server.get(&"drain_fns") as Array).clear()
+	else:
+		_check(true, "this GameSpice Server has no drain to join")
+
+	var guest := _who(70, "guest:x", true)
+	saver.call(&"join", guest)
+	_check(cloud.log.is_empty() and not saver.call(&"save", guest, {"a": 1}), "a guest is not asked for and not saved")
+
+	var ann := _who(71, "ann", false, {"scoped_key": "k-ann"})
+	cloud.texts["k-ann"] = {"credits": 5}
+	cloud.held = true
+	saver.call(&"join", ann)
+	_check(not saver.call(&"save", ann, {"credits": 0}) and cloud.texts["k-ann"] == {"credits": 5}, "nothing is written while the save is still being read")
+	cloud.answered.emit()
+	_check(got == [[71, {"credits": 5}]], "then the save arrives", str(got))
+	_check(saver.call(&"save", ann, {"credits": 9}) and cloud.texts["k-ann"] == {"credits": 9}, "and a change is kept")
+	saver.call(&"leave", ann)
+	_check(cloud.log[-1] == "close k-ann" and not saver.call(&"save", ann, {}), "leaving closes it")
+
+	saver.call(&"join", ann)
+	saver.call(&"leave", ann)
+	cloud.log.clear()
+	cloud.answered.emit()
+	_check(cloud.log == (["close k-ann"] as Array[String]) and got.size() == 1, "leaving while it is read closes it once and loads nothing", str(cloud.log))
+
+	cloud.held = false
+	var ben := _who(72, "ben", false, {"scoped_key": "k-ben"})
+	saver.call(&"join", ben)
+	_check(got[-1] == [72, {}], "a player with no save gets an empty one", str(got))
+	cloud.texts["k-cat"] = null
+	var cat := _who(73, "cat", false, {"scoped_key": "k-cat"})
+	saver.call(&"join", cat)
+	_check(got.size() == 2 and not saver.call(&"save", cat, {"credits": 1}), "a save that cannot be read is not written over")
+	cloud.refuse = GSResult.fail(GSError.CODE_FORBIDDEN, "no")
+	var dan := _who(74, "dan", false, {"scoped_key": "k-dan"})
+	saver.call(&"join", dan)
+	_check(got.size() == 2 and not saver.call(&"is_loaded", dan), "a refused read leaves the player unsaved")
+
+	cloud.log.clear()
+	remove_child(saver)
+	saver.free()
+	_check(cloud.log.size() == 2, "unloading closes everybody still open", str(cloud.log))
+	GSRegistry.unregister_instance(&"gs_save_cloud", cloud)
+	remove_child(cloud)
+	cloud.free()
+	_done()
+
+
 func _test_stats_feed() -> void:
 	_section("a tracker, when there is one, gets a session per seat and bots flagged")
 

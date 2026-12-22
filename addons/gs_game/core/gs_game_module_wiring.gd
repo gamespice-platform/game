@@ -175,7 +175,11 @@ static func start_auto_update(host: GSServer) -> Node:
 	node.set("warn_fn", func(text: String) -> void: host.broadcast_message(text))
 	node.set("restart_fn", func(code: int, reason: String) -> void:
 		host.shutdown("Server restarting to update (%s)" % reason)
-		host.get_tree().quit(code))
+		# GameSpice Server api 25: waits for unsent saves.
+		if host.has_method(&"quit_when_drained"):
+			host.call(&"quit_when_drained", code)
+		else:
+			host.get_tree().quit(code))
 	host.add_child(node)
 	node.call("bind_console", host.console)
 	return node
