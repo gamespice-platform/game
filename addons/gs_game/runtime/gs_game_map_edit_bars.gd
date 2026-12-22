@@ -8,7 +8,7 @@ const Files := preload("gs_game_map_edit_files.gd")
 const GRIDS: Array[float] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0]
 const FLAT_GRIDS: Array[float] = [1.0, 4.0, 8.0, 16.0, 32.0, 64.0]
 const ANGLES: Array[float] = [1.0, 5.0, 15.0, 45.0, 90.0]
-const KEYS := [["Click", "select, again: next behind"], ["Shift", "add to selection"], ["Drag", "move or box select"], ["Right click", "walk and aim"], ["Tab+Right click", "cursor"], ["Aim click", "place or select"], ["Wheel", "next item"],
+const KEYS := [["Click", "select, again: next behind"], ["Shift", "add to selection"], ["Drag", "move or box select"], ["Right click", "walk and aim"], ["Tab+Right click", "cursor"], ["V", "fly or walk"], ["Aim click", "place or select"], ["Wheel", "next item"],
 	["Q E", "turn"], ["Arrows PgUp PgDn", "nudge"], ["M", "move to cursor"], ["G", "snap"], ["Ctrl+D", "duplicate"], ["Del", "delete"],
 	["Ctrl+Z Y", "undo, redo"], ["Ctrl+S", "save"], ["Ctrl+F", "search"], ["H", "hide keys"]]
 

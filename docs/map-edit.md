@@ -33,6 +33,8 @@ F9 and Shift+F9 open one window (api 86). Its tabs are kinds of thing on the map
 | `gs_game_map_edit_shell.gd` | the window: mouse, keys, layout. It asks for a free pointer through the `gs_pointer_modal` group |
 | `gs_game_map_edit_{bars,list,inspector,gizmo,drag,files,look}.gd` | its parts. `look` is the only place a colour comes from: `GSUiTheme` tokens, or the engine's default theme without GameSpice UI |
 
+It opens in aim mode: the player walks and looks, a left click places or selects at the crosshair, the wheel picks what is placed, and a box takes two clicks (one corner, walk, the other). Hold Tab and right-click for the cursor, which stays after Tab is let go; picking an item or right-clicking the view returns to aiming. V flies (WASD, Space, C, Shift). Escape steps back (corner, drag, item, selection, cursor) and then closes the editor; it never opens the game's menu.
+
 Another addon adds its objects without GameSpice Game knowing it:
 
 ```gdscript

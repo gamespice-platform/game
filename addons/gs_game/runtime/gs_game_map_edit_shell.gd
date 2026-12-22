@@ -32,6 +32,17 @@ var drag := Drag.new()
 var bars: Bars = null
 var list_dock: ListDock = null
 var inspector: Inspector = null
+## Metres a second in fly mode; Shift multiplies by [constant FLY_BOOST].
+const FLY_SPEED := 8.0
+const FLY_BOOST := 3.0
+const FLY_TURN := 0.0025
+## Held to fly: forward, back, left, right, up, down, fast.
+const FLY_KEYS: Array[Key] = [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SPACE, KEY_C, KEY_SHIFT]
+
+## Flying: a camera of the editor's own, the player held where they stand.
+var flying := false
+var _fly: Camera3D = null
+var _home: Camera3D = null
 var camera: Camera3D = null
 ## Callable(from, dir) -> {position, normal} or {}.
 var ray_fn: Callable = Callable()
@@ -90,7 +101,9 @@ func owns_escape() -> bool:
 	return true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if flying and looking:
+		_move_fly(delta)
 	if looking and OS.has_feature("web") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and Time.get_ticks_msec() - _looking_since > LOCK_GRACE_MS:
 		set_looking(false)
@@ -100,6 +113,7 @@ func _process(_delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_land()
 	if frees_pointer:
 		looking = false
 		pointer_mode_changed.emit(false)
@@ -107,7 +121,60 @@ func _exit_tree() -> void:
 
 
 func is_pointer_mode() -> bool:
-	return frees_pointer and not looking
+	return frees_pointer and (not looking or flying)
+
+
+## Leaves the player's view for a free camera that starts where it is, or comes back. Not in a flat (2D) game.
+func set_flying(on: bool) -> void:
+	if on == flying or model.flat or not frees_pointer or not gizmo.ready_camera():
+		return
+	if on:
+		_home = camera
+		_fly = Camera3D.new()
+		for property: StringName in [&"fov", &"near", &"far", &"cull_mask", &"environment", &"attributes"]:
+			_fly.set(property, _home.get(property))
+		_home.get_viewport().add_child(_fly)
+		var at := _home.global_transform
+		_fly.global_transform = Transform3D(Basis.from_euler(Vector3(at.basis.get_euler().x, at.basis.get_euler().y, 0.0)), at.origin)
+		_fly.make_current()
+		camera = _fly
+		gizmo.camera = _fly
+		flying = true
+	else:
+		_land()
+	# The player's input is off for as long as the editor holds the pointer, which flying does with the mouse captured.
+	pointer_mode_changed.emit(is_pointer_mode())
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if looking else Input.MOUSE_MODE_VISIBLE
+	say("flying: WASD, Space up, C down, Shift fast, V to walk" if flying else "walking: V to fly")
+
+
+func _land() -> void:
+	if not flying:
+		return
+	flying = false
+	if is_instance_valid(_home):
+		_home.make_current()
+		camera = _home
+		if gizmo != null:
+			gizmo.camera = _home
+	if is_instance_valid(_fly):
+		_fly.queue_free()
+	_fly = null
+
+
+func _move_fly(delta: float) -> void:
+	var held := func(code: Key) -> float: return 1.0 if Input.is_physical_key_pressed(code) else 0.0
+	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+		return
+	var way := Vector3(held.call(KEY_D) - held.call(KEY_A), 0.0, held.call(KEY_S) - held.call(KEY_W))
+	var move: Vector3 = _fly.global_transform.basis * way + Vector3.UP * (held.call(KEY_SPACE) - held.call(KEY_C))
+	if move.length_squared() > 0.0:
+		_fly.global_position += move.normalized() * FLY_SPEED * (FLY_BOOST if Input.is_key_pressed(KEY_SHIFT) else 1.0) * delta
+
+
+func turn_fly(by: Vector2) -> void:
+	var at := _fly.global_rotation
+	_fly.global_rotation = Vector3(clampf(at.x - by.y * FLY_TURN, -1.55, 1.55), at.y - by.x * FLY_TURN, 0.0)
 
 
 # --- layout ---
@@ -256,9 +323,20 @@ func _input(event: InputEvent) -> void:
 	if key != null:
 		if key.keycode == KEY_TAB:
 			get_viewport().set_input_as_handled()
+		elif looking and key.physical_keycode == KEY_V and not key.is_command_or_control_pressed():
+			if key.pressed and not key.echo:
+				set_flying(not flying)
+			get_viewport().set_input_as_handled()
+		elif flying and looking and key.physical_keycode in FLY_KEYS and not key.is_command_or_control_pressed():
+			get_viewport().set_input_as_handled()
 		elif looking and key.pressed and (key.is_command_or_control_pressed() and key.keycode in [KEY_Z, KEY_Y, KEY_S] or key.keycode in AIM_KEYS):
 			if take_key(key):
 				get_viewport().set_input_as_handled()
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null and flying and looking:
+		turn_fly(motion.relative)
+		get_viewport().set_input_as_handled()
 		return
 	var click := event as InputEventMouseButton
 	if click == null or not looking or click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -333,6 +411,9 @@ func _on_tool_changed() -> void:
 	_corner = null
 	if not model.brush.is_empty():
 		say("placing %s: left-click where you aim" % model.brush)
+		# Picked from a panel: give the view back so the next click is the placement. Deferred, past the click itself.
+		if not looking and frees_pointer and not model.flat and is_inside_tree():
+			set_looking.call_deferred(true)
 
 
 func set_looking(on: bool) -> void:
@@ -342,10 +423,13 @@ func set_looking(on: bool) -> void:
 	_looking_since = Time.get_ticks_msec()
 	_let_go()
 	get_viewport().gui_release_focus()
-	pointer_mode_changed.emit(not on)
+	pointer_mode_changed.emit(not on or flying)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 	_show_mode()
-	say("left-click places or selects at the crosshair, wheel picks what, hold Tab and right-click for the cursor" if on
+	# The cursor is for the panels: nothing stays armed, so clicking any item (the last one too) arms it.
+	if not on and not model.brush.is_empty():
+		model.set_brush(model.brush)
+	say("left-click places or selects at the crosshair, wheel picks what, V flies, hold Tab and right-click for the cursor" if on
 		else "cursor: right-click the view to walk again")
 
 

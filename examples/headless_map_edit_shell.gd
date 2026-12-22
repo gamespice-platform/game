@@ -2,7 +2,7 @@ extends Node
 
 ## The map editor window (gs_game_map_edit_shell.gd) over a provider that lives only here: tabs, list filters, picking, handles, grid snap, multi-select, one undo step per action, properties, files and keys. The last check reads the editor's own sources and fails on a colour that is not a theme token.
 
-const CHECKS := 45
+const CHECKS := 56
 const Shell := preload("res://addons/gs_game/runtime/gs_game_map_edit_shell.gd")
 const Provider := preload("res://addons/gs_game/runtime/gs_game_map_edit_provider.gd")
 const Look := preload("res://addons/gs_game/runtime/gs_game_map_edit_look.gd")
@@ -21,6 +21,7 @@ class Boxes extends Provider:
 	var made := 0
 	var refuse := ""
 	var context_seen: Dictionary = {}
+	var areas := false
 	var key := "boxes"
 
 	func _init(tab: String = "boxes") -> void:
@@ -39,6 +40,9 @@ class Boxes extends Provider:
 
 	func attach(with: Dictionary) -> void:
 		context_seen = with
+
+	func draws_area(_kind: String) -> bool:
+		return areas
 
 	func kinds() -> Array[Dictionary]:
 		return [{"id": "start", "label": "Start"}, {"id": "finish", "label": "Finish"}]
@@ -176,7 +180,7 @@ func _run() -> void:
 	var boxes := Boxes.new()
 	shell.model.add(boxes, {"map_id": "test_map"})
 	await get_tree().process_frame
-	_check(pointer == [true] and shell.is_in_group(&"gs_pointer_modal"), "the window asks for a free mouse")
+	_check(pointer == [true, false] and shell.looking and shell.is_in_group(&"gs_pointer_modal"), "the window takes the pointer, then opens in aim mode with the player free")
 	_tabs(shell, boxes)
 	_list(shell)
 	_select(shell, cam)
@@ -185,11 +189,49 @@ func _run() -> void:
 	_keys(shell, boxes)
 	_files(shell, boxes)
 	_look(shell)
+	await _aim(shell, boxes)
 	shell.queue_free()
 	await get_tree().process_frame
 	await _mode(world, cam)
 	_colours()
 	_finish()
+
+
+## Aim mode: the cursor is opt-in, picking an item gives the view back, and a box takes two clicks.
+func _aim(shell: Shell, boxes: Boxes) -> void:
+	var m := shell.model
+	shell.set_looking(false)
+	boxes.areas = true
+	m.set_brush("finish")
+	await get_tree().process_frame
+	_check(shell.looking, "picking an item leaves the cursor for the view")
+	var spots: Array[Vector3] = [Vector3(2, 0, -6)]
+	var before_ray := shell.ray_fn
+	shell.ray_fn = func(_from: Vector3, _dir: Vector3) -> Dictionary: return {"position": spots[0], "normal": Vector3.UP}
+	var count := boxes.objects.size()
+	var steps := boxes.undo_count()
+	shell.aim_press()
+	_check(boxes.objects.size() == count, "the first click of a box places nothing yet")
+	spots[0] = Vector3(6, 0, -10)
+	shell.aim_press()
+	var made: Dictionary = boxes.objects.get(m.primary(), {})
+	_check(boxes.objects.size() == count + 1 and (made.get("pos", Vector3.INF) as Vector3).is_equal_approx(Vector3(4, 0, -8)), "the second click places the box between the corners")
+	var box_size: Vector3 = made.get("size", Vector3.ZERO)
+	_check(is_equal_approx(box_size.x, 4.0) and is_equal_approx(box_size.z, 4.0) and box_size.y >= 3.0, "with their width and a standing height")
+	_check(boxes.undo_count() > steps and m.brush == "finish", "and the item stays armed for the next one")
+	m.undo()
+	var walker := shell.camera
+	shell.set_looking(true)
+	shell.set_flying(true)
+	_check(shell.flying and shell.camera != walker and shell.camera.is_current() and shell.is_pointer_mode(), "flying takes a camera of its own and holds the player")
+	shell.turn_fly(Vector2(100, 0))
+	_check(not is_equal_approx(shell.camera.global_rotation.y, walker.global_rotation.y), "the mouse turns it")
+	shell.set_flying(false)
+	_check(shell.camera == walker and walker.is_current() and not shell.is_pointer_mode(), "walking gives the view back")
+	shell.set_looking(false)
+	_check(m.brush.is_empty(), "the cursor comes back with nothing armed")
+	shell.ray_fn = before_ray
+	boxes.areas = false
 
 
 func _tabs(shell: Shell, boxes: Boxes) -> void:
@@ -316,7 +358,14 @@ func _keys(shell: Shell, boxes: Boxes) -> void:
 	_check(_pos(boxes, "a").x == 0.0 and not shell.bars.title_label.text.ends_with("*"), "Ctrl+Z takes it back, and the mark with it")
 	shell.take_key(_key(KEY_A, true))
 	_check(m.selection.size() == 3, "Ctrl+A selects the list")
-	_check(shell.take_key(_key(KEY_ESCAPE)) and m.selection.is_empty() and not shell.take_key(_key(KEY_ESCAPE)), "Escape clears the selection, then belongs to the game")
+	_check(shell.take_key(_key(KEY_ESCAPE)) and m.selection.is_empty() and shell.looking, "Escape clears the selection first")
+	var closes: Array[bool] = []
+	var closing := func() -> void: closes.append(true)
+	shell.close_wanted.connect(closing)
+	_check(shell.take_key(_key(KEY_ESCAPE)) and not shell.looking and closes.is_empty(), "then brings the cursor")
+	_check(shell.take_key(_key(KEY_ESCAPE)) and closes.size() == 1, "then closes the editor, never reaching the game's menu")
+	shell.close_wanted.disconnect(closing)
+	shell.set_looking(true)
 
 
 func _files(shell: Shell, boxes: Boxes) -> void:

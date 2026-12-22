@@ -58,6 +58,18 @@ func set_shown(on: bool) -> void:
 	_ask(&"set_shown", [on], null)
 
 
+func replaces() -> PackedStringArray:
+	return PackedStringArray(_ask(&"replaces", [], PackedStringArray()))
+
+
+func draws_area(kind: String) -> bool:
+	return bool(_ask(&"draws_area", [kind], false))
+
+
+func area_height(kind: String) -> float:
+	return float(_ask(&"area_height", [kind], 3.0))
+
+
 func kinds() -> Array[Dictionary]:
 	return _dictionaries(&"kinds", [])
 
