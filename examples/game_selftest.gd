@@ -6,7 +6,9 @@ extends "selftest/selftest_client.gd"
 
 ## Every check this suite runs, the section guard's own included.
 ## A runtime error aborts a section after it announced itself, so the section counter alone misses lost checks. See docs/testing.md.
-const CHECKS := 713
+const CHECKS := 729
+## Of those, the ones that need GameSpice User Avatar linked (a dev link, not a requirement).
+const USER_AVATAR_CHECKS := 3
 
 func _ready() -> void:
 	GSLog.set_level(
@@ -52,9 +54,10 @@ func _run() -> void:
 	for line in _failures:
 		print("  FAIL  %s" % line)
 
-	if _passed + _failed != CHECKS:
+	var expected := CHECKS if GSGameAvatarContent.available() else CHECKS - USER_AVATAR_CHECKS
+	if _passed + _failed != expected:
 		print("ERROR: %d checks ran, %d expected. A section aborted part-way." % [
-			_passed + _failed, CHECKS
+			_passed + _failed, expected
 		])
 		get_tree().quit(1)
 		return
@@ -119,6 +122,7 @@ func _run_wiring() -> void:
 	await _test_avatar_content()
 	await _test_site_server()
 	await _test_avatar_library_race()
+	await _test_avatar_models()
 	await _test_prejoin()
 
 

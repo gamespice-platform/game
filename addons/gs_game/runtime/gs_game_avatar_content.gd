@@ -100,6 +100,19 @@ static func prepare(host: Node, ids: Array, base_url: String, server_id: int, ga
 	return res
 
 
+## The site's row for one [param id] its library does not list: a player's own upload, which it answers only by
+## id and only while its owner wears it on this server. Empty when it will not.
+static func _unlisted_row(host: Node, http: GSHttp, base_url: String, server_id: int, id: String, script: GDScript) -> Dictionary:
+	var own: GSHttp = http
+	if own == null:
+		own = GSHttp.new()
+		host.add_child(own)
+	var res: GSResult = await own.get_json("%s/api/avatar/v1/library?server=%d&ids=%s" % [base_url.trim_suffix("/"), server_id, id.uri_encode()])
+	if http == null and is_instance_valid(own):
+		own.queue_free()
+	return (script.call(&"index_library", res.value) as Dictionary).get(id, {}) if res.ok else {}
+
+
 ## One uploaded action's clip, fetched mid-game for [GSGameAvatarActionClient] from the site's
 ## library (cached in [param library], read again at most once a minute); the server only names an id.
 ## Success is a Node3D the caller owns.
@@ -132,6 +145,13 @@ static func fetch_clip(host: Node, http: GSHttp, base_url: String, server_id: in
 			return lib.wrap("reading the avatar library")
 		rows = script.call(&"index_library", lib.value)
 		library["rows"] = rows
+	if not rows.has(id):
+		var asked := await _unlisted_row(host, http, base_url, server_id, id, script)
+		if not is_instance_valid(host):
+			return GSResult.fail(GSError.CODE_STATE, "the client left before the avatar library was read", id)
+		if not asked.is_empty():
+			rows[id] = asked
+			library["rows"] = rows
 	if not rows.has(id):
 		return GSResult.fail(GSError.CODE_INVALID, "the site's library does not list this action", id)
 	var fetcher: RefCounted = script.new()

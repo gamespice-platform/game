@@ -109,3 +109,150 @@ func _check_blocked_input(client: GSGameAvatarActionClient, input: FakeActionInp
 	client._process(0.01)
 	_check(off and on and kept and input.enabled, "the input follows blocked_fn, written only when it changes")
 	client.blocked_fn = Callable()
+
+
+class ByIdLibrary extends GSHttp:
+	var paths := []
+
+	func get_json(path: String, _headers: Dictionary = {}) -> GSResult:
+		paths.append(path)
+		await get_tree().process_frame
+		if path.contains("&ids="):
+			return GSResult.success({"avatars": [{"contentId": "avatar/5/1", "url": "ftp://x/5"}]})
+		return GSResult.success({"avatars": []})
+
+
+class FakeWornFigure extends RefCounted:
+	var worn := []
+	var cleared := 0
+	var refuse := false
+
+	func wear_model(scene: Node3D) -> GSResult:
+		worn.append(String(scene.name))
+		scene.free()
+		return GSResult.fail(GSError.CODE_INVALID, "no rig") if refuse else GSResult.success(true)
+
+	func clear_model() -> void:
+		cleared += 1
+
+
+## An uploaded avatar: read by the server, told to each player once, drawn by the client on the wearer's figure.
+func _test_avatar_models() -> void:
+	_section("avatar models: relayed by the server, worn by the figure")
+	const ModelMessage := GSGameAvatarActionMessage.ModelMessage
+	var row := {"MODEL": {"contentId": "avatar/5/1", "fileUrl": "https://cdn.test/a.glb"}}
+	_check(GSGameAvatarLoadouts.parse_model(row) == "avatar/5/1", "the read's model is its content id")
+	_check(GSGameAvatarLoadouts.parse_model({"MODEL": {"contentId": "avatar/../1"}}) == "" and GSGameAvatarLoadouts.parse_model({"MODEL": null}) == ""
+		and GSGameAvatarLoadouts.parse_model("junk") == "", "a malformed or missing one is the stock figure")
+
+	var server := _model_net(true, 0)
+	var client_net := _model_net(false, 4)
+	add_child(client_net)
+	var sent := []
+	server.send_fn = func(peer: int, payload: PackedByteArray, _d: int) -> void:
+		var r := client_net.messages.decode(GSNetReader.new(payload), 1, false)
+		if r.ok and r.value is ModelMessage:
+			sent.append([peer, r.value.actor, r.value.id])
+	var lo := GSGameAvatarLoadouts.new()
+	add_child(lo)
+	lo.net = server
+	lo._peers = {5: {}, 6: {}}
+	lo._adopt_model(5, "avatar/5/1")
+	lo._adopt_model(5, "avatar/5/1")
+	_check(sent == [[5, 5, "avatar/5/1"], [6, 5, "avatar/5/1"]] and lo.model_of(5) == "avatar/5/1", "every player in is told once, the wearer too", str(sent))
+	sent.clear()
+	lo._send_model(5, 7)
+	_check(sent == [[7, 5, "avatar/5/1"]], "a late joiner can be told alone", str(sent))
+	sent.clear()
+	lo._adopt_model(5, "")
+	_check(sent == [[5, 5, ""], [6, 5, ""]] and lo.model_of(5) == "", "taking it off is told too", str(sent))
+	var forged := ModelMessage.new()
+	forged.actor = 6
+	forged.id = "avatar/5/1"
+	var fw := GSNetWriter.new()
+	var _enc := client_net.messages.encode(forged, fw)
+	_check(not server.messages.decode(GSNetReader.new(fw.to_bytes()), 6, true).ok, "a client cannot send one")
+	forged.id = "https://evil.test/a.glb"
+	_check(not forged.validate().ok, "nor can a server name a file")
+
+	await _models_on_a_client(client_net)
+	await _model_asked_by_id()
+	lo.free()
+	server.free()
+	client_net.free()
+	_done()
+
+
+func _model_net(server: bool, peer: int) -> GSNetManager:
+	var n := GSNetManager.new()
+	n.is_server = server
+	n.local_peer_id = peer
+	n.config_file = ""
+	var _s := n.setup()
+	var _r := GSGameAvatarActionMessage.register(n)
+	n.messages.seal()
+	return n
+
+
+func _models_on_a_client(net: GSNetManager) -> void:
+	const ModelMessage := GSGameAvatarActionMessage.ModelMessage
+	var figures := {}
+	var fetched := []
+	var client := GSGameAvatarActionClient.new()
+	add_child(client)
+	client.content_fn = func(entry: Dictionary) -> GSResult:
+		fetched.append(entry["id"])
+		await get_tree().process_frame
+		var scene := Node3D.new()
+		scene.name = "Uploaded"
+		return GSResult.success(scene)
+	var input := FakeModelInput.new()
+	add_child(input)
+	client.attach(net, input, func(peer: int) -> Object: return figures.get(peer))
+	var m := ModelMessage.new()
+	m.actor = 5
+	m.id = "avatar/5/1"
+	net.messages.dispatch(m)
+	_check(fetched.is_empty(), "nothing is fetched before the figure is drawn")
+	var fig := FakeWornFigure.new()
+	figures[5] = fig
+	client._process(5.0)
+	for i in 3:
+		await get_tree().process_frame
+	client._process(5.0)
+	_check(fetched == ["avatar/5/1"] and fig.worn.size() == 1, "the model is fetched once and worn once", "%s %s" % [fetched, fig.worn])
+	var next := FakeWornFigure.new()
+	next.refuse = true
+	figures[5] = next
+	client._process(5.0)
+	client._process(5.0)
+	_check(next.worn.size() == 1 and next.cleared == 1 and fetched.size() == 1, "a new figure is dressed from the kept scene, and a refused rig is not retried")
+	m.id = ""
+	net.messages.dispatch(m)
+	_check(next.cleared == 2 and client.models.ids.is_empty(), "taking it off gives the stock figure back")
+	client.free()
+	input.free()
+
+
+class FakeModelInput extends Node:
+	signal action_requested(entry: Dictionary)
+	var enabled := true
+	var actions: Object = RefCounted.new()
+
+
+class IndexByContentId extends RefCounted:
+	static func index_library(doc: Variant) -> Dictionary:
+		var out := {}
+		for r: Dictionary in doc.get("avatars", []):
+			out[r["contentId"]] = r
+		return out
+
+
+## The library lists adopted items only; a player's own upload is asked for by its id.
+func _model_asked_by_id() -> void:
+	var http := ByIdLibrary.new()
+	add_child(http)
+	var row: Dictionary = await GSGameAvatarContent._unlisted_row(self, http, "https://site.test/", 12, "avatar/5/1", IndexByContentId)
+	_check(http.paths == ["https://site.test/api/avatar/v1/library?server=12&ids=avatar%2F5%2F1"], "an unlisted upload is asked for by id", str(http.paths))
+	_check(row.get("url") == "ftp://x/5", "and its row comes back", str(row))
+	http.queue_free()

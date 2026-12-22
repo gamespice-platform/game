@@ -8,6 +8,7 @@ extends Node
 const CHANNEL := "game.avatar_action"
 ## The signed-in player's own avatar on the site's app API: `actions` holds what they equipped.
 const OWN_AVATAR_PATH := "avatar"
+const Models := preload("gs_game_avatar_models.gd")
 
 var net: GSNetManager = null
 var input: Object = null
@@ -65,6 +66,8 @@ var worn: Dictionary = {}
 var _wearers: Dictionary = {}
 var _worn_on: Dictionary = {}
 var _wear_wait := 0.0
+## Which peer wears which uploaded avatar model.
+var models := Models.new()
 ## Wearable id -> when it was last fetched, so a failed download is not retried every second.
 var _wear_tried: Dictionary = {}
 ## Whether the keys were last built with a placeholder url, to rebuild them once the library names the real one.
@@ -99,6 +102,7 @@ func connect_net(p_net: GSNetManager) -> void:
 			{"why": on.error.message})
 	var _l := net.messages.on(GSGameAvatarLoadoutMessage.NAME, _on_loadout)
 	var _p := net.messages.on(GSGameAvatarActionMessage.PeerMessage.NAME, _on_peer)
+	var _m := net.messages.on(GSGameAvatarActionMessage.ModelMessage.NAME, _on_model)
 	if _online and net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
 		_ask_tries = 5
 		_ask_gap = 1.0
@@ -176,8 +180,10 @@ func _process(delta: float) -> void:
 			_told_enabled = enabled
 			input.set(&"enabled", enabled == 1)  # perf-lint: allow dynamic_call the input is duck-typed; only on a change
 	_wear_wait -= delta
-	if _wear_wait <= 0.0 and not worn.is_empty():
+	if _wear_wait <= 0.0 and not (worn.is_empty() and models.ids.is_empty()):
 		_wear_wait = WEAR_RETRY_SEC
+		for peer: int in models.ids.keys():
+			var _m := wear_model(peer)
 		for peer: int in worn:
 			var _w := wear(peer)
 
@@ -225,7 +231,25 @@ func _on_peer(message: GSNetMessage) -> void:
 		return
 	var _u := userids.erase(m.actor)
 	var _q := _waiting.erase(m.actor)
+	models.forget(m.actor)
 	_learn(m.actor)
+
+
+func _on_model(message: GSNetMessage) -> void:
+	var m := message as GSGameAvatarActionMessage.ModelMessage
+	if m == null:
+		return
+	models.told(m.actor, m.id)
+	var _w := wear_model(m.actor)
+
+
+## Draws [param peer_id]'s uploaded avatar on their figure, once per figure; a figure not drawn yet or a file
+## still on its way is tried again later. True when there is nothing left to do.
+func wear_model(peer_id: int) -> bool:
+	if userids.has(peer_id):
+		_learn(peer_id)
+	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
+	return models.wear(peer_id, figure, _scenes, fetch_clip)
 
 
 ## A game's [member figure_fn] maps peer to player through its bridge (`player_for_peer` or `key_of_peer`),
@@ -345,6 +369,10 @@ func _fetch_clip(entry: Dictionary) -> void:
 				var _w := wear(peer)
 		else:
 			_scenes[id] = (res as GSResult).value
+			if id.begins_with("avatar/"):
+				for peer: int in models.ids.keys():
+					if models.ids[peer] == id:
+						var _m := wear_model(peer)
 			for peer: int in _waiting.keys():
 				if _waiting[peer][0] == id:
 					_play_waiting(peer)

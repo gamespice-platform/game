@@ -6,6 +6,7 @@ extends GSNetMessage
 
 const NAME := &"game.avatar_action"
 const PeerMessage := preload("gs_game_avatar_peer_message.gd")
+const ModelMessage := preload("gs_game_avatar_model_message.gd")
 
 ## The peer playing it; the server writes it, a client's request leaves it 0.
 var actor: int = 0
@@ -40,7 +41,8 @@ func _validate() -> GSResult:
 
 ## Registers the type on [param net]'s manager: call on both ends, before the schema is sealed; a peer without it still plays.
 ## Also registers [GSGameAvatarLoadoutMessage], [GSGameAvatarLoadoutAsk] and the peer identity
-## (gs_game_avatar_peer_message.gd), so every caller hears other players' loadouts and finds their figures.
+## (gs_game_avatar_peer_message.gd) and uploaded model (gs_game_avatar_model_message.gd), so every caller hears
+## other players' loadouts, finds their figures and draws the avatar they uploaded.
 static func register(net: GSNetManager) -> GSResult:
 	if not net.messages.type_names().has(String(GSGameAvatarLoadoutMessage.NAME)):
 		var _l := net.messages.register(GSGameAvatarLoadoutMessage.NAME, GSGameAvatarLoadoutMessage,
@@ -50,6 +52,9 @@ static func register(net: GSNetManager) -> GSResult:
 			GSNetMessage.Delivery.RELIABLE, GSNetMessage.Direction.TO_SERVER, false)
 	if not net.messages.type_names().has(String(PeerMessage.NAME)):
 		var _p := net.messages.register(PeerMessage.NAME, PeerMessage,
+			GSNetMessage.Delivery.RELIABLE, GSNetMessage.Direction.TO_CLIENT, false)
+	if not net.messages.type_names().has(String(ModelMessage.NAME)):
+		var _m := net.messages.register(ModelMessage.NAME, ModelMessage,
 			GSNetMessage.Delivery.RELIABLE, GSNetMessage.Direction.TO_CLIENT, false)
 	var registered := net.messages.register(NAME, GSGameAvatarActionMessage, GSNetMessage.Delivery.RELIABLE,
 		GSNetMessage.Direction.BOTH, false)

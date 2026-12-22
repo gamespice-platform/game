@@ -7,10 +7,12 @@ extends Node
 
 const CHANNEL := "game.avatar_loadout"
 const PeerMessage := preload("gs_game_avatar_peer_message.gd")
+const ModelMessage := preload("gs_game_avatar_model_message.gd")
 
 ## The scoped key's shape (GameSpice User Avatar's GSAvatarKey), checked before it reaches a URL.
 const _KEY_RE := "^[A-Za-z0-9_-]{8,128}$"
 const _CONTENT_RE := "^action/[1-9][0-9]{0,9}/[1-9][0-9]{0,9}$"
+const _MODEL_RE := "^avatar/[1-9][0-9]{0,9}/[1-9][0-9]{0,9}$"
 const _WEARABLE_RE := "^wearable/[1-9][0-9]{0,9}/[1-9][0-9]{0,9}$"
 
 ## Built-in ids by wire kind (0 emote, 1 pose, 2 gesture): the site's BUILTIN_AVATAR_ACTIONS.
@@ -23,6 +25,9 @@ const STARTER_LOOPS: PackedStringArray = ["dance", "clap", "sit", "salute", "arm
 
 ## The key [method parse_wearables] reads from the read's actions object.
 const WEARABLES_KEY := "WEARABLES"
+
+## The key [method parse_model] reads from it: the backbone's `model` row.
+const MODEL_KEY := "MODEL"
 
 ## A client's [GSGameAvatarLoadoutAsk] is answered at most this often per peer.
 const ASK_MIN_SEC := 2.0
@@ -69,6 +74,8 @@ var refused: int = 0
 var _loadouts: Dictionary = {}
 ## peer id -> the wearable content ids they have equipped.
 var _wearing: Dictionary = {}
+## peer id -> the content id of the uploaded model they wear.
+var _models: Dictionary = {}
 var _peers: Dictionary = {}
 var _gen: Dictionary = {}
 var _read_at: Dictionary = {}
@@ -80,6 +87,7 @@ var _asked_at: Dictionary = {}
 static var _key_re: RegEx = null
 static var _content_re: RegEx = null
 static var _wearable_re: RegEx = null
+static var _model_re: RegEx = null
 
 
 func _process(delta: float) -> void:
@@ -105,6 +113,9 @@ func add_peer(peer_id: int) -> void:
 	for other: int in _loadouts:
 		if other != peer_id:
 			_send(other, _loadouts[other], peer_id)
+	for other: int in _models:
+		if other != peer_id:
+			_send_model(other, peer_id)
 	var _q := refresh(peer_id, true)
 
 
@@ -121,6 +132,8 @@ func answer(peer_id: int) -> bool:
 		tell_peer(other, peer_id)
 	for other: int in _loadouts:
 		_send(other, _loadouts[other], peer_id)
+	for other: int in _models:
+		_send_model(other, peer_id)
 	return true
 
 
@@ -136,6 +149,8 @@ func remove_peer(peer_id: int) -> void:
 	var _w := _wearing.erase(peer_id)
 	if _loadouts.erase(peer_id):
 		_send(peer_id, [], 0)
+	if _models.erase(peer_id):
+		_send_model(peer_id, 0)
 	tell_peer(peer_id, 0, 0)
 
 
@@ -227,6 +242,21 @@ static func parse_wearables(actions: Variant) -> PackedStringArray:
 	return out
 
 
+## The uploaded model's content id from the read (`MODEL`, the backbone's `model` row), "" for the stock figure.
+static func parse_model(actions: Variant) -> String:
+	var row: Variant = (actions as Dictionary).get(MODEL_KEY) if actions is Dictionary else null
+	if not row is Dictionary or not (row as Dictionary).get("contentId") is String:
+		return ""
+	if _model_re == null:
+		_model_re = RegEx.create_from_string(_MODEL_RE)
+	return row["contentId"] if _model_re.search(row["contentId"]) != null else ""
+
+
+## The uploaded model [param peer_id] wears, as last read; "" for the stock figure.
+func model_of(peer_id: int) -> String:
+	return _models.get(peer_id, "")
+
+
 ## The wearable ids [param peer_id] has equipped, as last read.
 func wearables_of(peer_id: int) -> PackedStringArray:
 	return _wearing.get(peer_id, PackedStringArray())
@@ -305,6 +335,7 @@ func _adopt(peer_id: int, res: GSResult) -> void:
 		GSLog.debug(CHANNEL, "loadout not read; starter set", {"peer": peer_id,
 			"why": res.error.message if res != null and res.error != null else "no result"})
 		return
+	_adopt_model(peer_id, parse_model(res.value))
 	var entries: Variant = parse(res.value)
 	if entries == null:
 		return
@@ -316,6 +347,32 @@ func _adopt(peer_id: int, res: GSResult) -> void:
 	_wearing[peer_id] = worn
 	GSLog.debug(CHANNEL, "loadout read", {"peer": peer_id, "entries": (entries as Array).size()})
 	_send(peer_id, entries, 0)
+
+
+## Kept apart from the loadout: either may change, or be unreadable, without the other.
+func _adopt_model(peer_id: int, id: String) -> void:
+	if model_of(peer_id) == id:
+		return
+	if id == "":
+		var _m := _models.erase(peer_id)
+	else:
+		_models[peer_id] = id
+	_send_model(peer_id, 0)
+
+
+func _send_model(actor: int, to_peer: int) -> void:
+	if net == null:
+		return
+	var m := ModelMessage.new()
+	m.actor = actor
+	m.id = model_of(actor)
+	var targets: Array = [to_peer] if to_peer > 0 else _peers.keys()
+	for p: int in targets:
+		if not net.messages.peer_has(p, ModelMessage.NAME):
+			continue
+		var sent := net.send(m, p)
+		if not sent.ok:
+			GSLog.debug(CHANNEL, "avatar model not sent", {"to": p, "why": sent.error.message})
 
 
 func _send(actor: int, entries: Array, to_peer: int) -> void:
@@ -382,14 +439,16 @@ func _fetch(key: String) -> GSResult:
 	var body: Dictionary = res.value if res.value is Dictionary else {}
 	var actions: Variant = body.get("actions")
 	var worn: Variant = body.get("wearables")
-	if worn is Array and not (worn as Array).is_empty():
+	var model: Variant = body.get("model")
+	if (worn is Array and not (worn as Array).is_empty()) or model is Dictionary:
 		# Carried beside the kinds, which [method parse] never reads; no actions still means the starters.
 		var merged: Dictionary = (actions as Dictionary).duplicate() if actions is Dictionary else {}
 		merged[WEARABLES_KEY] = worn
+		merged[MODEL_KEY] = model
 		return GSResult.success(merged)
 	return GSResult.success(actions)
 
 
 func describe() -> Dictionary:
-	return {"players": _peers.size(), "loadouts": _loadouts.size(), "queued": _queue.size(),
+	return {"players": _peers.size(), "loadouts": _loadouts.size(), "models": _models.size(), "queued": _queue.size(),
 		"in_flight": _in_flight, "reads": reads, "refused": refused}
