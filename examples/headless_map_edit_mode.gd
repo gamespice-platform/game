@@ -2,7 +2,7 @@ extends Node
 
 ## GSGameMapEditMode: the F9 key adds the spawn editor under the world, a crosshair click writes a point through the workbench api with its permit, the point reaches the saved `spawn` profile and the game's edited hook, and a refused permit leaves the editor off.
 
-const CHECKS := 43
+const CHECKS := 45
 const ROOT := "user://map_edit_mode_test"
 const MENU_BINDINGS := "res://addons/gs_menu/core/gs_menu_bindings.gd"
 
@@ -139,6 +139,22 @@ class TimerZones extends GSGameMapEditMode.Provider:
 		return "timer_zones"
 
 
+## A provider that names no gs-game class, as an addon that loads without gs-game writes one.
+class DuckZones extends RefCounted:
+	signal changed
+
+	var attached: Dictionary = {}
+
+	func id() -> String:
+		return "duck_zones"
+
+	func rows() -> Array:
+		return [{"id": "1", "name": "start", "pos": Vector3.ZERO}]
+
+	func attach(with: Dictionary) -> void:
+		attached = with
+
+
 func _providers(mode: GSGameMapEditMode) -> void:
 	var seen := [0]
 	mode.providers_changed.connect(func() -> void: seen[0] += 1)
@@ -147,6 +163,16 @@ func _providers(mode: GSGameMapEditMode) -> void:
 	_check(not mode.register_provider(TimerZones.new()) and not mode.register_provider(RefCounted.new()) and mode.providers.size() == 2, "a taken id or a foreign object is refused")
 	_check(zones.title() == "Timer Zones" and zones.rows().is_empty() and zones.outline("none").size.y > 0.0 and not zones.dirty(), "a provider that overrides only its id is harmless")
 	_check(mode.unregister_provider("timer_zones") and not mode.unregister_provider("timer_zones") and mode.providers.size() == 1, "and it can be taken out again")
+	var duck := DuckZones.new()
+	var heard := [0]
+	var taken := mode.register_provider(duck)
+	var tab := mode.find_provider("duck_zones") as GSGameMapEditMode.Provider
+	if tab != null:
+		tab.changed.connect(func() -> void: heard[0] += 1)
+		tab.attach({"map_id": "m"})
+		duck.changed.emit()
+	_check(taken and tab != null and tab.rows().size() == 1 and duck.attached.get("map_id") == "m" and heard[0] == 1, "a duck-typed provider is taken: its methods are called and its signal passed on")
+	_check(tab != null and tab.title() == "Duck Zones" and tab.placement("1").is_empty() and not tab.undo() and tab.revert() == "" and mode.unregister_provider("duck_zones") and mode.providers.size() == 1, "what it lacks keeps the default, and it comes out by id")
 
 
 func _spawns() -> void:

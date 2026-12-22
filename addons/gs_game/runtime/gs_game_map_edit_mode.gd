@@ -11,6 +11,7 @@ const WorldEditor := preload("gs_game_map_edit_world.gd")
 const WorldPanel := preload("gs_game_map_edit_world_panel.gd")
 ## What another addon extends to put its objects (timer zones, props) in this editor.
 const Provider := preload("gs_game_map_edit_provider.gd")
+const DuckProvider := preload("gs_game_map_edit_duck.gd")
 const Shell := preload("gs_game_map_edit_shell.gd")
 const Points := preload("gs_game_map_edit_points.gd")
 const WorldProvider := preload("gs_game_map_edit_world_provider.gd")
@@ -127,10 +128,12 @@ static func world_available() -> bool:
 	return WorldEditor.available()
 
 
-## Puts another addon's objects in the editor: [param provider] extends gs_game_map_edit_provider.gd. False (and a log line) when its id is empty or taken. It may be registered at any time, before or while the editor is open.
+## Puts another addon's objects in the editor: [param provider] extends gs_game_map_edit_provider.gd, or has its methods (at least `id` and `rows`; gs_game_map_edit_duck.gd wraps it, and that wrapper is what [method find_provider] returns). False (and a log line) when its id is empty or taken. It may be registered at any time, before or while the editor is open.
 func register_provider(provider: RefCounted) -> bool:
+	if not (provider is Provider) and DuckProvider.fits(provider):
+		provider = DuckProvider.new(provider)
 	if not (provider is Provider) or (provider as Provider).id().is_empty() or find_provider((provider as Provider).id()) != null:
-		GSLog.warn(CHANNEL, "map edit provider not registered: it needs the provider script and a free id")
+		GSLog.warn(CHANNEL, "map edit provider not registered: it needs a provider's methods and a free id")
 		return false
 	providers.append(provider)
 	if shell != null and (provider as Provider).refuse_reason().is_empty():
@@ -164,6 +167,8 @@ func _ready() -> void:
 	ensure_world_action(world_toggle_action)
 	if find_provider(PropsProvider.PROPS) == null:
 		var _ok := register_provider(PropsProvider.new(may_edit, _map_id))
+	# An addon that was here first offers its provider now (GameSpice Timer's zones).
+	get_tree().call_group(&"gs_map_edit_source", &"offer_to_map_editor", self)
 
 
 func _map_id() -> String:

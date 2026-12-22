@@ -27,6 +27,7 @@ F9 and Shift+F9 open one window (api 86). Its tabs are kinds of thing on the map
 | File (`addons/gs_game/runtime/`) | What |
 | --- | --- |
 | `gs_game_map_edit_provider.gd` | the interface: one tab's objects. Every member has a default |
+| `gs_game_map_edit_duck.gd` | a provider that does not extend it (api 92) |
 | `gs_game_map_edit_points.gd`, `gs_game_map_edit_world_provider.gd` | the two built-in providers, over the workbench's spawn editor and the world doc editor |
 | `gs_game_map_edit_model.gd` | tabs, filters, selection, snap, and one undo step per action |
 | `gs_game_map_edit_shell.gd` | the window: mouse, keys, layout. It asks for a free pointer through the `gs_pointer_modal` group |
