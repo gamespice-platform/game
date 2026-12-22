@@ -1,9 +1,8 @@
 class_name GSGameWorkbench
 extends Node
 
-## Hosts GameSpice Workbench in a game: the in-game panel (the `;` key, or console `workbench`) and, when asked for,
-## the loopback HTTP page. The panel is on in the editor, debug builds and listen hosts; HTTP needs
-## `workbench.enabled: true` in cfg/server.yml. Everything is reached by path. Use: `add_set`, `add_child`, `start`.
+## Hosts GameSpice Workbench in a game: the in-game panel (`;` or console `workbench`; editor, debug builds, listen hosts) and,
+## when `workbench.enabled: true` is in cfg/server.yml, the loopback HTTP page. Use: `add_set`, `add_child`, `start`.
 
 const CHANNEL := "game.workbench"
 const _Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
@@ -107,6 +106,7 @@ var players_fn: Callable = Callable()
 var maps_fn: Callable = Callable()
 ## The game's own roster when there is no server session for it (solo, bots); [method GSGameAdminActions.solo_wiring] sets it.
 var solo_players_fn: Callable = Callable()
+var _net_host: Node = null
 ## Keeps the open panel's pages current and says remote refusals on it.
 var _feed: RefCounted = null
 
@@ -305,6 +305,7 @@ func serve_remote(net: GSNetManager) -> GSGameWorkbenchRemote:
 	remote.kind_flags = kind_flags
 	remote.actions = actions
 	remote.feed_fn = feed_data
+	_net_host = net
 	remote.bind_server(GSRegistry.get_node_service(GSServer.SERVICE))
 	remote_server = remote
 	return remote
@@ -519,10 +520,7 @@ func _make_token(path: String) -> GSResult:
 
 ## What this process's match shows on the panel: {players, maps, current}.
 func feed_data() -> Dictionary:
-	var server := GSRegistry.get_node_service(GSServer.SERVICE) as GSServer
-	var maps: Dictionary = maps_fn.call() if maps_fn.is_valid() else _Feed.server_maps(server)
-	return {"players": players_fn.call() if players_fn.is_valid() else _Feed.server_players(server, solo_players_fn),
-		"maps": maps.get("maps", []), "current": str(maps.get("current", ""))}
+	return _Feed.data(GSRegistry.get_node_service(GSServer.SERVICE) as GSServer, players_fn, solo_players_fn, maps_fn, [self, _net_host])
 
 
 func _process(delta: float) -> void:
@@ -534,8 +532,7 @@ func _process(delta: float) -> void:
 		http.call("poll")
 
 
-## Runs in [method Node._input], not the unhandled pass: a menu, HUD control or pointer-capture layer that eats the key
-## would otherwise leave the player with a key that "does nothing". [method handle_key] still ignores typing.
+## In [method Node._input]: a menu, HUD or pointer-capture layer that eats the key must not leave it dead. [method handle_key] ignores typing.
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
 		return
@@ -628,6 +625,7 @@ func _build_actions(console: GSConsole) -> void:
 	actions.available["http_off"] = func() -> bool: return bool(http_state()["allowed"]) and running_http
 	if restart_round_fn.is_valid():
 		actions.handlers["restart_round"] = restart_round_fn
+	actions.changer_fn = func() -> Callable: return _Feed.changer([self, _net_host])
 
 
 ## Runs admin action [param id] as [param actor] (the local player by default); the table re-checks the flag.
@@ -709,6 +707,8 @@ func open() -> void:
 		_build_panel()
 	if overlay == null:
 		return
+	if remote_client == null:
+		_attach_actions(LOCAL_ACTOR) # The match may be newer than the panel.
 	overlay.call("open")
 	if _feed != null:
 		_feed.call(&"refresh")

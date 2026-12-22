@@ -29,6 +29,8 @@ var console: GSConsole = null
 var handlers: Dictionary = {}
 ## id -> Callable() -> bool: true when the row can be used now (default true). A row whose "available" is false is listed as hidden.
 var available: Dictionary = {}
+## Callable() -> Callable(map: String) -> GSResult: how the match itself changes map (invalid when it cannot). Used for "changemap" when there is no handler and no `map` command.
+var changer_fn: Callable = Callable()
 
 
 func _init(p_console: GSConsole = null) -> void:
@@ -128,6 +130,8 @@ func _usable(id: String) -> bool:
 		return false
 	if handlers.has(id):
 		return true
+	if id == "changemap" and _changer().is_valid():
+		return true
 	if id.begins_with("bot_"):
 		return console != null and console.find_cvar(BOT_CVAR) != null
 	if id in ["kick", "ban", "changemap"]:
@@ -138,6 +142,13 @@ func _usable(id: String) -> bool:
 func _dispatch(id: String, args: Dictionary, row: Dictionary) -> GSResult:
 	if handlers.has(id):
 		return (handlers[id] as Callable).call(args)
+	if id == "changemap":
+		var change := _changer()
+		if change.is_valid():
+			var made: Variant = change.call(str(args["map"]))
+			if made is GSResult and not (made as GSResult).ok:
+				return made
+			return GSResult.success("changing to %s" % args["map"])
 	match id:
 		"bot_add", "bot_remove", "bot_clear":
 			return _bots(id)
@@ -149,6 +160,12 @@ func _dispatch(id: String, args: Dictionary, row: Dictionary) -> GSResult:
 			# `map` changes the map within the game; a server without it changes games.
 			return _line("%s %s" % ["map" if console.find_command("map") != null else "changelevel", _q(args["map"])], row)
 	return (handlers[id] as Callable).call(args)
+
+
+func _changer() -> Callable:
+	if not changer_fn.is_valid() or (console != null and console.find_command("map") != null):
+		return Callable()
+	return changer_fn.call()
 
 
 func _bots(id: String) -> GSResult:

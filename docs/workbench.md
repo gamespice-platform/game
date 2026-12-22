@@ -75,10 +75,18 @@ The panel's Players and Match pages are fed by the host: a local panel from this
 | Source | Default | Override |
 | --- | --- | --- |
 | Players | a `GSServer`'s playing sessions | `players_fn` () -> Array of `{id, name, sub, tags, ping, bot}` |
-| Solo players, and bots beside sessions | none (`GSGameAdminActions.solo_wiring` sets the world's roster) | `solo_players_fn` |
-| Maps | the `map` command's completer and `GSGameManager.current_map()`; with no `map` command, the games | `maps_fn` () -> `{maps, current}` |
+| Solo players, and bots beside sessions | the match's `workbench_players()`, `players` or `drivers` dictionary, or `players()` | `solo_players_fn` |
+| Maps | the `map` command's completer and `GSGameManager.current_map()`; with no `map` command or an empty list, the match's maps | `maps_fn` () -> `{maps, current}` |
 
-A game whose own `map` command has no completer gets an empty list until it sets `maps_fn`. A change of map runs `map <id>` where that command exists, else `changelevel`.
+The match is found from the workbench's parents (and, on a dedicated server, the parents of the net manager given to `serve_remote`): a node, or its `game` or `world` property, with a roster or maps (API level 91). A game with none of the shapes below declares these on that object:
+
+| Need | Read from the match | Else declare |
+| --- | --- | --- |
+| Players | `players` / `drivers` dictionary, `players()`; bots by `is_bot` or `bot_ids()` | `workbench_players()` -> Array of `{id, name, bot, tags}` |
+| Maps | `change_map_now`, `change_course_now`, `change_house` or `set_mountain` with their map lists | `workbench_maps()` -> `{maps, current}` |
+| Change map | the same method | `workbench_change_map(id)` -> `GSResult` |
+
+A change of map runs `map <id>` where that command exists, else the match's change method.
 
 ### Wiring a game
 

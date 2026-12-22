@@ -5,6 +5,7 @@ extends RefCounted
 ## "feed", which gives only what the asking admin's flags let them act on. One of these lives with one panel.
 
 ## UTF-8 bytes of rows in one reply, under [constant GSGameWorkbenchMessage.MAX_TEXT].
+const _World := preload("res://addons/gs_game/runtime/gs_game_workbench_world.gd")
 const PAGE_BYTES := 7000
 const LOCAL_EVERY := 2.0
 const REMOTE_EVERY := 5.0
@@ -166,6 +167,29 @@ static func server_players(server: GSServer, solo: Callable) -> Array:
 	return out
 
 
+## Callable(id) -> GSResult changing the map of the match found from [param nodes]; invalid when it cannot.
+static func changer(nodes: Array) -> Callable:
+	return _World.changer(_World.find(nodes)[1])
+
+
+## {players, maps, current}: the game's functions first, then the server, then the match found from [param nodes].
+static func data(server: GSServer, players_fn: Callable, solo_fn: Callable, maps_fn: Callable, nodes: Array) -> Dictionary:
+	var found := _World.find(nodes)
+	var solo := solo_fn if solo_fn.is_valid() else func() -> Array: return _World.players(found[1], found[0])
+	var maps: Dictionary
+	if maps_fn.is_valid():
+		maps = maps_fn.call()
+	else:
+		maps = server_maps(server)
+		# Without a `map` command the server only lists games: the match's own maps say more.
+		if (maps["maps"] as Array).is_empty() or server == null or server.console == null or server.console.find_command("map") == null:
+			var own := _World.maps(found[1])
+			if not (own["maps"] as Array).is_empty():
+				maps = own
+	return {"players": players_fn.call() if players_fn.is_valid() else server_players(server, solo),
+		"maps": maps.get("maps", []), "current": str(maps.get("current", ""))}
+
+
 ## The maps the server can change to and the one it is on: {maps, current}. The `map` command's completer says; a server
 ## with no `map` command changes games instead. A `map` command with no completer says nothing (give `maps_fn`).
 static func server_maps(server: GSServer) -> Dictionary:
@@ -184,14 +208,7 @@ static func server_maps(server: GSServer) -> Dictionary:
 
 ## The rows of a world that keeps `players` (id -> object with `display_name` and `is_bot`).
 static func roster_rows(world: Object) -> Array:
-	var out: Array = []
-	var table: Dictionary = world.get("players")
-	for id: Variant in table:
-		var p: Object = table[id]
-		var shown: Variant = p.get("display_name")
-		var bot := bool(p.get("is_bot"))
-		out.append({"id": str(id), "name": str(shown) if shown != null else str(id), "bot": bot, "tags": ["bot"] if bot else []})
-	return out
+	return _World.players(world)
 
 
 ## One wire page of [param data] from index [param from] (players first, then maps), holding only what [param held]
