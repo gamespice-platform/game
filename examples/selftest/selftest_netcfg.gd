@@ -163,6 +163,14 @@ func _test_operator_ceiling_reaches_the_netcode() -> void:
 	_done()
 
 
+class _AskedModeration extends Node:
+	var asked: Array[String] = []
+
+	func check_admission(uid: String, _address: String) -> GSResult:
+		asked.append(uid)
+		return GSResult.success(null)
+
+
 ## [GSGameServices] in a project that has none of the three addons it drives.
 ##
 ## Skipping must be quiet and complete: setup succeeds, admission passes, the fan-out is a no-op, and a line is refused in a way a caller can act on. Chat routing proper is asserted in a game that has the addons.
@@ -184,6 +192,13 @@ func _test_services_without_the_addons() -> void:
 		services.check_admission(_fake_session(9, 9, "Ada")).ok,
 		"admission passes when there is no moderation to ask"
 	)
+	var held := services.moderation
+	var stub := _AskedModeration.new()
+	services.moderation = stub
+	services.check_admission(_who(2, "backbone:ann"))
+	services.moderation = held
+	_check(stub.asked == ["backbone:ann"], "a ban is looked up by account, never by seat number", str(stub.asked))
+	stub.free()
 
 	# The fan-out a module calls on every join and leave. With no layers at all these are
 	# the calls that would crash a server that installed nothing.

@@ -302,6 +302,23 @@ func _loadouts_leave(module: GSGameModule, lo: GSGameAvatarLoadouts, sent: Array
 	_check(lo.describe().has("reads"), "describe() reports it")
 
 
+## Asks for the loadouts repeat until the server has said who this client is: a broadcast alone is not an answer.
+func _check_asks(client: GSGameAvatarActionClient, asks: Array, deliver: Callable, lm: GSGameAvatarLoadoutMessage) -> void:
+	_check(asks.size() == 1, "attaching asks the server for the loadouts it may have missed", str(asks.size()))
+	client._process(1.1)
+	_check(asks.size() == 2, "and asks again while none has come")
+	deliver.call(lm)
+	client._process(10.0)
+	_check(asks.size() == 3, "a broadcast before it was told who is who is not an answer", str(asks.size()))
+	var me := GSGameAvatarActionMessage.PeerMessage.new()
+	me.actor = 4
+	me.userid = 2
+	deliver.call(me)
+	deliver.call(lm)
+	client._process(10.0)
+	_check(asks.size() == 3, "and it stops once one is answered", str(asks.size()))
+
+
 ## The client writes the input's enabled only when blocked_fn's answer changes.
 func _check_blocked_input(client: GSGameAvatarActionClient, input: FakeActionInput) -> void:
 	var blocked := [true]
@@ -353,13 +370,7 @@ func _test_avatar_loadout_client() -> void:
 	var lm := GSGameAvatarLoadoutMessage.new()
 	lm.actor = 7
 	lm.entries = [{"id": "action/9/1", "kind": 0, "loop": true, "clip": "Hop"}, {"id": "wave", "kind": 2, "loop": false, "clip": ""}]
-	_check(asks.size() == 1, "attaching asks the server for the loadouts it may have missed", str(asks.size()))
-	client._process(1.1)
-	_check(asks.size() == 2, "and asks again while none has come")
-	deliver.call(lm)
-	deliver.call(lm)
-	client._process(10.0)
-	_check(asks.size() == 2, "and stops once one arrives")
+	_check_asks(client, asks, deliver, lm)
 	_check_blocked_input(client, input)
 	for i in 3:
 		await get_tree().process_frame

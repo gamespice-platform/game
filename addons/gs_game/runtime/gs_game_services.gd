@@ -631,7 +631,7 @@ func check_admission(session: GSClientSession) -> GSResult:
 		return GSResult.success(null)
 
 	var checked: Variant = moderation.call(
-		"check_admission", str(session.userid), session.address
+		"check_admission", session.uid(), session.address
 	)
 
 	return checked if checked is GSResult else GSResult.success(null)

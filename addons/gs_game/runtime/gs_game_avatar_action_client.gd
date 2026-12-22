@@ -48,7 +48,7 @@ var _seeded: Dictionary = {}
 var loadouts: Dictionary = {}
 
 var _online := false
-## Asks left for the loadouts; repeated, further apart each time, until one arrives (the first may
+## Asks left for the loadouts; repeated, further apart each time, until one is answered (the first may
 ## leave before the connection is up).
 var _ask_tries := 0
 var _ask_wait := 0.0
@@ -252,7 +252,10 @@ func _on_loadout(message: GSNetMessage) -> void:
 	var m := message as GSGameAvatarLoadoutMessage
 	if m == null:
 		return
-	_ask_tries = 0
+	# An answer starts with who is who. Without that this is only a broadcast (often our own read), and what
+	# the server told before this attached is still missing: other players' hats and emotes.
+	if userids.has(net.local_peer_id):
+		_ask_tries = 0
 	if m.wearables.is_empty():
 		var _x := worn.erase(m.actor)
 	else:
