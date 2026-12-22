@@ -10,6 +10,8 @@ Without a third argument the keys start on the starter set, then take what the s
 
 Each game's client bridge must call `GSGameAvatarActionMessage.register(net)` before the schema seals, as the server does; a game that has not does not see the actions. Test: the "avatar actions" section of `examples/game_selftest.tscn`.
 
+The action client never owns the manager it sends on, and `register` may hand it one that another node frees (a failed netcode build, a second client in a suite): it then drops to offline until the next one is registered.
+
 Files a server requires: the module's `_avatar_content_required()` (content ids, default none) is published as the notify cvar `sv_avatar_content`, so it rides the server's query rules (`GSBrowserEntry.rules`). Before the client connects, the connecting code calls `await client.prepare_avatar_content(entry.rules, base_url, server_id)`: it holds the gate (`avatar_content`), downloads and verifies through GameSpice User Avatar's fetcher, and on failure leaves the gate held showing why, so the caller must not connect. Code holding a server's credential can read any player's equipped actions with `await client.read_avatar_actions(http, user_key, headers)`; a game client needs no call.
 
 ## Other players' loadouts

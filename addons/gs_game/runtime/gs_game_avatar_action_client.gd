@@ -135,7 +135,7 @@ func read_own() -> bool:
 		return false
 	if input == null or not is_instance_valid(input) or not _set_actions(rows):
 		return false
-	if net != null and loadouts.has(net.local_peer_id):
+	if _live_net() != null and loadouts.has(net.local_peer_id):
 		var _a := apply_to_input(loadouts[net.local_peer_id])
 	_own.clear()
 	for list: Variant in (rows as Dictionary).values():
@@ -153,8 +153,19 @@ func _exit_tree() -> void:
 	_scenes.clear()
 
 
+## [member net], or null offline and once its owner has freed it: this never owns the manager, and
+## may be handed one by [method GSGameAvatarActionMessage.register] that another client's teardown frees.
+func _live_net() -> GSNetManager:
+	if is_instance_valid(net):
+		return net
+	net = null
+	_online = false
+	_ask_tries = 0
+	return null
+
+
 func _process(delta: float) -> void:
-	if _ask_tries > 0:
+	if _ask_tries > 0 and _live_net() != null:
 		_ask_wait -= delta
 		if _ask_wait <= 0.0:
 			_ask()
@@ -184,7 +195,7 @@ func _ask() -> void:
 func _on_requested(entry: Dictionary) -> void:
 	var id := String(entry.get("id", ""))
 	var loop := bool(entry.get("loop", false))
-	_play(net.local_peer_id if net != null else 0, id, loop, 0.0)
+	_play(net.local_peer_id if _live_net() != null else 0, id, loop, 0.0)
 	if not _online:
 		return
 	var request := GSGameAvatarActionMessage.new()
@@ -221,7 +232,7 @@ func _on_peer(message: GSNetMessage) -> void:
 ## whose map add_player fills on the server only; a client's is filled here from [member userids].
 ## A bridge with `learn_peer(peer, userid)` does it itself (userid 0: forget).
 func _learn(peer_id: int) -> void:
-	if net == null or net.is_server or not figure_fn.is_valid():
+	if _live_net() == null or net.is_server or not figure_fn.is_valid():
 		return
 	var owner := figure_fn.get_object()
 	var found: Variant = owner.get(&"bridge") if owner != null else null  # perf-lint: allow dynamic_call the figure's owner is duck-typed; once a lookup
@@ -322,7 +333,7 @@ func _fetch_clip(entry: Dictionary) -> void:
 	var id := String(entry["id"])
 	var res: Variant = await content_fn.call(entry)
 	var _f := _fetching.erase(id)
-	if _flags.has("placeholder") and net != null and loadouts.has(net.local_peer_id):
+	if _flags.has("placeholder") and _live_net() != null and loadouts.has(net.local_peer_id):
 		var _a := apply_to_input(loadouts[net.local_peer_id])
 	if res is GSResult and (res as GSResult).ok and (res as GSResult).value is Node3D:
 		if id.begins_with("wearable/"):
@@ -347,7 +358,7 @@ func entry_of(peer_id: int, id: String) -> Dictionary:
 	for e: Dictionary in loadouts.get(peer_id, []):
 		if e["id"] == id:
 			return e
-	return _own.get(id, {}) if peer_id == (net.local_peer_id if net != null else 0) else {}
+	return _own.get(id, {}) if peer_id == (net.local_peer_id if _live_net() != null else 0) else {}
 
 
 ## Whether the clip for [param id] has arrived (always true for a built-in).

@@ -319,6 +319,34 @@ func _check_asks(client: GSGameAvatarActionClient, asks: Array, deliver: Callabl
 	_check(asks.size() == 3, "and it stops once one is answered", str(asks.size()))
 
 
+## The manager is another node's: freed with an ask pending, the client goes offline instead of using it.
+func _freed_net() -> void:
+	var client := GSGameAvatarActionClient.new()
+	add_child(client)
+	var input := FakeActionInput.new()
+	add_child(input)
+	var net := _loadout_net(false, 4)
+	add_child(net)
+	var played: Array = []
+	client.attach(net, input, func(peer: int) -> Object:
+		played.append(peer)
+		return null)
+	var pending := client._ask_tries > 0
+	client.userids[4] = 2
+	net.free()
+	client._process(1.1)
+	_check(pending and client._ask_tries == 0 and client.net == null and not client._online, "a manager freed with an ask pending takes the client offline")
+	input.action_requested.emit({"id": "wave", "loop": false})
+	_check(played == [0] and client.entry_of(4, "wave").is_empty(), "and a press still plays locally", str(played))
+	var next := _loadout_net(false, 5)
+	add_child(next)
+	client.connect_net(next)
+	_check(client._online and client._ask_tries > 0, "and the next manager is taken up")
+	client.queue_free()
+	input.queue_free()
+	next.queue_free()
+
+
 ## The client writes the input's enabled only when blocked_fn's answer changes.
 func _check_blocked_input(client: GSGameAvatarActionClient, input: FakeActionInput) -> void:
 	var blocked := [true]
@@ -413,6 +441,7 @@ func _test_avatar_loadout_client() -> void:
 	net.queue_free()
 	server_net.free()
 	await _own_actions()
+	_freed_net()
 	_done()
 
 
