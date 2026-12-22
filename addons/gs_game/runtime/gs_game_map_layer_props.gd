@@ -25,7 +25,13 @@ var exact := false:
 		exact = on
 		_shapes.clear()
 		_meshes.clear()
+## How far, in metres, a prop's collision hull may sit inside its mesh's hull so that it has fewer corners, which is what the physics tick pays for; 0 keeps every corner. Call [method rebuild] after changing it.
+var hull_tolerance := 0.03:
+	set(metres):
+		hull_tolerance = metres
+		_shapes.clear()
 var collision_layer := 1
+static var _hull_dirs := _directions()
 ## Milliseconds of a frame spent building a whole layer; 0 builds it all at once.
 var frame_ms := 8.0
 ## A layer of no more props than this is built at once.
@@ -289,7 +295,7 @@ func _shapes_of(prop: String, size: Vector3) -> Array[Shape3D]:
 			made.append(faces)
 		else:
 			var hull := ConvexPolygonShape3D.new()
-			hull.points = points
+			hull.points = _fewer(points, hull_tolerance) if hull_tolerance > 0.0 else points
 			made.append(hull)
 	by_size[size] = made
 	return made
@@ -321,6 +327,44 @@ func _gather(node: Node, at: Transform3D, out: Array[PackedVector3Array]) -> voi
 			out.append(at * points)
 	for child in node.get_children():
 		_gather(child, at * (child as Node3D).transform if child is Node3D else at, out)
+
+
+## The six axes first, then the edge and corner directions.
+static func _directions() -> Array[Vector3]:
+	var dirs: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
+	for x: int in [-1, 0, 1]:
+		for y: int in [-1, 0, 1]:
+			for z: int in [-1, 0, 1]:
+				if absi(x) + absi(y) + absi(z) > 1:
+					dirs.append(Vector3(x, y, z).normalized())
+	return dirs
+
+
+## The corners of [param points] (a hull's) that keep it within [param tolerance] of itself along the 26 axis, edge and corner directions; the six axis extremes are always kept, so the box stays as big.
+static func _fewer(points: PackedVector3Array, tolerance: float) -> PackedVector3Array:
+	var far := PackedVector3Array()
+	var have := PackedFloat32Array()
+	for dir in _hull_dirs:
+		var best := points[0]
+		for p in points:
+			if p.dot(dir) > best.dot(dir):
+				best = p
+		far.append(best)
+		have.append(-INF)
+	var kept := PackedVector3Array()
+	var next := 0
+	while next >= 0:
+		var corner := far[next]
+		kept.append(corner)
+		var worst := tolerance
+		next = -1
+		for i in _hull_dirs.size():
+			have[i] = maxf(have[i], corner.dot(_hull_dirs[i]))
+			var short := INF if i < 6 else far[i].dot(_hull_dirs[i]) - have[i]
+			if short > worst and not kept.has(far[i]):
+				next = i
+				worst = short
+	return kept
 
 
 func _say_missing(prop: String) -> void:

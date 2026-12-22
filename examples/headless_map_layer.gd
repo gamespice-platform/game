@@ -2,7 +2,7 @@ extends Node
 
 ## The per-map edit layer: edits and undo, what a hostile file is refused for, equal documents being equal text, the prop catalogue, and placed props standing in the world with collision.
 
-const CHECKS := 62
+const CHECKS := 64
 
 var _passed := 0
 var _failed := 0
@@ -171,8 +171,30 @@ func _test_catalogue() -> void:
 			most = maxi(most, mesh.size())
 		if (want.position - have.position).length() > 0.05 or (want.end - have.end).length() > 0.05:
 			off += " %s(%s, %s)" % [e["id"], want, have]
-	props.free()
 	_check(off.is_empty() and most > 0, "every prop's hull is as big as the prop (up to %d corners)%s" % [most, off])
+	var shrunk := ""
+	var all := 0
+	var fewer := 0
+	for e: Dictionary in c.search():
+		var full := AABB()
+		var cut := AABB()
+		for mesh in props._meshes_of(str(e["id"])):
+			full = _grown(full, mesh)
+			all += mesh.size()
+		for shape in props._shapes_of(str(e["id"]), Vector3.ONE):
+			var points := (shape as ConvexPolygonShape3D).points
+			cut = _grown(cut, points)
+			fewer += points.size()
+		if not full.is_equal_approx(cut):
+			shrunk += " %s(%s, %s)" % [e["id"], full, cut]
+	_check(shrunk.is_empty() and fewer > 0 and fewer < all / 2, "collision hulls keep the prop's box with under half the corners (%d of %d)%s" % [fewer, all, shrunk])
+	props.hull_tolerance = 0.0
+	var kept := 0
+	for e: Dictionary in c.search():
+		for shape in props._shapes_of(str(e["id"]), Vector3.ONE):
+			kept += (shape as ConvexPolygonShape3D).points.size()
+	_check(kept == all, "hull_tolerance 0 keeps every corner (%d)" % kept)
+	props.free()
 
 
 func _grown(box: AABB, points: PackedVector3Array) -> AABB:
