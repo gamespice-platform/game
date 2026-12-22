@@ -6,19 +6,22 @@ extends RefCounted
 const CHANNEL := "game.stats"
 const CVAR := "stats_report"
 const TIMER_NAME := "StatsReportTimer"
+const ACHIEVEMENTS_SERVICE := &"gs_achievements"
+const _HANDLER := &"gs_stats_report_handler"
 
 
-## Registers `stats_report` (default 0) on [param module], plus each name in [param legacy] as an alias that
+## Registers `stats_report` (default 1; `stats_report 0` in a cfg opts out) on [param module], plus each name in [param legacy] as an alias that
 ## moves with it. [param apply] is func(on: bool) -> GSResult for a game that drives its own tracker;
 ## unset, [method apply_default] flips the tracker the module's feed or the registry holds.
 static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedStringArray = PackedStringArray()) -> GSConVar:
 	var flags := GSConVar.FLAG_ARCHIVE | GSConVar.FLAG_NOTIFY
-	var primary := module.add_cvar(CVAR,
-		"0", "File player stats with the backbone (1) or keep them on this server (0); uses the server's own backbone ticket", flags
+	var existing: GSConVar = module.console.find_cvar(CVAR) if module.console != null else null
+	var primary := existing if existing != null else module.add_cvar(CVAR,
+		"1", "File player stats with the backbone (1) or keep them on this server (0); uses the server's own backbone ticket", flags
 	).with_min(0.0).with_max(1.0)
 	var all: Array[GSConVar] = [primary]
 	for old_name: String in legacy:
-		all.append(module.add_cvar(old_name, "0", "Alias of %s" % CVAR, flags).with_min(0.0).with_max(1.0))
+		all.append(module.add_cvar(old_name, "1", "Alias of %s" % CVAR, flags).with_min(0.0).with_max(1.0))
 
 	# Weak refs throughout: the cvar's own signal must not hold the cvar (or the module that owns it) alive.
 	var refs: Array[WeakRef] = []
@@ -45,20 +48,27 @@ static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedS
 		run.call(on)
 	for i in all.size():
 		var idx := i
-		all[i].changed.connect(func(_old: String, new_value: String) -> void:
-			follow.call(refs[idx].get_ref() as GSConVar, new_value))
+		var cv: GSConVar = all[i]
+		# A second bind (a game's own after GSGameModule's) replaces the first, not stacks on it.
+		if cv.has_meta(_HANDLER) and cv.changed.is_connected(cv.get_meta(_HANDLER)):
+			cv.changed.disconnect(cv.get_meta(_HANDLER))
+		var handler := func(_old: String, new_value: String) -> void:
+			follow.call(refs[idx].get_ref() as GSConVar, new_value)
+		cv.changed.connect(handler)
+		cv.set_meta(_HANDLER, handler)
 
-	# A cfg that sets only an old name still turns it on.
+	# On unless a cfg set any of the names to 0.
+	var on_at_boot := true
 	for cv: GSConVar in all:
-		if cv.get_string() != "0" and cv.get_int() != 0:
-			follow.call(null, "1")
-			break
+		on_at_boot = on_at_boot and cv.get_int() != 0
+	follow.call(null, "1" if on_at_boot else "0")
 	return primary
 
 
 ## Turns the backbone report on the module's tracker on or off. The reporter signs with the registered
 ## backbone client's own ticket, so nothing is configured here.
 static func apply_default(module: GSModule, on: bool) -> GSResult:
+	_apply_achievements(on)
 	var tracker: Object = null
 	if module is GSGameModule and (module as GSGameModule).stats_feed != null:
 		tracker = (module as GSGameModule).stats_feed.active_tracker()
@@ -74,7 +84,8 @@ static func apply_default(module: GSModule, on: bool) -> GSResult:
 	var reporter: Object = tracker.get("reporter")
 	if not reporter.call("is_available"):
 		tracker.set("report_to_backbone", false)
-		GSLog.warn(CHANNEL, "stats reporting needs a backbone client with STATS_WRITE; staying off")
+		# Reporting is on by default, so a server with no token is the ordinary case, not a fault.
+		GSLog.info(CHANNEL, "stats reporting needs a backbone client with STATS_WRITE; staying off")
 		return GSResult.fail(GSError.CODE_STATE, "No backbone client to report stats through.")
 
 	tracker.set("report_to_backbone", true)
@@ -89,3 +100,12 @@ static func apply_default(module: GSModule, on: bool) -> GSResult:
 		timer.timeout.connect(func() -> void: tracker.call("flush"))
 		node.add_child(timer)
 	return GSResult.success(true)
+
+
+## The registered achievement tracker follows the same switch, and only with a client to report through.
+static func _apply_achievements(on: bool) -> void:
+	var tracker: Object = GSRegistry.get_service(ACHIEVEMENTS_SERVICE)
+	if tracker == null or not ("report_to_backbone" in tracker):
+		return
+	var reporter: Variant = tracker.get("reporter")
+	tracker.set("report_to_backbone", on and reporter is Object and bool((reporter as Object).call("is_available")))

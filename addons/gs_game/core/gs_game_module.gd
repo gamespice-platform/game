@@ -29,6 +29,7 @@ const _Profiler := preload("res://addons/gs_game/runtime/gs_game_profiler.gd")
 # naming them here would put the three in one script loop, which Godot 4.7 never frees.
 const _WIRING_PATH := "res://addons/gs_game/core/gs_game_module_wiring.gd"
 const _STATS_REPORT_PATH := "res://addons/gs_game/runtime/gs_game_stats_report.gd"
+const _POINTS_PATH := "res://addons/gs_game/runtime/gs_game_points.gd"
 
 ## Seconds a seat may stay loading before it counts as loaded anyway, with a warning.
 @export var load_timeout_sec: float = 30.0
@@ -69,6 +70,9 @@ var stats_feed: GSGameStatsFeed = null
 
 ## Adds the tracker's per-player figures to the Tab board (`st_*`, `lt_*`, `stat_columns`). Null without a roster.
 var stats_board: GSGameStatsBoard = null
+
+## The app points reporter (GameSpice Achievements' GSPointsReporter), or null while events are off.
+var points: Node = null
 
 ## Authoritative ticks since load. The number the bridge is driven with.
 var tick: int = 0
@@ -176,9 +180,15 @@ func bind_movement_cvars(targets: Array = []) -> Array:
 	return _wiring().bind_movement_cvars(self, targets if not targets.is_empty() else _movement_targets())
 
 
-## Registers the family's `stats_report` cvar (default 0) and aliases for a game's old names; see [GSGameStatsReport].
+## Registers the family's `stats_report` cvar (default 1, done for every game at load) and aliases for a game's old names; see [GSGameStatsReport].
 func bind_stats_report(apply: Callable = Callable(), legacy: PackedStringArray = PackedStringArray()) -> GSConVar:
 	return (load(_STATS_REPORT_PATH) as GDScript).bind(self, apply, legacy)
+
+
+## Files one app points event for the player on [param session]. Refused while events are off (no
+## `user://app_points.json` / `GS_POINTS_*`) and for a player the backbone gave no key.
+func report_points(session: GSClientSession, event_key: String, count: int = 1, meta: Dictionary = {}) -> GSResult:
+	return (load(_POINTS_PATH) as GDScript).report(points, session, event_key, count, meta)
 
 
 ## Wires a GSNpcSpawner to `sv_threads_npc` and the `npc_lod*` / `npc_sense_quiet` cvars (all off by default; see [GSGameNpcLod]). Call it once the spawner is in the tree; [param players] returns the positions NPCs measure distance from (default: the spawner's candidates).
@@ -266,6 +276,9 @@ func _module_load() -> GSResult:
 		_Profiler.install_server(_Profiler.add(self))
 	_advertise_avatar_content()
 	_advertise_site_server()
+	if console != null and console.find_cvar("stats_report") == null:
+		var _report := bind_stats_report()
+	points = (load(_POINTS_PATH) as GDScript).attach(self)
 	_follow_hibernation()
 	_attach_board()
 	start_auto_update(server)
@@ -650,6 +663,9 @@ func _build_noblock() -> GSResult:
 ## Everything the sequence built, in the reverse order it was built in: the netcode is what the rest attached to, so freeing it first leaves them calling a freed object.
 func _teardown() -> void:
 	movement_cvars = null
+	if points != null and is_instance_valid(points):
+		points.queue_free()
+	points = null
 	_detach_board()
 	_release_cover_reports()
 

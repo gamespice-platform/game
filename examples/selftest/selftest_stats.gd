@@ -52,23 +52,30 @@ func _test_stats_report() -> void:
 	_section("stats_report is one switch for any game, and an old name follows it")
 
 	var calls: Array = []
-	var cv := _module.bind_stats_report(
-		func(on: bool) -> GSResult:
-			calls.append(on)
-			return GSResult.success(on),
-		PackedStringArray(["old_stats_report"]))
+	var apply := func(on: bool) -> GSResult:
+		calls.append(on)
+		return GSResult.success(on)
+	var cv := _module.bind_stats_report(apply, PackedStringArray(["old_stats_report"]))
 	var old: GSConVar = _module.console.find_cvar("old_stats_report")
-	_check(cv != null and cv.get_string() == "0", "stats_report is off by default")
-	_check(old != null and calls.is_empty(), "the old name is registered and nothing applies at boot")
-	var _r1 := cv.set_value("1")
-	_check(calls == [true] and old.get_string() == "1", "turning it on applies once and moves the old name", str(calls))
-	var _r2 := old.set_value("0")
-	_check(cv.get_string() == "0" and calls == [true, false], "the old name turns the new one off, once", str(calls))
-	var _r3 := cv.set_value("0")
-	_check(calls.size() == 2, "setting the value it already has applies nothing")
+	_check(cv != null and cv.get_string() == "1", "stats_report is on by default")
+	_check(old != null and calls == [true], "the old name is registered and the default applies once at boot", str(calls))
+	var _r1 := cv.set_value("0")
+	_check(calls == [true, false] and old.get_string() == "0", "stats_report 0 opts out once and moves the old name", str(calls))
+	var _r2 := old.set_value("1")
+	_check(cv.get_string() == "1" and calls == [true, false, true], "the old name turns the new one on, once", str(calls))
+	var _r3 := cv.set_value("1")
+	_check(calls.size() == 3, "setting the value it already has applies nothing")
+	calls.clear()
+	var again := _module.bind_stats_report(apply, PackedStringArray(["old_stats_report"]))
+	var _r4 := again.set_value("0")
+	_check(again == cv and calls == [true, false], "a second bind replaces the first handler", str(calls))
 	var res := GSGameStatsReport.apply_default(_module, true)
 	_check(not res.ok, "the default apply refuses, not crashes, with no real tracker")
+	_check(_module.points == null, "with no app id or key there is no points reporter")
+	_check(not _module.report_points(null, "probe").ok, "and a points event is refused")
 
+	# `again` is the test's own second reference to cv.
+	again = null
 	# A signal connection that captures its own cvar is a cycle that shows as "leaked objects at exit".
 	var plain := _module.add_cvar("plain_ref_probe", "0")
 	_check(cv.get_reference_count() == plain.get_reference_count() and old.get_reference_count() == plain.get_reference_count(),
