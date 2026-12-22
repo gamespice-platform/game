@@ -542,7 +542,7 @@ func _coverage_png(id: String, samples: PackedVector3Array, spawns: Array[Vector
 	for p in samples:
 		box = box.expand(p)
 	# Always this full square: gpu.sh drops a shot's whole result when a PNG is under 2 KB, and a cropped map of a few samples
-	# was (2036 bytes, 2026-12-21). Deflate shrinks at most 1032:1, so 3 MB of pixels is never under 3 KB.
+	# was (2036 bytes). Deflate shrinks at most 1032:1, so 3 MB of pixels is never under 3 KB.
 	var side := 1024
 	var px := (side - 8) / maxf(1.0, maxf(box.size.x, box.size.z))
 	var left := int((side - box.size.x * px) * 0.5)

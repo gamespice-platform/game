@@ -1,10 +1,9 @@
 class_name GSGameWorkbenchRemote
 extends RefCounted
 
-## The server half of the remote workbench: an admin's client edits profiles on a running server.
-##
-## In hosted solo the client that started this process proves it with [member owner_proof] and needs neither the switch nor an account. Everybody else:
-## every request is checked on the server, in this order: switched on (`sv_workbench_remote`), a known identity (a guest is never an admin), size, rate, then the flag the op needs, held now (so a revoked admin is refused on the next edit). Only then does [member api] see it, as the actor `remote:<uid>`, and the api's own permit asks [method permit_actor] again. A refusal is a WARN with the uid; an applied edit is an INFO audit line with old and new.
+## The server half of the remote workbench: an admin's client edits profiles on a running server. In hosted solo the client that started this process proves it with [member owner_proof] and needs neither the switch nor an account.
+## Everybody else is checked on the server on every request, in this order: switched on (`sv_workbench_remote`), a known identity (a guest is never an admin), size, rate, then the flag the op needs, held now (so a revoked admin is refused on the next edit).
+## Only then does [member api] see it, as the actor `remote:<uid>`, and the api's own permit asks [method permit_actor] again. A refusal is a WARN with the uid; an applied edit is an INFO audit line with old and new.
 
 const CHANNEL := "game.workbench"
 const NET_META := &"gs_workbench_remote"

@@ -1,11 +1,9 @@
 class_name GSGameMapLayerProps
 extends Node3D
 
-## Draws and collides the props of a [GSGameMapLayer], following its edits.
+## Draws and collides the props of a [GSGameMapLayer], following its edits. A layer of more than [member at_once] props is built a cell at a time, [member frame_ms] of each frame, so opening it does not stall one frame; its later cells are not solid until built ([method flush] finishes at once).
 ##
-## A layer of more than [member at_once] props is built a cell at a time, [member frame_ms] of each frame, so opening it does not stall one frame; its later cells are not solid until they are built. [method flush] finishes at once.
-##
-## Props are grouped in cells of [member cell] metres. A cell is one drawn group (merged by GameSpice Map's GSMapPropBatch when it is installed) and one static body with a shape per prop. A changed prop swaps its own shape and redraws only its cells, once a frame however many edits arrived.
+## Props are grouped in cells of [member cell] metres: one drawn group (merged by GameSpice Map's GSMapPropBatch when installed) and one static body with a shape per prop. A changed prop swaps its own shape and redraws only its cells, once a frame however many edits arrived.
 
 const CHANNEL := "game.map_layer"
 const BATCHER := "res://addons/gs_map/bsp/gs_map_prop_batch.gd"

@@ -358,6 +358,9 @@ func _replaced(tab_id: String) -> bool:
 func _open_shell(cam: Camera3D, edit_ray: Callable, map_id: String, flat: bool) -> void:
 	if shell != null:
 		return
+	# F9 with the pause menu open left the menu over the editor and the mouse captured.
+	if is_inside_tree():
+		get_tree().call_group(&"gs_menu", &"close_all")
 	shell = Shell.new()
 	shell.camera = cam
 	shell.ray_fn = edit_ray

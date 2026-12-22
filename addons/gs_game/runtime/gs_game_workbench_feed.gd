@@ -1,8 +1,6 @@
 extends RefCounted
-## What the workbench panel's Players and Match pages show, and the refusals it says on screen.
-##
-## The rows come from whoever owns the match: this process (local panel), or the server over the remote workbench's op
-## "feed", which gives only what the asking admin's flags let them act on. One of these lives with one panel.
+## What the workbench panel's Players and Match pages show, and the refusals it says on screen. One of these lives with one panel.
+## The rows come from whoever owns the match: this process (local panel), or the server over the remote workbench's op "feed", which gives only what the asking admin's flags let them act on.
 
 ## UTF-8 bytes of rows in one reply, under [constant GSGameWorkbenchMessage.MAX_TEXT].
 const _World := preload("res://addons/gs_game/runtime/gs_game_workbench_world.gd")

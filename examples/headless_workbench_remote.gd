@@ -226,7 +226,7 @@ func _panel_phase(client: GSGameWorkbenchRemoteClient) -> void:
 	_notice_phase(wb)
 
 
-## A refused key is never silent: the client puts the workbench's and the map editor's reason on screen (the owner's "F9 does nothing", 2026-12-21).
+## A refused key is never silent: the client puts the workbench's and the map editor's reason on screen.
 func _notice_phase(wb: GSGameWorkbench) -> void:
 	var said: Array = []
 	var gc := GSGameClient.new()

@@ -764,21 +764,22 @@ func _exit_tree() -> void:
 
 
 func describe_lines() -> PackedStringArray:
-	return PackedStringArray([
-		"workbench   panel %s, http %s" % ["ready" if overlay != null else "off", "on" if running_http else "off"],
-	])
+	return PackedStringArray(["workbench   panel %s, http %s" % ["ready" if overlay != null else "off", "on" if running_http else "off"]])
 
 
 ## Hosts [param wb] on [param c]: its window is a menu overlay and the console gets `workbench`.
 static func host_on(c: Node, wb: Node) -> void:
 	if wb.get_parent() == null:
 		c.add_child(wb)
+	# Taken now: a client that lends its own menu and console for this call takes them back after it.
+	var menu: Variant = c.menu
+	var talkers: Array = [c.chat, c.console]
 	var mount := func(panel: Variant) -> void:
-		if panel is Control and c.menu != null and c.menu.has_method(&"add_overlay"):
-			c.menu.call(&"add_overlay", panel)
+		if panel is Control and menu != null and is_instance_valid(menu) and menu.has_method(&"add_overlay"):
+			menu.call(&"add_overlay", panel)
 	mount.call(wb.get(&"overlay"))
 	wb.set(&"typing_fn", func() -> bool:
-		for node: Variant in [c.chat, c.console]:
+		for node: Variant in talkers:
 			if node != null and is_instance_valid(node):
 				var n: Object = node
 				if n.has_method(&"is_typing") and bool(n.call(&"is_typing")):
@@ -788,8 +789,10 @@ static func host_on(c: Node, wb: Node) -> void:
 		return false)
 	wb.connect(&"panel_built", mount)
 	wb.connect(&"open_changed", func(open: bool) -> void:
-		if open and c.menu != null and is_instance_valid(c.menu) and c.menu.has_method(&"overlay_opened"):
-			c.menu.call(&"overlay_opened"))
+		if open and menu != null and is_instance_valid(menu) and menu.has_method(&"overlay_opened"):
+			menu.call(&"overlay_opened")
+		elif open:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE)
 	if c.console != null and is_instance_valid(c.console) and ResourceLoader.exists(c.LOCAL_SCRIPT):
 		var local: Object = (load(c.LOCAL_SCRIPT) as GDScript).new()
 		local.call(&"add_command", &"workbench", "Tuning panel: workbench [open|close|toggle|export|import <folder or zip>|http]", Callable(wb, &"console_command"))

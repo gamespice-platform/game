@@ -1,15 +1,8 @@
 extends RefCounted
 
-## What the workbench's Players and Match pages read from a game that gives no [code]players_fn[/code] or
-## [code]maps_fn[/code]. The match is found from where the workbench hangs (or the netcode it serves): the first node,
-## walking up, whose [code]game[/code] or [code]world[/code] (or itself) is a match. Everything here is duck-typed:
-##
-## Players: [code]workbench_players() -> Array[/code] of rows, else [code]players[/code] (id -> object), else
-## [code]drivers[/code], else [code]players()[/code]. A bot has [code]is_bot[/code], or its id is in the
-## [code]bot_ids()[/code] of the match, the host node or the host's [code]bridge[/code].
-## Maps: [code]workbench_maps() -> {maps, current}[/code] with [code]workbench_change_map(id: String) -> GSResult[/code],
-## else [code]change_map_now[/code] (map_doc), [code]change_course_now[/code] (course_doc), [code]change_house[/code]
-## (houses) or [code]set_mountain[/code] (mountain_rows).
+## What the workbench's Players and Match pages read from a game that gives no [code]players_fn[/code] or [code]maps_fn[/code]. The match is the first node, walking up from where the workbench hangs (or the netcode it serves), whose [code]game[/code] or [code]world[/code] (or itself) is a match; everything is duck-typed.
+## Players: [code]workbench_players() -> Array[/code] of rows, else [code]players[/code] (id -> object), else [code]drivers[/code], else [code]players()[/code]. A bot has [code]is_bot[/code], or its id is in the [code]bot_ids()[/code] of the match, the host node or the host's [code]bridge[/code].
+## Maps: [code]workbench_maps() -> {maps, current}[/code] with [code]workbench_change_map(id: String) -> GSResult[/code], else [code]change_map_now[/code] (map_doc), [code]change_course_now[/code] (course_doc), [code]change_house[/code] (houses) or [code]set_mountain[/code] (mountain_rows).
 
 
 ## [host, match] from the first of [param starts] that leads to one; [null, null] when none does.
