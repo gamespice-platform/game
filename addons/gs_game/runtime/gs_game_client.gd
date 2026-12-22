@@ -322,6 +322,8 @@ func _ready() -> void:
 	if not get_tree().node_added.is_connected(_on_node_added_quality):
 		get_tree().node_added.connect(_on_node_added_quality)
 	_blocked = is_input_blocked()
+	# Here too, not only in setup(): a game that uses the client for its gate alone still opens modals.
+	_wire_pointer_modals()
 	GSGamePageGuard.install(self)
 	_Life.warm_boot(self)
 

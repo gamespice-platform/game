@@ -92,8 +92,9 @@ func _ready() -> void:
 		_mode_before = Input.mouse_mode
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		pointer_mode_changed.emit(true)
+		# Open on the cursor, so the panels are there to pick from.
 		if not model.flat:
-			set_looking(true)
+			say("right-click the view to walk; pick an item to place it")
 
 
 ## Escape is the editor's while it is open: gs-menu asks this so a freed pointer or Escape does not open the pause menu over it.
@@ -436,6 +437,8 @@ func set_looking(on: bool) -> void:
 func _show_mode() -> void:
 	for dock in _docks:
 		dock.visible = not looking
+	# A full-rect STOP control eats captured mouse motion, so the walking player could not look around.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE if looking else Control.MOUSE_FILTER_STOP
 	if gizmo != null:
 		gizmo.crosshair = looking
 		gizmo.queue_redraw()

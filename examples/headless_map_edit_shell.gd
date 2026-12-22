@@ -2,7 +2,7 @@ extends Node
 
 ## The map editor window (gs_game_map_edit_shell.gd) over a provider that lives only here: tabs, list filters, picking, handles, grid snap, multi-select, one undo step per action, properties, files and keys. The last check reads the editor's own sources and fails on a colour that is not a theme token.
 
-const CHECKS := 56
+const CHECKS := 60
 const Shell := preload("res://addons/gs_game/runtime/gs_game_map_edit_shell.gd")
 const Provider := preload("res://addons/gs_game/runtime/gs_game_map_edit_provider.gd")
 const Look := preload("res://addons/gs_game/runtime/gs_game_map_edit_look.gd")
@@ -176,11 +176,23 @@ func _run() -> void:
 	var pointer: Array[bool] = []
 	shell.pointer_mode_changed.connect(func(on: bool) -> void: pointer.append(on))
 	shell.model.offers.append({"id": "later", "title": "Later"})
+	var client := GSGameClient.new()
+	client.capture_pointer = false
+	client.use_gate = false
+	add_child(client)
 	add_child(shell)
 	var boxes := Boxes.new()
 	shell.model.add(boxes, {"map_id": "test_map"})
 	await get_tree().process_frame
-	_check(pointer == [true, false] and shell.looking and shell.is_in_group(&"gs_pointer_modal"), "the window takes the pointer, then opens in aim mode with the player free")
+	_check(pointer == [true] and not shell.looking and shell.list_dock.visible and shell.is_in_group(&"gs_pointer_modal"), "the window opens on the cursor with its panels")
+	_check(client.is_input_blocked(), "a client that was never set up still holds the player for it")
+	shell.set_looking(true)
+	_check(shell.mouse_filter == Control.MOUSE_FILTER_IGNORE and not client.is_input_blocked(), "walking passes the mouse through and gives the player back")
+	shell.set_flying(true)
+	_check(client.is_input_blocked(), "flying holds the player")
+	shell.set_flying(false)
+	shell.set_looking(false)
+	_check(shell.mouse_filter == Control.MOUSE_FILTER_STOP, "the cursor takes the mouse back")
 	_tabs(shell, boxes)
 	_list(shell)
 	_select(shell, cam)
@@ -191,6 +203,7 @@ func _run() -> void:
 	_look(shell)
 	await _aim(shell, boxes)
 	shell.queue_free()
+	client.queue_free()
 	await get_tree().process_frame
 	await _mode(world, cam)
 	_colours()
@@ -350,6 +363,7 @@ func _drags(shell: Shell, boxes: Boxes, cam: Camera3D) -> void:
 
 func _keys(shell: Shell, boxes: Boxes) -> void:
 	var m := shell.model
+	shell.set_looking(true)
 	m.select(PackedStringArray(["a"]))
 	shell.take_key(_key(KEY_RIGHT))
 	_check(is_equal_approx(_pos(boxes, "a").x, m.grid), "an arrow moves one grid step")
