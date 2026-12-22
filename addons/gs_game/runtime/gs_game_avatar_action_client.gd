@@ -55,6 +55,11 @@ var _ask_wait := 0.0
 var _ask_gap := 1.0
 var _scenes: Dictionary = {}
 var _fetching: Dictionary = {}
+## Seconds an upload waits for its file (or for the loadout that names it) before it is let go.
+const WAIT_SEC := 20.0
+## peer id -> [id, loop, elapsed, msec when asked]: the upload to play on them once its clip is here. Without it the
+## first play of every upload was lost to its own download.
+var _waiting: Dictionary = {}
 ## peer id -> the wearable ids the server said they wear, and what is hung on which figure.
 var worn: Dictionary = {}
 var _wearers: Dictionary = {}
@@ -208,6 +213,7 @@ func _on_peer(message: GSNetMessage) -> void:
 		_learn(m.actor)
 		return
 	var _u := userids.erase(m.actor)
+	var _q := _waiting.erase(m.actor)
 	_learn(m.actor)
 
 
@@ -271,6 +277,7 @@ func _on_loadout(message: GSNetMessage) -> void:
 	for e: Dictionary in m.entries:
 		if String(e.get("clip", "")) != "":
 			fetch_clip(e)
+	_play_waiting(m.actor)
 
 
 ## Makes the local keys play what the server says is equipped, keeping the rows [member input] has
@@ -327,6 +334,9 @@ func _fetch_clip(entry: Dictionary) -> void:
 				var _w := wear(peer)
 		else:
 			_scenes[id] = (res as GSResult).value
+			for peer: int in _waiting.keys():
+				if _waiting[peer][0] == id:
+					_play_waiting(peer)
 	else:
 		GSLog.debug(CHANNEL, "clip not fetched", {"id": id,
 			"why": (res as GSResult).error.message if res is GSResult and not (res as GSResult).ok else "no scene"})
@@ -345,7 +355,20 @@ func has_clip(id: String) -> bool:
 	return not id.contains("/") or _scenes.has(id)
 
 
+## Plays what [param peer_id] waits for as far in as it would be by now; one that is over by then draws nothing.
+func _play_waiting(peer_id: int) -> void:
+	if not _waiting.has(peer_id):
+		return
+	var asked: Array = _waiting[peer_id]
+	var waited := float(Time.get_ticks_msec() - int(asked[3])) / 1000.0
+	if waited > WAIT_SEC:
+		var _w := _waiting.erase(peer_id)
+		return
+	_play(peer_id, asked[0], asked[1], float(asked[2]) + waited)
+
+
 func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
+	var _w := _waiting.erase(peer_id)  # the newest action is the one to see
 	if userids.has(peer_id):
 		_learn(peer_id)  # a bridge rebuilt or cleared since it was told
 	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
@@ -353,11 +376,15 @@ func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
 		return
 	if bool(figure.call(&"play_action", StringName(id), loop, elapsed)):
 		return
-	var entry := entry_of(peer_id, id)
-	if entry.is_empty() or String(entry.get("clip", "")) == "" or not figure.has_method(&"add_action_scene"):
+	if not id.contains("/") or not figure.has_method(&"add_action_scene"):
 		return
-	if not _scenes.has(id):
-		var _f := fetch_clip(entry)
+	var entry := entry_of(peer_id, id)
+	if entry.is_empty() or not _scenes.has(id):
+		_waiting[peer_id] = [id, loop, elapsed, Time.get_ticks_msec()]
+		if String(entry.get("clip", "")) != "":
+			var _f := fetch_clip(entry)
+		return
+	if String(entry.get("clip", "")) == "":
 		return
 	var added: Variant = figure.call(&"add_action_scene", StringName(id), _scenes[id], String(entry["clip"]), bool(entry["loop"]))
 	if added is GSResult and (added as GSResult).ok:

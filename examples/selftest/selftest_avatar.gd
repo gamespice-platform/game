@@ -383,6 +383,7 @@ func _test_avatar_loadout_client() -> void:
 	deliver.call(start)
 	var fig: FakeActionFigure = figures[7]
 	_check(fig.added.size() == 1 and fig.added[0][2] == "Hop" and fig.played.size() == 1 and fig.played[0][0] == "action/9/1", "another player's upload plays on their figure", str(fig.added))
+	await _upload_waits(client, figures, deliver)
 	lm.entries = []
 	deliver.call(lm)
 	_check(not client.loadouts.has(7), "an empty loadout forgets them")
@@ -413,6 +414,28 @@ func _test_avatar_loadout_client() -> void:
 	server_net.free()
 	await _own_actions()
 	_done()
+
+
+## An upload played before its file, or before the loadout naming it, is here plays when it comes, unless something newer did.
+func _upload_waits(client: GSGameAvatarActionClient, figures: Dictionary, deliver: Callable) -> void:
+	var told := GSGameAvatarLoadoutMessage.new()
+	var act := GSGameAvatarActionMessage.new()
+	for peer: int in [8, 10]:
+		figures[peer] = FakeActionFigure.new()
+		act.actor = peer
+		act.id = "action/%d/1" % peer
+		told.actor = peer
+		told.entries = [{"id": act.id, "kind": 0, "loop": false, "clip": "Hop"}]
+		deliver.call(act)
+		deliver.call(told)
+	act.id = "wave"
+	deliver.call(act)
+	var fig: FakeActionFigure = figures[8]
+	var early := fig.played.size()
+	for i in 4:
+		await get_tree().process_frame
+	_check(early == 0 and fig.played.size() == 1 and fig.played[0][0] == "action/8/1", "an upload played before its file is here plays once it is", str(fig.played))
+	_check(figures[10].played.size() == 1 and figures[10].played[0][0] == "wave", "a newer gesture is not undone by a late file", str(figures[10].played))
 
 
 ## A client's bridge: nobody called add_player, so its maps start empty.

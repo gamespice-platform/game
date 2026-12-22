@@ -195,7 +195,7 @@ func _finish() -> void:
 		var seen_others: Array = _seen.keys().filter(func(p: int) -> bool: return p != _net.local_peer_id)
 		var a: int = seen_others[0] if seen_others.size() == 1 else 0
 		var ids: Array = _seen.get(a, []).map(func(e: Dictionary) -> String: return e["id"])
-		_check(a > 0 and ids.has("dance") and not ids.has("cheer") and ids.size() == 10,
+		_check(a > 0 and ids == ["dance"],  # the kinds answered empty stay empty
 			"the late joiner heard a's loadout, read before it joined (%s)" % [ids])
 		_check(_seen.has(_net.local_peer_id), "and its own, as the server read it")
 		_check(a > 0 and not _client.loadouts.has(a), "a's loadout was forgotten once a left")
