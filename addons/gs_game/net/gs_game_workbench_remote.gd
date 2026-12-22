@@ -53,6 +53,8 @@ static func serve(net: GSNetManager, wb_api: RefCounted = null) -> GSResult:
 	var made := GSGameWorkbenchMessage.register(net)
 	if not made.ok:
 		return made
+	# The server's end of the map layer, for a game without GSGameNetcode; it opens a map when told to.
+	var _layers := GSGameMapLayers.attach(net)
 	var remote := GSGameWorkbenchRemote.new()
 	remote._net = net
 	remote.api = wb_api

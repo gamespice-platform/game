@@ -39,6 +39,8 @@ static func attach(net: GSNetManager) -> GSGameWorkbenchRemoteClient:
 	var made := GSGameWorkbenchMessage.register(net)
 	if not made.ok:
 		return null
+	# Every game's client comes through here before its seal, so this wires the map layer for all of them.
+	var _layers := GSGameMapLayers.attach(net)
 	var c := GSGameWorkbenchRemoteClient.new()
 	c._net = net
 	var _on := net.messages.on(GSGameWorkbenchMessage.NAME, c._on_message)

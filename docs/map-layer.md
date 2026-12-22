@@ -6,7 +6,7 @@ Order of precedence: the base map, then the layer, then the F9 profile overrides
 
 | Class | What it is |
 |---|---|
-| `GSGameMapLayers` (runtime) | The node on each end: open, save, import, export, sync. `GSGameNetcode` attaches the server's and `GSGameModule.report_map` opens it. |
+| `GSGameMapLayers` (runtime) | The node on each end: open, save, import, export, sync. `GSGameModule.report_map` opens the server's. |
 | `GSGameMapLayer` (core) | The document and the editing calls. |
 | `GSGamePropCatalogue` (core) | The props an editor can place: every model under `res://addons/gs_map/props`, plus folders a game adds. |
 | `GSGameMapLayerProps` (runtime) | Draws the props in batches per 64 m cell and gives them collision. |
@@ -32,8 +32,8 @@ layers.save()
 
 ## Wiring a game
 
-1. Client: `GSGameMapLayers.attach(net)` before the manager's `messages.seal()`. An old client without it still connects and sees no layer.
-2. Server: call `report_map(map_id)` on each map load, which most games already do.
+1. Attach: nothing to do in a game that calls `GSGameWorkbenchRemoteClient.attach` on the client and `GSGameWorkbenchRemote.serve` (or uses `GSGameNetcode`) on the server, both before `messages.seal()`; all of them attach the layer. Another game calls `GSGameMapLayers.attach(net)` itself. An old client without it still connects and sees no layer.
+2. Open: `GSGameModule.report_map(map_id)` does it. A game with its own module calls `open(map_id)` on `GSGameMapLayers.of(net)` on each map load.
 3. Converted maps: `GSGameMapLayers.patch_world(world, map_id)` on the world dictionary before the game builds control points, volumes and entities from it.
 4. Player spawns: `GSGameMapEditSpawns.sites` already includes the layer's. A game with its own list, weapon spawns and zones read `layer.table("spawns" | "weapons" | "zones")`, which are the shapes GameSpice Spawn's `GSSpawnOverrides`, `GSWeaponSpawnOverrides` and `GSZoneOverrides` take.
 5. A game that runs in its own world sets `world_fn` to the node the props go under.
