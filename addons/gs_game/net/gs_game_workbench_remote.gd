@@ -34,6 +34,8 @@ var max_bytes: int = 4096
 var kind_flags: Dictionary = {}
 ## The admin action table ([GSGameAdminActions]); null leaves op "action" refused.
 var actions: GSGameAdminActions = null
+## func() -> {players, maps, current}: the match, for op "feed" (the panel's Players and Match pages); unset refuses it.
+var feed_fn: Callable = Callable()
 var limiter := GSRateLimiter.new(4.0, 8.0)
 ## Milliseconds; replaced by a suite.
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
@@ -208,6 +210,8 @@ func _serve_request(peer: int, text: String) -> GSResult:
 	var op := str(req.get("op", ""))
 	if op == "action":
 		return _serve_action(peer, uid, req)
+	if op == "feed":
+		return _serve_feed(peer, uid, req)
 	var flag := _flag_for(op)
 	var kind_flag := str(kind_flags.get(str(req.get("kind", "")), ""))
 	if not kind_flag.is_empty() and op != "list" and not _held(uid, kind_flag):
@@ -237,6 +241,16 @@ func _serve_action(peer: int, uid: String, req: Dictionary) -> GSResult:
 	if not res.ok and res.code() == GSError.CODE_FORBIDDEN:
 		return _refuse(peer, uid, res.error.message, "no flag", {"op": "action", "action": id})
 	return res
+
+
+## Op "feed": {"op": "feed", "from": 0} pages the players and maps this uid's flags let them act on.
+func _serve_feed(peer: int, uid: String, req: Dictionary) -> GSResult:
+	if not feed_fn.is_valid():
+		return GSResult.fail(GSError.CODE_STATE, "no match feed on this server")
+	var held := func(flag: String) -> bool: return _held(uid, flag)
+	if flags_of(uid).is_empty() and not (held.call("kick") or held.call("ban") or held.call("changemap")):
+		return _refuse(peer, uid, "needs an admin flag", "no flag", {"op": "feed"})
+	return GSResult.success(preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd").page(feed_fn.call(), held, int(req.get("from", 0))))
 
 
 func _refuse(peer: int, uid: String, why: String, tag: String, extra: Dictionary = {}) -> GSResult:

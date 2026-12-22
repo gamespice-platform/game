@@ -62,6 +62,24 @@ The session that sent the secret holds every flag until it ends. It needs no acc
 
 `workbench export` (or the panel's button) writes a folder and a zip with every value that differs from the shipped defaults, including those saved in earlier sessions when the files are the player's own. `workbench import <folder or zip>` applies it and saves it: on the target server's console (needs `root`), or from the client of an admin there. Covered is whatever is a profile set: tuning, player spawns, weapon spawns, and zones and flag stands as far as the game lets them be edited and reads them. Cvars are listed in the export but not imported. `edits.json` of Shift+F9 is a different format and is not read here.
 
+## The Players and Match pages (API level 89)
+
+The panel's Players and Match pages are fed by the host: a local panel from this process, a remote admin's from the server (op `feed`, paged under the wire cap). A remote refusal is shown on the panel.
+
+| Sent to a remote admin | Needs |
+| --- | --- |
+| all players | `kick` or `ban` |
+| bots only | `cvar` |
+| maps and the current map | `changemap` |
+
+| Source | Default | Override |
+| --- | --- | --- |
+| Players | a `GSServer`'s playing sessions | `players_fn` () -> Array of `{id, name, sub, tags, ping, bot}` |
+| Solo players, and bots beside sessions | none (`GSGameAdminActions.solo_wiring` sets the world's roster) | `solo_players_fn` |
+| Maps | the `map` command's completer and `GSGameManager.current_map()`; with no `map` command, the games | `maps_fn` () -> `{maps, current}` |
+
+A game whose own `map` command has no completer gets an empty list until it sets `maps_fn`. A change of map runs `map <id>` where that command exists, else `changelevel`.
+
 ### Wiring a game
 
 1. Server: make the workbench and the bridge's `ensure_runtime()` runtime before the netcode, call `GSGameWorkbenchRemote.serve(net)` and attach a `GSNetProfileLink` to that runtime (`peer_joined` for each ready peer, `release` on unload), all before the seal; after the seal call `wb.serve_remote(net)`. If the link drops sends to a peer that is not ready yet, call `GSGameWorkbenchRemote.of(net).peer_ready(peer)` when it is, or the answer to its first `ask()` is lost.

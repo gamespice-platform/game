@@ -6,6 +6,7 @@ extends Node
 ## `workbench.enabled: true` in cfg/server.yml. Everything is reached by path. Use: `add_set`, `add_child`, `start`.
 
 const CHANNEL := "game.workbench"
+const _Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 const OVERLAY_SCRIPT := "res://addons/gs_workbench/gs_workbench_overlay.gd"
 const HTTP_SCRIPT := "res://addons/gs_workbench/gs_workbench_http.gd"
@@ -99,6 +100,15 @@ var restart_round_fn: Callable = Callable()
 ## Admin actions a game does itself when it has no server console (solo): id -> Callable(args) -> GSResult, ids as in [GSGameAdminActions]
 ## (`bot_add`, `bot_remove`, `bot_clear` from [method GSGameAdminActions.bot_handlers], `changemap`, ...). Set before [method start]; ignored once a server console exists.
 var solo_handlers: Dictionary = {}
+
+## The panel's Players page: Callable() -> Array of {id, name, sub, tags, ping, bot}. Unset lists the server's players, plus [member solo_players_fn].
+var players_fn: Callable = Callable()
+## The panel's Match page: Callable() -> {maps: Array of ids or {id, label, hint}, current: String}. Unset asks the server's `map` command (or its games).
+var maps_fn: Callable = Callable()
+## The game's own roster when there is no server session for it (solo, bots); [method GSGameAdminActions.solo_wiring] sets it.
+var solo_players_fn: Callable = Callable()
+## Keeps the open panel's pages current and says remote refusals on it.
+var _feed: RefCounted = null
 
 ## Who the server console's `workbench` command acts as; permitted only while that command runs.
 const SERVER_ACTOR := "server-console"
@@ -294,6 +304,7 @@ func serve_remote(net: GSNetManager) -> GSGameWorkbenchRemote:
 	remote.api = api
 	remote.kind_flags = kind_flags
 	remote.actions = actions
+	remote.feed_fn = feed_data
 	remote.bind_server(GSRegistry.get_node_service(GSServer.SERVICE))
 	remote_server = remote
 	return remote
@@ -325,6 +336,9 @@ func _drop_panel() -> void:
 		_canvas.queue_free()
 	_canvas = null
 	overlay = null
+	if _feed != null:
+		_feed.call(&"detach")
+		_feed = null
 	if was_open:
 		open_changed.emit(false)
 
@@ -344,6 +358,10 @@ func _build_panel(actor: String = LOCAL_ACTOR) -> void:
 	add_child(_canvas)
 	_canvas.add_child(overlay)
 	overlay.connect(&"closed", func() -> void: open_changed.emit(false))
+	if actor != GSGameWorkbenchRemoteClient.ACTOR:
+		_feed = _Feed.local(overlay, feed_data)
+	elif remote_client != null:
+		_feed = _Feed.remote(overlay, remote_client)
 	_attach_actions(actor)
 	GSLog.info(CHANNEL, "workbench panel ready", {"action": String(toggle_action)})
 	panel_built.emit(overlay)
@@ -354,24 +372,8 @@ func _attach_actions(actor: String) -> void:
 	if overlay == null or not overlay.has_method(&"add_actions"):
 		return
 	if actor == GSGameWorkbenchRemoteClient.ACTOR:
-		if remote_client == null:
-			return
-		var client := remote_client
-		var state := {"list": client.request({"op": "action", "id": ""})}
-		var pending := {}
-		client.replied.connect(func(seq: int, reply: Dictionary) -> void:
-			if overlay == null or not is_instance_valid(overlay):
-				return
-			if seq == int(state["list"]) and bool(reply.get("ok", false)):
-				overlay.call(&"add_actions", reply.get("value", []), func(id: String, args: Dictionary) -> Variant:
-					pending[client.request({"op": "action", "id": id, "args": args})] = id
-					return null)
-			elif pending.has(seq):
-				pending.erase(seq)
-				var ok := bool(reply.get("ok", false))
-				overlay.call(&"show_action_result", str(reply.get("value", "done")) if ok else str((reply.get("error", {}) as Dictionary).get("message", "refused")), not ok)
-				# The rows that depend on state (the web interface switch, bots) are asked for again.
-				state["list"] = client.request({"op": "action", "id": ""}))
+		if remote_client != null:
+			_feed.call(&"actions")
 		return
 	var rows := action_rows(actor)
 	if not rows.is_empty():
@@ -380,6 +382,8 @@ func _attach_actions(actor: String) -> void:
 			var res: Variant = run_action(id, args, actor)
 			# The rows that depend on state (the web interface switch) change with the action.
 			overlay.call_deferred(&"add_actions", action_rows(actor), holder["run"])
+			if _feed != null:
+				_feed.call_deferred(&"refresh")
 			return res
 		overlay.call(&"add_actions", rows, holder["run"])
 
@@ -513,9 +517,19 @@ func _make_token(path: String) -> GSResult:
 	return wrote
 
 
+## What this process's match shows on the panel: {players, maps, current}.
+func feed_data() -> Dictionary:
+	var server := GSRegistry.get_node_service(GSServer.SERVICE) as GSServer
+	var maps: Dictionary = maps_fn.call() if maps_fn.is_valid() else _Feed.server_maps(server)
+	return {"players": players_fn.call() if players_fn.is_valid() else _Feed.server_players(server, solo_players_fn),
+		"maps": maps.get("maps", []), "current": str(maps.get("current", ""))}
+
+
 func _process(delta: float) -> void:
 	if remote_server != null:
 		remote_server.poll()
+	if _feed != null and is_open():
+		_feed.call(&"tick", delta)
 	if running_http and http != null:
 		http.call("poll")
 
@@ -696,6 +710,8 @@ func open() -> void:
 	if overlay == null:
 		return
 	overlay.call("open")
+	if _feed != null:
+		_feed.call(&"refresh")
 	open_changed.emit(true)
 
 

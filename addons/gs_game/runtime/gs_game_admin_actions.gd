@@ -116,6 +116,8 @@ static func roster_bot_handlers(world: Object, first_session: int, name_fn: Call
 ## The whole solo wiring of a round-based game on [param wb]: [method roster_bot_handlers] as its `solo_handlers`, and a restart that calls `world.start()`. [param wb] is a [GSGameWorkbench]; the game replaces its own copy of this with one call.
 static func solo_wiring(wb: Object, world: Object, first_session: int, name_fn: Callable) -> void:
 	wb.set("solo_handlers", roster_bot_handlers(world, first_session, name_fn))
+	wb.set("solo_players_fn", func() -> Array:
+		return preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd").roster_rows(world))
 	wb.set("restart_round_fn", func(_args: Variant) -> GSResult:
 		world.call("start")
 		return GSResult.success("round restarted"))
@@ -144,7 +146,8 @@ func _dispatch(id: String, args: Dictionary, row: Dictionary) -> GSResult:
 		"ban":
 			return _line("ban %s %s %s" % [_q(args["target"]), args["duration"] if not str(args["duration"]).is_empty() else "0", args["reason"]], row)
 		"changemap":
-			return _line("changelevel %s" % _q(args["map"]), row)
+			# `map` changes the map within the game; a server without it changes games.
+			return _line("%s %s" % ["map" if console.find_command("map") != null else "changelevel", _q(args["map"])], row)
 	return (handlers[id] as Callable).call(args)
 
 

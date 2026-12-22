@@ -2,7 +2,7 @@ extends Node
 
 ## The remote workbench: an unauthenticated or unauthorised peer is refused before the api sees a request, an admin's edit is applied, audited and replicated, and a revoked flag closes the panel.
 
-const CHECKS := 68
+const CHECKS := 86
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 
 var _passed := 0
@@ -161,6 +161,9 @@ func _run() -> void:
 	_panel_phase(_client_phase(net, remote, api, flags, clock))
 	_real_api(remote, flags, clock, enabled)
 	_host_phase()
+	_feed_phase()
+	_feed_remote_phase()
+	_changemap_phase()
 	await _pace_phase()
 	_finish()
 
@@ -382,6 +385,170 @@ func _host_phase() -> void:
 	client.ask()
 	sessions.erase(5)
 	_check(not remote.permit_actor("remote:" + GSGameWorkbenchRemote.OWNER_UID, "root"), "the actor holds nothing once the host has left")
+
+
+## Stands in for the overlay's Players and Match pages.
+class FakePanel:
+	extends Control
+	var players: Array = []
+	var maps: Array = []
+	var current := ""
+	var sets := 0
+	var said: Array = []
+	var actions: Array = []
+	var run := Callable()
+
+	func add_actions(rows: Array, run_cb: Callable) -> void:
+		actions = rows
+		run = run_cb
+
+	func set_players(rows: Array) -> void:
+		players = rows
+		sets += 1
+
+	func set_maps(choices: Array, now: String = "") -> void:
+		maps = choices
+		current = now
+
+	func show_action_result(text: String, bad: bool) -> void:
+		said.append([text, bad])
+
+
+class FakeWorld:
+	extends RefCounted
+	var players := {}
+
+
+class FakePlayer:
+	extends RefCounted
+	var display_name := ""
+	var is_bot := false
+
+
+## The Players and Match pages: local rows, the server's rows over the wire by flag, and refusals on screen.
+func _feed_phase() -> void:
+	const Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
+	var world := FakeWorld.new()
+	for n in 3:
+		var p := FakePlayer.new()
+		p.display_name = "Player %d" % n
+		p.is_bot = n > 0
+		world.players[&"u%d" % n] = p
+	var wb := GSGameWorkbench.new()
+	add_child(wb)
+	GSGameAdminActions.solo_wiring(wb, world, 100, func(i: int) -> String: return "Bot %d" % i)
+	wb.maps_fn = func() -> Dictionary: return {"maps": ["de_a", "de_b"], "current": "de_b"}
+	var data := wb.feed_data()
+	_check(data["players"].size() == 3 and data["players"][0]["name"] == "Player 0" and data["players"][1]["bot"], "solo rows are the game's roster")
+	_check(data["maps"] == ["de_a", "de_b"] and data["current"] == "de_b", "a game's maps_fn names the maps")
+	var panel := FakePanel.new()
+	add_child(panel)
+	var feed: RefCounted = Feed.local(panel, wb.feed_data)
+	_check(panel.players.size() == 3 and panel.maps.size() == 2 and panel.current == "de_b", "the local panel gets players and maps")
+	feed.call(&"tick", 10.0)
+	_check(panel.sets == 1, "unchanged rows are not pushed again")
+	wb.players_fn = func() -> Array: return []
+	feed.call(&"tick", 10.0)
+	_check(panel.sets == 2 and panel.players.is_empty(), "changed rows are")
+	feed.call(&"detach")
+	panel.free()
+	wb.free()
+
+
+## A remote admin's pages and refusals, over the wire by flag.
+func _feed_remote_phase() -> void:
+	const Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
+	var many: Array = []
+	for i in 200:
+		many.append({"id": str(i), "name": "Somebody with a long name %d" % i, "bot": i % 2 == 0})
+	var flags := {"mod": ["kick"], "admin": ["kick", "changemap"], "tuner": ["cvar"], "low": []}
+	var net := _net(true)
+	var remote: GSGameWorkbenchRemote = GSGameWorkbenchRemote.serve(net).value
+	var cnet := _net(false)
+	var client := GSGameWorkbenchRemoteClient.attach(cnet)
+	net.messages.seal()
+	cnet.messages.seal()
+	# Held until flushed, as a network does: a reply never arrives inside the request call.
+	var wire: Array = []
+	cnet.send_fn = func(_p: int, payload: PackedByteArray, _d: int) -> void: wire.append([true, payload])
+	var largest := [0]
+	net.send_fn = func(_peer: int, payload: PackedByteArray, _d: int) -> void:
+		largest[0] = maxi(largest[0], payload.size())
+		wire.append([false, payload])
+	var flush := func() -> void:
+		while not wire.is_empty():
+			var frame: Array = wire.pop_front()
+			if frame[0]:
+				net.receive(frame[1], 5)
+			else:
+				cnet.receive(frame[1], 1)
+	var who := ["admin"]
+	remote.api = FakeApi.new()
+	remote.enabled_fn = func() -> bool: return true
+	remote.uid_fn = func(_p: int) -> String: return who[0]
+	remote.permit_uid_fn = func(uid: String, flag: String) -> bool: return (flags.get(uid, []) as Array).has(flag)
+	remote.limiter = GSRateLimiter.new(1000.0, 1000.0)
+	client.pace_per_sec = 0.0
+	client.allowed = true
+	var remote_panel := FakePanel.new()
+	add_child(remote_panel)
+	var mine: RefCounted = Feed.remote(remote_panel, client)
+	flush.call()
+	_check(remote_panel.players.is_empty() and remote_panel.said.is_empty(), "a server without a feed changes nothing and says nothing")
+	remote.feed_fn = func() -> Dictionary: return {"players": many, "maps": ["de_a"], "current": "de_a"}
+	mine.call(&"refresh")
+	flush.call()
+	_check(remote_panel.players == many and remote_panel.sets == 1, "a long roster arrives whole, over pages (%d)" % remote_panel.players.size())
+	_check(largest[0] < GSGameWorkbenchMessage.MAX_TEXT and remote_panel.current == "de_a" and remote_panel.maps == ["de_a"], "each under the wire cap, with the maps")
+	who[0] = "mod"
+	mine.call(&"refresh")
+	flush.call()
+	_check(remote_panel.players.size() == 200 and remote_panel.maps.is_empty() and remote_panel.current.is_empty(), "without changemap no maps are sent")
+	who[0] = "tuner"
+	mine.call(&"refresh")
+	flush.call()
+	_check(remote_panel.players.size() == 100 and remote_panel.players.all(func(r: Dictionary) -> bool: return r["bot"]), "cvar alone sees only bots")
+	who[0] = "low"
+	var before := remote_panel.sets
+	mine.call(&"refresh")
+	flush.call()
+	_check(remote_panel.sets == before and remote_panel.said.is_empty() and _log("WARN", "refused", "uid", "low") > 0, "a flagless player is refused the feed, logged and not shouted")
+	var _r := client.request({"op": "set", "kind": "npc", "id": "zombie", "key": "health", "value": 1})
+	flush.call()
+	_check(remote_panel.said.size() == 1 and remote_panel.said[0][1] == true and str(remote_panel.said[0][0]).contains("needs"), "a refused edit is said on the panel")
+	var hushed: int = mine.call(&"quiet", client.request({"op": "action", "id": ""}))
+	flush.call()
+	_check(hushed > 0 and remote_panel.said.size() == 1, "a quiet request's refusal is not")
+	who[0] = "admin"
+	remote.actions = GSGameAdminActions.new(GSConsole.new())
+	mine.call(&"actions")
+	flush.call()
+	_check(remote_panel.run.is_valid(), "the remote panel gets the server's action buttons")
+	var heard := remote_panel.said.size()
+	remote_panel.run.call("changemap", {"map": "x"})
+	flush.call()
+	_check(remote_panel.said.size() == heard + 1, "and says what one did, once")
+	remote_panel.said.resize(1)
+	who[0] = "low"
+	mine.call(&"detach")
+	_r = client.request({"op": "set", "kind": "npc", "id": "zombie", "key": "health", "value": 1})
+	flush.call()
+	_check(remote_panel.said.size() == 1, "a dropped panel hears nothing")
+	remote_panel.free()
+
+
+## "Change map" runs `map` where the server has it.
+func _changemap_phase() -> void:
+	var console := GSConsole.new()
+	var ran: Array = []
+	var _c := console.command("changelevel", func(_ctx: GSCmdContext) -> void: ran.append("changelevel"), "")
+	var actions := GSGameAdminActions.new(console)
+	var all := func(_f: String) -> bool: return true
+	var one: GSResult = actions.run("changemap", {"map": "x"}, all)
+	_check(one.ok and ran == ["changelevel"], "with no map command, changemap changes games")
+	var _m := console.command("map", func(_ctx: GSCmdContext) -> void: ran.append("map"), "")
+	var two: GSResult = actions.run("changemap", {"map": "x"}, all)
+	_check(two.ok and ran == ["changelevel", "map"], "with one, it changes the map")
 
 
 func _pace_phase() -> void:
