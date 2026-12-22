@@ -136,6 +136,15 @@ func row(object_id: String) -> Dictionary:
 	return _by_id.get(object_id, {})
 
 
+func label_of(object_id: String) -> String:
+	return str(row(object_id).get("name", object_id))
+
+
+## What a box being drawn with the brush says: its kind and its size on the ground.
+func box_label(box: AABB) -> String:
+	return "%s %.1f x %.1f m" % [brush, box.size.x, box.size.z]
+
+
 ## The values of [param field] ("kind", "team") the objects have, for a filter.
 func values_of(field: String) -> PackedStringArray:
 	var out := PackedStringArray()

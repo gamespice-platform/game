@@ -537,7 +537,7 @@ func _hover(at: Vector2, ray: Array[Vector3]) -> void:
 		if not far.is_empty():
 			var box := model.area_box(_corner, far["position"])
 			gizmo.hover_shape = {"pos": box.position, "yaw": 0.0, "box": AABB(Vector3(-box.size.x * 0.5, 0.0, -box.size.z * 0.5), box.size), "size": Vector3.ZERO}
-			gizmo.hover_text = "%s %.1f x %.1f m" % [model.brush, box.size.x, box.size.z]
+			gizmo.hover_text = model.box_label(box)
 	elif not model.brush.is_empty():
 		var hit := _hit(ray)
 		if not hit.is_empty():
@@ -547,7 +547,7 @@ func _hover(at: Vector2, ray: Array[Vector3]) -> void:
 		var under := model.pick(ray[0], ray[1])
 		if not under.is_empty():
 			gizmo.hover_shape = _shape_of(under)
-			gizmo.hover_text = str(model.row(under).get("name", under))
+			gizmo.hover_text = model.label_of(under)
 	gizmo.queue_redraw()
 
 
