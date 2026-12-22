@@ -112,6 +112,8 @@ func _on_message(message: GSNetMessage) -> void:
 	else:
 		out.loop = request.loop  # the game's own id (equipped_fn): the server has no definition
 	out.start_tick = _net.clock.tick
+	if loadouts != null:
+		loadouts.tell_peer(out.actor)  # again, ahead of the action: a client that attached late has it now
 	var sent := _net.send(out)
 	if not sent.ok:
 		GSLog.warn(CHANNEL, "could not tell peers", {"why": sent.error.message})

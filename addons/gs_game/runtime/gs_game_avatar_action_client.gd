@@ -37,6 +37,13 @@ const WEAR_RETRY_SEC := 1.0
 ## Uploaded clip scenes kept, at most this many; a hostile server cannot make it fetch thousands.
 const MAX_SCENES := 64
 
+## peer id -> session userid, as the server told; what the figure's bridge map is filled from.
+var userids: Dictionary = {}
+## peer id -> the games' player key for it (`u<userid>`), built once when told: [method _learn] runs per frame.
+var _keys: Dictionary = {}
+## peer id -> what [method _learn] wrote into the bridge's map, so it never touches the game's own entries.
+var _seeded: Dictionary = {}
+
 ## peer id -> the entries the server said they have equipped.
 var loadouts: Dictionary = {}
 
@@ -86,6 +93,7 @@ func connect_net(p_net: GSNetManager) -> void:
 		GSLog.warn(CHANNEL, "type not registered before the seal; actions stay local",
 			{"why": on.error.message})
 	var _l := net.messages.on(GSGameAvatarLoadoutMessage.NAME, _on_loadout)
+	var _p := net.messages.on(GSGameAvatarActionMessage.PeerMessage.NAME, _on_peer)
 	if _online and net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
 		_ask_tries = 5
 		_ask_gap = 1.0
@@ -190,6 +198,56 @@ func _on_message(message: GSNetMessage) -> void:
 	_play(m.actor, m.id, m.loop, float(late) / float(maxi(1, net.clock.tick_rate)))
 
 
+func _on_peer(message: GSNetMessage) -> void:
+	var m := message as GSGameAvatarActionMessage.PeerMessage
+	if m == null:
+		return
+	if m.userid > 0:
+		userids[m.actor] = m.userid
+		_keys[m.actor] = StringName("u%d" % m.userid)
+		_learn(m.actor)
+		return
+	var _u := userids.erase(m.actor)
+	_learn(m.actor)
+
+
+## A game's [member figure_fn] maps peer to player through its bridge (`player_for_peer` or `key_of_peer`),
+## whose map add_player fills on the server only; a client's is filled here from [member userids].
+## A bridge with `learn_peer(peer, userid)` does it itself (userid 0: forget).
+func _learn(peer_id: int) -> void:
+	if net == null or net.is_server or not figure_fn.is_valid():
+		return
+	var owner := figure_fn.get_object()
+	var found: Variant = owner.get(&"bridge") if owner != null else null  # perf-lint: allow dynamic_call the figure's owner is duck-typed; once a lookup
+	if not (found is Object and is_instance_valid(found)):
+		return
+	var bridge: Object = found
+	var userid: int = userids.get(peer_id, 0)
+	if bridge.has_method(&"learn_peer"):  # perf-lint: allow dynamic_call duck-typed bridge
+		bridge.call(&"learn_peer", peer_id, userid)  # perf-lint: allow dynamic_call duck-typed bridge
+		return
+	var keyed: bool = bridge.has_method(&"key_of_peer")  # perf-lint: allow dynamic_call duck-typed bridge
+	if not keyed and not bridge.has_method(&"player_for_peer"):  # perf-lint: allow dynamic_call duck-typed bridge
+		return
+	var map: Variant = bridge.get(&"_key_of_peer") if keyed else null  # perf-lint: allow dynamic_call duck-typed bridge
+	if not map is Dictionary:
+		map = bridge.get(&"_player_of_peer")  # perf-lint: allow dynamic_call duck-typed bridge
+	if not map is Dictionary:
+		return
+	var table: Dictionary = map
+	if table.has(peer_id) and not (_seeded.has(peer_id) and table[peer_id] == _seeded[peer_id]):
+		return
+	if userid <= 0:
+		var _t := table.erase(peer_id)
+		var _s := _seeded.erase(peer_id)
+		return
+	var value: Variant = userid
+	if keyed:
+		value = bridge.call(&"session_key", userid) if bridge.has_method(&"session_key") else _keys[peer_id]  # perf-lint: allow dynamic_call duck-typed bridge
+	table[peer_id] = value
+	_seeded[peer_id] = value
+
+
 func _on_loadout(message: GSNetMessage) -> void:
 	var m := message as GSGameAvatarLoadoutMessage
 	if m == null:
@@ -283,6 +341,8 @@ func has_clip(id: String) -> bool:
 
 
 func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
+	if userids.has(peer_id):
+		_learn(peer_id)  # a bridge rebuilt or cleared since it was told
 	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
 	if figure == null or not is_instance_valid(figure) or not figure.has_method(&"play_action"):
 		return
@@ -307,6 +367,8 @@ func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
 ## True when something is hung, or nothing is to be.
 func wear(peer_id: int) -> bool:
 	var ids: PackedStringArray = worn.get(peer_id, PackedStringArray())
+	if userids.has(peer_id):
+		_learn(peer_id)
 	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
 	if figure == null or not is_instance_valid(figure) or not figure.has_method(&"skeleton"):
 		return false

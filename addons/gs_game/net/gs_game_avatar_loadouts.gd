@@ -6,6 +6,7 @@ extends Node
 ## Read once per join ([method add_peer]); without an answer a player has the starter set.
 
 const CHANNEL := "game.avatar_loadout"
+const PeerMessage := preload("gs_game_avatar_peer_message.gd")
 
 ## The scoped key's shape (GameSpice User Avatar's GSAvatarKey), checked before it reaches a URL.
 const _KEY_RE := "^[A-Za-z0-9_-]{8,128}$"
@@ -56,6 +57,9 @@ var key_fn: Callable = Callable()
 ## func(key: String) -> GSResult (may await): the avatar read's `actions`, or null. Default: HTTP.
 var fetch_fn: Callable = Callable()
 
+## func(peer_id: int) -> int: the player's session userid, 0 for none. Default: the server's session.
+var userid_fn: Callable = Callable()
+
 ## Milliseconds; replaced by a suite.
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
 
@@ -93,6 +97,11 @@ func _process(delta: float) -> void:
 func add_peer(peer_id: int) -> void:
 	_peers[peer_id] = true
 	_gen[peer_id] = int(_gen.get(peer_id, 0)) + 1
+	# Who is who goes first: a client needs it to find the figure a loadout or action is for.
+	for other: int in _peers:
+		if other != peer_id:
+			tell_peer(other, peer_id)
+	tell_peer(peer_id)
 	for other: int in _loadouts:
 		if other != peer_id:
 			_send(other, _loadouts[other], peer_id)
@@ -108,6 +117,8 @@ func answer(peer_id: int) -> bool:
 	if _asked_at.has(peer_id) and now - int(_asked_at[peer_id]) < int(ASK_MIN_SEC * 1000.0):
 		return false
 	_asked_at[peer_id] = now
+	for other: int in _peers:
+		tell_peer(other, peer_id)
 	for other: int in _loadouts:
 		_send(other, _loadouts[other], peer_id)
 	return true
@@ -125,6 +136,36 @@ func remove_peer(peer_id: int) -> void:
 	var _w := _wearing.erase(peer_id)
 	if _loadouts.erase(peer_id):
 		_send(peer_id, [], 0)
+	tell_peer(peer_id, 0, 0)
+
+
+## Tells [param to_peer] (0: every player) which session [param actor] is. [param userid] -1 reads
+## it from the server (nothing is sent when unknown); 0 makes them forget the peer.
+func tell_peer(actor: int, to_peer: int = 0, userid: int = -1) -> void:
+	if net == null:
+		return
+	var m := PeerMessage.new()
+	m.actor = actor
+	m.userid = userid if userid >= 0 else _userid_of(actor)
+	if userid < 0 and m.userid <= 0:
+		return
+	var targets: Array = [to_peer] if to_peer > 0 else _peers.keys()
+	for p: int in targets:
+		if not net.messages.peer_has(p, PeerMessage.NAME):
+			continue
+		var sent := net.send(m, p)
+		if not sent.ok:
+			GSLog.debug(CHANNEL, "peer identity not sent", {"to": p, "why": sent.error.message})
+
+
+func _userid_of(peer_id: int) -> int:
+	if userid_fn.is_valid():
+		return int(userid_fn.call(peer_id))
+	if server == null or not server.has_method(&"session_of"):
+		return 0
+	var session: Object = server.call(&"session_of", peer_id)
+	var id: Variant = session.get("userid") if session != null else null
+	return int(id) if id is int else 0
 
 
 ## Reads [param peer_id]'s loadout again (they changed it on the site). False when refused: not

@@ -395,12 +395,91 @@ func _test_avatar_loadout_client() -> void:
 	_check(seen_rows.size() == 2, "another player's loadout leaves the local keys alone")
 	var skel_fig := _loadout_wearables(client, figures, deliver, server_net, net)
 	skel_fig.bones.free()
+	_peer_figures(server_net, net, deliver)
 	client.queue_free()
 	input.queue_free()
 	net.queue_free()
 	server_net.free()
 	await _own_actions()
 	_done()
+
+
+## A client's bridge: nobody called add_player, so its maps start empty.
+class FakeIntBridge extends RefCounted:
+	var _player_of_peer: Dictionary = {}
+
+	func player_for_peer(peer: int) -> int:
+		return _player_of_peer.get(peer, 0)
+
+
+class FakeKeyBridge extends RefCounted:
+	var _key_of_peer: Dictionary = {}
+
+	static func session_key(session_id: int) -> StringName:
+		return StringName("s%d" % session_id)
+
+	func key_of_peer(peer: int) -> StringName:
+		return _key_of_peer.get(peer, &"")
+
+
+class FakeGameClient extends Node:
+	var bridge: RefCounted = null
+	var figures: Dictionary = {}
+
+	func _avatar_figure(peer: int) -> Object:
+		var key: Variant = bridge.call("player_for_peer" if bridge is FakeIntBridge else "key_of_peer", peer)
+		return figures.get(key)
+
+
+func _peer_figures(server_net: GSNetManager, net: GSNetManager, deliver: Callable) -> void:
+	var sent: Array = []
+	server_net.send_fn = func(to: int, payload: PackedByteArray, _d: int) -> void:
+		var r := net.messages.decode(GSNetReader.new(payload), 1, false)
+		if r.ok:
+			sent.append([to, r.value])
+	var loadouts := GSGameAvatarLoadouts.new()
+	loadouts.net = server_net
+	loadouts.userid_fn = func(peer: int) -> int: return peer + 100
+	add_child(loadouts)
+	loadouts.add_peer(7)
+	loadouts.add_peer(4)
+	var told := sent.filter(func(s: Array) -> bool: return s[0] == 4 and s[1] is GSGameAvatarActionMessage.PeerMessage)
+	_check(told.any(func(s: Array) -> bool: return s[1].actor == 7 and s[1].userid == 107), "a joining player is told who every other peer is", str(told.size()))
+
+	for bridge: RefCounted in [FakeIntBridge.new(), FakeKeyBridge.new()]:
+		var game := FakeGameClient.new()
+		add_child(game)
+		game.bridge = bridge
+		var keyed := bridge is FakeKeyBridge
+		var fig := FakeActionFigure.new()
+		game.figures[&"s107" if keyed else 107] = fig
+		var input := FakeActionInput.new()
+		add_child(input)
+		var client := GSGameAvatarActionClient.new()
+		add_child(client)
+		client.attach(net, input, game._avatar_figure)
+		var start := GSGameAvatarActionMessage.new()
+		start.actor = 7
+		start.id = "wave"
+		deliver.call(start)
+		_check(fig.played.is_empty(), "with no identity a client finds no figure")
+		for s: Array in told:
+			deliver.call(s[1])
+		deliver.call(start)
+		_check(fig.played.size() == 1, "another player's emote plays on a client with no add_player map (%s)" % ("key_of_peer" if keyed else "player_for_peer"), str(fig.played))
+		var forget := GSGameAvatarActionMessage.PeerMessage.new()
+		forget.actor = 7
+		deliver.call(forget)
+		var table: Dictionary = bridge.get("_key_of_peer" if keyed else "_player_of_peer")
+		_check(not table.has(7), "a player who left is forgotten")
+		var own: Variant = &"mine" if keyed else 9
+		table[7] = own
+		deliver.call(told[0][1])
+		_check(table[7] == own, "an entry the game filled itself is left alone")
+		client.queue_free()
+		input.queue_free()
+		game.queue_free()
+	loadouts.queue_free()
 
 
 class FakeOwnAvatar extends RefCounted:
