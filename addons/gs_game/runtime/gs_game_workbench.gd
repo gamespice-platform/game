@@ -6,6 +6,7 @@ extends Node
 
 const CHANNEL := "game.workbench"
 const _Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
+const _Keys := preload("res://addons/gs_game/runtime/gs_game_workbench_keys.gd")
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 const OVERLAY_SCRIPT := "res://addons/gs_workbench/gs_workbench_overlay.gd"
 const HTTP_SCRIPT := "res://addons/gs_workbench/gs_workbench_http.gd"
@@ -534,7 +535,7 @@ func _process(delta: float) -> void:
 
 ## In [method Node._input]: a menu, HUD or pointer-capture layer that eats the key must not leave it dead. [method handle_key] ignores typing.
 func _input(event: InputEvent) -> void:
-	if not is_toggle_key(event):
+	if not _Keys.is_toggle(event, toggle_action):
 		return
 	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	if overlay == null and not _panel_pending:
@@ -654,7 +655,7 @@ func denied_reason() -> String:
 
 ## Toggles the panel when [param event] is the toggle action's press and nobody is typing. True when it did.
 func handle_key(event: InputEvent, focus_owner: Control = null) -> bool:
-	if not is_toggle_key(event):
+	if not _Keys.is_toggle(event, toggle_action):
 		return false
 	if text_has_focus(focus_owner) or (typing_fn.is_valid() and bool(typing_fn.call())):
 		return false
@@ -662,29 +663,9 @@ func handle_key(event: InputEvent, focus_owner: Control = null) -> bool:
 	return true
 
 
-## Whether [param event] opens or closes the workbench: [member toggle_action], or F8 unless the game bound F8 to something of its own.
-func is_toggle_key(event: InputEvent) -> bool:
-	var key := event as InputEventKey
-	if key == null:
-		return false
-	if key.is_action_pressed(toggle_action, false, true):
-		return true
-	if not key.pressed or key.echo or (key.physical_keycode != KEY_F8 and key.keycode != KEY_F8) or key.get_modifiers_mask() != 0:
-		return false
-	for name: StringName in InputMap.get_actions():
-		if name != toggle_action and not String(name).begins_with("ui_") and InputMap.event_is_action(key, name, true):
-			return false
-	return true
-
-
 ## Gives [constant TOGGLE_ACTION] the semicolon unless something (GameSpice Menu's bindings) already registered it.
 static func ensure_action(action: StringName = TOGGLE_ACTION) -> void:
-	if InputMap.has_action(action):
-		return
-	InputMap.add_action(action)
-	var key := InputEventKey.new()
-	key.physical_keycode = KEY_SEMICOLON
-	InputMap.action_add_event(action, key)
+	_Keys.ensure(action)
 
 
 ## Whether [param focus] is a text control the player is typing in: a LineEdit, TextEdit or CodeEdit that is editable (the chat and console lines, every GameSpice Menu text field).
