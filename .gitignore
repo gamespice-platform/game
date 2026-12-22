@@ -17,6 +17,7 @@
 /addons/gs_combat
 /addons/gs_player_class
 /addons/gs_user
+/addons/gs_user_avatar
 
 # Exports
 build/
