@@ -73,16 +73,23 @@ func attach(p_net: GSNetManager, p_input: Object, p_figure_fn: Callable) -> void
 	_told_enabled = -1
 	input.connect(&"action_requested", _on_requested)
 	if net != null:
-		var on := net.messages.on(GSGameAvatarActionMessage.NAME, _on_message)
-		_online = on.ok
-		if not on.ok:
-			GSLog.warn(CHANNEL, "type not registered before the seal; actions stay local",
-				{"why": on.error.message})
-		var _l := net.messages.on(GSGameAvatarLoadoutMessage.NAME, _on_loadout)
-		if _online and net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
-			_ask_tries = 5
-			_ask_gap = 1.0
-			_ask()
+		connect_net(net)
+
+
+## The net half of [method attach], for a client attached before its netcode existed:
+## [method GSGameAvatarActionMessage.register] calls it. Call once per manager, after the types are registered.
+func connect_net(p_net: GSNetManager) -> void:
+	net = p_net
+	var on := net.messages.on(GSGameAvatarActionMessage.NAME, _on_message)
+	_online = on.ok
+	if not on.ok:
+		GSLog.warn(CHANNEL, "type not registered before the seal; actions stay local",
+			{"why": on.error.message})
+	var _l := net.messages.on(GSGameAvatarLoadoutMessage.NAME, _on_loadout)
+	if _online and net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
+		_ask_tries = 5
+		_ask_gap = 1.0
+		_ask()
 
 
 ## Puts the actions the player equipped on the site on the keys, now and at each sign-in, read with

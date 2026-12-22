@@ -255,3 +255,20 @@ static func add_late_parts(c: Node) -> void:
 	add_landing(c)
 	add_render_quality(c)
 	watch_latency_net(c)
+
+
+## Adds the site-store page ([code]add_store_panel[/code]) to a menu that has none.
+static func add_default_store_page(c: Node) -> void:
+	if not c.use_store_page or c.gate_only or c.menu == null or not c.menu.has_method(&"add_page") \
+			or not c.menu.has_method(&"page") or c.menu.call(&"page", &"store") != null \
+			or not ResourceLoader.exists("res://addons/gs_auth/client/gs_auth_client.gd"):
+		return
+	var _page: Object = c.add_store_panel(c.menu, func() -> String:
+		var auth: Object = GSRegistry.get_node_service(GSGameStorePanel.AUTH_SERVICE)
+		return str(auth.call(&"account_key")) if auth != null and auth.has_method(&"account_key") else "")
+
+
+static func follow_hud(c: Node) -> void:
+	# By name: a game delivered to an older client shell finds a GameSpice Menu without it.
+	if c.hud != null and c.menu != null and c.menu.has_method(&"follow_hud"):
+		c.menu.call(&"follow_hud", c.hud, c.hud_accent)

@@ -419,7 +419,7 @@ func _run_setup_piece(piece: StringName) -> void:
 
 
 func _finish_setup() -> GSResult:
-	_add_default_store_page()
+	GSGameClientExtras.add_default_store_page(self)
 	if not gate_only and capture_pointer and not GSPlatform.is_web():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_refresh_blocked()
@@ -439,13 +439,7 @@ func set_hud(root: Control, accent: Theme = null) -> void:
 	hud = root
 	hud_accent = accent
 	if _set_up:
-		_follow_hud()
-
-
-func _follow_hud() -> void:
-	# By name: a game delivered to an older client shell finds a GameSpice Menu without it.
-	if hud != null and menu != null and menu.has_method(&"follow_hud"):
-		menu.call(&"follow_hud", hud, hud_accent)
+		GSGameClientExtras.follow_hud(self)
 
 
 ## Hands over a chat box built after [method setup] (before it, setup() wires it). Typing in it blocks input; the previous chat is let go.
@@ -484,7 +478,7 @@ func adopt_menu(adopted: Object, adopted_board: Object = null) -> void:
 		board = null
 	if _set_up:
 		_wire_menu()
-		_add_default_store_page()
+		GSGameClientExtras.add_default_store_page(self)
 		_refresh_blocked()
 
 
@@ -497,17 +491,6 @@ func restore_map_config() -> void:
 ## The map changed on this client: applies the map's settings and puts the last map's back. Call it on every map load (a map's own load, a round's new layout); a no-op until [member map_config_keys] or its defaults and both functions are set.
 func map_changed(map_id: String) -> void:
 	GSGameClientExtras.map_changed(self, map_id)
-
-
-## Adds the site-store page ([method add_store_panel]) to a menu that has none.
-func _add_default_store_page() -> void:
-	if not use_store_page or gate_only or menu == null or not menu.has_method(&"add_page") \
-			or not menu.has_method(&"page") or menu.call(&"page", &"store") != null \
-			or not ResourceLoader.exists("res://addons/gs_auth/client/gs_auth_client.gd"):
-		return
-	var _page: Object = add_store_panel(menu, func() -> String:
-		var auth: Object = GSRegistry.get_node_service(GSGameStorePanel.AUTH_SERVICE)
-		return str(auth.call(&"account_key")) if auth != null and auth.has_method(&"account_key") else "")
 
 
 ## Builds the console now, over [param manager] and the menu. [method setup] calls it; a game that builds its menu first turns [member use_console] off and calls this. The first console stays.
@@ -584,7 +567,7 @@ func _wire_menu() -> void:
 		# The chat line and the game's own keyboard owners keep Escape and the menu's keys.
 		menu.set(&"busy", func() -> bool: return _chat_typing() or _busy())
 		# By name: a game delivered to an older client shell finds a GameSpice Menu without it.
-		_follow_hud()
+		GSGameClientExtras.follow_hud(self)
 		if scoreboard_action != &"" and &"scoreboard_action" in menu:
 			_ensure_scoreboard_action()
 			menu.set(&"scoreboard_action", scoreboard_action)

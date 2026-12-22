@@ -47,5 +47,18 @@ static func register(net: GSNetManager) -> GSResult:
 	if not net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
 		var _a := net.messages.register(GSGameAvatarLoadoutAsk.NAME, GSGameAvatarLoadoutAsk,
 			GSNetMessage.Delivery.RELIABLE, GSNetMessage.Direction.TO_SERVER, false)
-	return net.messages.register(NAME, GSGameAvatarActionMessage, GSNetMessage.Delivery.RELIABLE,
+	var registered := net.messages.register(NAME, GSGameAvatarActionMessage, GSNetMessage.Delivery.RELIABLE,
 		GSNetMessage.Direction.BOTH, false)
+	if registered.ok and not net.is_server:
+		_connect_client(net)
+	return registered
+
+
+## Every game adds its avatar actions before its netcode exists; the client published then gets [param net] here.
+static func _connect_client(net: GSNetManager) -> void:
+	var c: Object = GSRegistry.get_service(GSGameClientAvatars.SERVICE)
+	if c == null or not is_instance_valid(c):
+		return
+	var actions := c.get(&"avatar_actions") as GSGameAvatarActionClient
+	if actions != null and not is_instance_valid(actions.net):
+		actions.connect_net(net)

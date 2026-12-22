@@ -474,10 +474,22 @@ func _own_actions_wired(auth: FakeOwnAvatar, net: GSNetManager) -> void:
 		for e: Dictionary in actions.call(&"equipped", &"gesture"):
 			ids.append(e["id"])
 	_check(res.ok and auth.asked.size() == 1 and auth.asked[0][0] == "avatar" and ids == ["shrug"], "add_avatar_actions(net, figure) alone equips them", "%s %s" % [auth.asked, ids])
+	_check_late_net()
 	GSRegistry.unregister(&"gs_auth_client")
 	if kept != null:
 		GSRegistry.register(&"gs_auth_client", kept)
 	game_client.queue_free()
+
+
+## The order games use: the actions are added before the netcode exists.
+func _check_late_net() -> void:
+	var early := GSGameClient.new()
+	add_child(early)
+	var res := early.add_avatar_actions(null, Callable())
+	var net := _loadout_net(false, 4)
+	_check(res.ok and (res.value as GSGameAvatarActionClient).net == net and (res.value as GSGameAvatarActionClient)._online, "actions added before the netcode go online when the message is registered")
+	early.queue_free()
+	net.free()
 
 
 func _loadout_net(server: bool, peer := 0) -> GSNetManager:

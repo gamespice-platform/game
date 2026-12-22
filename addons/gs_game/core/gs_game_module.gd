@@ -187,7 +187,7 @@ func bind_stats_report(apply: Callable = Callable(), legacy: PackedStringArray =
 
 ## Files one app points event for the player on [param session]. Refused while events are off (no
 ## `user://app_points.json` / `GS_POINTS_*`) and for a player the backbone gave no key.
-func report_points(session: GSClientSession, event_key: String, count: int = 1, meta: Dictionary = {}) -> GSResult:
+func report_points(session: GSClientSession, event_key: String, count: int = 1, meta: Dictionary[Variant, Variant] = {}) -> GSResult:
 	return (load(_POINTS_PATH) as GDScript).report(points, session, event_key, count, meta)
 
 
