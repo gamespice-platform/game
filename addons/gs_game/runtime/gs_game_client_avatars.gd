@@ -24,6 +24,7 @@ static func prepare_content(c: Node, rules: Dictionary, base_url: String, server
 	return res
 
 
+## Without [param backbone_actions] the keys start on the starter set and follow the signed-in player's own equipped actions, see [method GSGameAvatarActionClient.follow_account].
 static func add_actions(c: Node, net: GSNetManager, figure_fn: Callable, backbone_actions: Variant = null) -> GSResult:
 	publish_figures(c, figure_fn)
 	var path := "res://addons/gs_user_avatar/actions/gs_avatar_action_input.gd"
@@ -50,6 +51,8 @@ static func add_actions(c: Node, net: GSNetManager, figure_fn: Callable, backbon
 		return (c._avatar_library.get("rows", {}) as Dictionary).get(id, {})
 	c.add_child(client)
 	client.attach(net, input, figure_fn)
+	if backbone_actions == null:
+		client.follow_account(GSRegistry.get_service(&"gs_auth_client"), func() -> int: return server(c))
 	if c.console != null and is_instance_valid(c.console) and ResourceLoader.exists(c.LOCAL_SCRIPT):
 		var local: Object = (load(c.LOCAL_SCRIPT) as GDScript).new()
 		input.call(&"register_console", local)

@@ -170,83 +170,158 @@ func _test_store_entitlements_absent() -> void:
 
 class StoreClient:
 	extends RefCounted
+	signal signed_in(identity: Variant)
+	var session := true
 	var fail := false
-	var refuse := false
-	var query: Dictionary = {}
-	var bought: Array = []
-	func get_integration(path: String, p_query: Dictionary) -> GSResult:
+	## The purchase answers this once instead of selling.
+	var refuse: GSError = null
+	var gets: Array = []
+	var posts: Array = []
+	var balance := 120
+	var bought := false
+	func is_signed_in() -> bool:
+		return session
+	func get_app(path: String, query: Dictionary = {}) -> GSResult:
+		gets.append([path, query])
 		if fail:
 			return GSResult.fail(GSError.CODE_NETWORK, "site unreachable")
-		if path == GSGameStorePanel.ITEMS_PATH:
-			return GSResult.success({"ok": true, "items": [{"id": "i1", "key": "fc_gold_skin", "name": "Gold skin", "price": 50, "owned": true},
-				{"id": "i2", "key": "new_hat", "name": "Hat", "price": 50, "owned": false}, {"name": "no id"}]})
-		query = p_query
-		return GSResult.success(_answer(str(p_query.get("player")), 120))
-	func post_integration(_path: String, body: Dictionary) -> GSResult:
-		if refuse:
-			return GSResult.fail(GSError.CODE_FORBIDDEN, "insufficient_points")
-		bought.append(body)
-		var answer := _answer(str(body.get("player")), 70)
-		(answer["items"] as Array).append({"key": "new_hat", "name": "Hat", "kind": "AVATAR"})
-		answer["status"] = "purchased"
-		return GSResult.success(answer)
-	func _answer(player: String, balance: int) -> Dictionary:
-		var token := GSHash.base64url_encode_text(JSON.stringify({"v": 2, "aud": "app:7", "sub": player})) + ".sig"
-		return {"ok": true, "player": player, "points": {"enabled": true, "balance": balance, "label": "Gems"}, "token": token, "items": [
-			{"key": "fc_gold_skin", "name": "Gold skin", "kind": "AVATAR"},
-			{"key": "fc_gold_skin", "name": "dup"},
-			{"key": "launcher_pack", "name": "Launcher", "kind": "ITEM"}, 5, {"name": "no key"}]}
+		if query.is_empty():
+			return _refusal(422, "invalid")
+		return GSResult.success(server_front() if query.has("serverId") else app_front())
+	func post_app(path: String, body: Dictionary) -> GSResult:
+		posts.append([path, body])
+		if refuse != null:
+			var e := refuse
+			refuse = null
+			return GSResult.failure(e)
+		bought = true
+		balance = 70
+		return GSResult.success({"purchase": {"id": 5.0, "itemId": float(body["itemId"]), "status": "ACTIVE"}, "replay": false, "wallet": {"appPoints": 70.0, "points": null}, "held": 1.0})
+	func _refusal(status: int, code: String) -> GSResult:
+		var res := GSResult.fail(GSError.CODE_HTTP, code, code)
+		res.error.http_status = status
+		return res
+	func app_front() -> Dictionary:
+		var mine := [1.0, 99.0]
+		if bought:
+			mine.append(2.0)
+		return {"owner": {"kind": "app", "id": 7.0, "appId": 7.0, "name": "Game"}, "availability": {"open": true, "reason": null},
+			"labels": {"points": "Points", "credits": "Credits", "appPoints": "Gems"}, "wallet": {"points": 10.0, "credits": null, "appPoints": float(balance)},
+			"owned": mine, "subscribed": [{"itemId": 3.0}], "held": {"1": 1.0}, "items": [
+				{"id": 1.0, "key": "gold_skin", "name": "Gold skin", "kind": "AVATAR", "price": 50.0, "currency": "APP_POINTS", "window": "open", "stockLeft": null, "maxPerPlayer": 1.0},
+				{"id": 2.0, "key": "new_hat", "name": "Hat", "kind": "AVATAR", "price": 50.0, "currency": "APP_POINTS", "window": "open", "stockLeft": null, "maxPerPlayer": 1.0},
+				{"id": 3.0, "key": "vip", "name": "VIP", "kind": "ITEM", "billing": "SUBSCRIPTION", "periodDays": 30.0, "price": 5.0, "currency": "APP_POINTS", "window": "open", "maxPerPlayer": 0.0},
+				{"id": 4.0, "key": "dear", "name": "Dear", "kind": "ITEM", "price": 11.0, "currency": "POINTS", "window": "open", "maxPerPlayer": 0.0},
+				5, {"name": "no id"}]}
+	func server_front() -> Dictionary:
+		return {"owner": {"kind": "server", "id": 3.0, "appId": 7.0, "name": "Server"}, "availability": {"open": false, "reason": "not-open"},
+			"labels": {}, "wallet": {"points": 10.0}, "owned": [], "subscribed": [], "held": {}, "items": [
+				{"id": 8.0, "key": "perk", "name": "Perk", "kind": "ITEM", "price": 1.0, "currency": "POINTS", "window": "open"}]}
+
+
+class StoreMenu:
+	extends RefCounted
+	var pages: Array = []
+	func add_page(page: Object, _before: StringName) -> void:
+		pages.append(page)
 
 
 func _test_store_panel() -> void:
-	_section("store panel: owned items by key, deduplicated, a store button that reports its address")
+	_section("store panel: reads and buys as the signed-in player, and says so when nobody is")
+	GSGameStorePanel.app_id = 0
 	var panel := GSGameStorePanel.new()
 	add_child(panel)
-	_check(not panel.is_owned("x") and panel.owned().is_empty(), "empty before a read")
-	var store := StoreClient.new()
-	var res: GSResult = await panel.refresh(store, "p1")
-	_check(res.ok and res.value == 2, "refresh returns the distinct owned count", str(res.value))
-	_check(panel.is_owned("fc_gold_skin") and panel.is_owned("launcher_pack") and not panel.is_owned("dup"), "owned by key")
-	_check((panel.owned()[0] as Dictionary)["name"] == "Gold skin", "the first entry for a key wins")
-	_check(store.query.get("include") == "points", "the read asks for the points balance", str(store.query))
-	var balance := panel.find_child("Balance", true, false) as Label
-	_check(panel.points().get("balance") == 120 and balance.visible and balance.text == "Balance: 120 Gems", "the balance is shown", balance.text)
-	_check(panel.offers().size() == 2 and panel.find_child("Buy_i2", true, false) != null and panel.find_child("Buy_i1", true, false) == null, "what is not owned gets a Buy button", str(panel.offers()))
-	_check(GSGameStorePanel.audience_of(str(store._answer("p1", 0)["token"])) == "app:7", "the token's audience names the store")
-	_check(GSGameStorePanel.store_url_for("https://x.test", "app:7") == "https://x.test/dashboard/store/app/7"
-		and GSGameStorePanel.store_url_for("https://x.test", "server:3") == "https://x.test/dashboard/store/server/3"
-		and GSGameStorePanel.store_url_for("https://x.test", "") == "https://x.test/dashboard/store"
-		and GSGameStorePanel.store_url_for("", "app:7") == "", "Get more opens the app's or server's own store page")
-	var bought: Array = []
-	panel.purchased.connect(func(id: String, _a: Dictionary) -> void: bought.append(id))
-	res = await panel.buy("i2")
-	_check(res.ok and bought == ["i2"] and panel.is_owned("new_hat") and panel.points().get("balance") == 70
-		and (store.bought[0] as Dictionary).get("itemId") == "i2" and str((store.bought[0] as Dictionary).get("idemKey", "")) != "",
-		"a purchase posts the item with an idempotency key, then shows it owned and the new balance", str(res))
-	_check(panel.find_child("Buy_i2", true, false) == null, "a bought item loses its Buy button")
-	store.refuse = true
-	res = await panel.buy("i2")
-	_check(not res.ok and panel.error_text().begins_with("Could not buy") and panel.is_owned("new_hat"), "a refused purchase is shown and changes nothing", panel.error_text())
-	store.refuse = false
-	store.fail = true
-	res = await panel.refresh(store, "p1")
+	var status := panel.find_child("Status", true, false) as Label
 	var retry := panel.find_child("Retry", true, false) as Button
+	_check(not panel.is_owned("x") and panel.owned().is_empty(), "empty before a read")
+	_check(not (await panel.refresh(null, "p1")).ok and status.visible and status.text == GSGameStorePanel.SIGNED_OUT and not retry.visible, "no auth client: the page asks the player to sign in", status.text)
+	var store := StoreClient.new()
+	store.session = false
+	_check(not (await panel.refresh(store, "p1", 3)).ok and status.text == GSGameStorePanel.SIGNED_OUT and store.gets.is_empty(), "signed out: the same, and nothing is asked of the site", status.text)
+	store.session = true
+	store.signed_in.emit(null)
+	_check(store.gets == [["store/front", {"serverId": 3}], ["store/front", {"appId": 7}]] and not status.visible, "signing in reads the server's store, then its game's", str(store.gets))
+	_check(panel.owned().size() == 2 and panel.is_owned("gold_skin") and panel.is_owned("vip") and not panel.is_owned("new_hat"), "owned and subscribed items, by key", str(panel.owned()))
+	var balance := panel.find_child("Balance", true, false) as Label
+	_check(panel.points().get("balance") == 120 and balance.visible and balance.text.contains("120 Gems") and balance.text.contains("10 Points"), "each currency's balance is shown", balance.text)
+	var hat := panel.find_child("Buy_2", true, false) as Button
+	var dear := panel.find_child("Buy_4", true, false) as Button
+	_check(hat != null and not hat.disabled and hat.text.contains("50 Gems") and dear != null and dear.disabled, "a Buy button with its price, off when the balance is short")
+	_check(panel.find_child("Buy_1", true, false) == null and panel.find_child("Buy_3", true, false) == null and panel.find_child("Buy_8", true, false) == null, "none for an owned item at its limit, a running subscription or a closed store")
+
+	await _store_buying(panel, store)
+
+	store.fail = true
+	var res: GSResult = await panel.refresh(store, "p1", 3)
 	_check(not res.ok and panel.error_text().contains("site unreachable") and retry.visible, "a failed read shows the error and a Retry button", panel.error_text())
 	_check(panel.owned().size() == 3, "a failed read leaves the list as it was")
 	store.fail = false
 	await panel.retry()
 	_check(panel.error_text() == "" and not retry.visible, "Retry reads again and clears the error")
-	_check(not (await panel.refresh(null, "p1")).ok and panel.error_text() != "" and not retry.visible, "no client fails with the error shown and nothing to retry")
+	store.gets.clear()
+	await panel.refresh(store, "p1")
+	_check(store.gets == [["store/front", {"appId": 7}]], "off a server, the game's store is read by the app id learnt", str(store.gets))
+	GSGameStorePanel.app_id = 0
+	_check(not (await panel.refresh(store, "p1")).ok and status.text == GSGameStorePanel.NO_STORE, "with no app id either, the page says to join a server", status.text)
 	panel.store_url = "https://example.test/dashboard/store"
 	var got: Array = []
 	panel.store_requested.connect(func(url: String) -> void: got.append(url))
 	panel.open_store()
 	_check(got == ["https://example.test/dashboard/store"], "the button reports the store address")
-	_check(GSGameStorePanel.owned_from({"items": "bad"}).is_empty(), "a malformed body owns nothing")
+	_check(GSGameStorePanel.store_url_for("https://x.test", "app:7") == "https://x.test/dashboard/store/app/7"
+		and GSGameStorePanel.store_url_for("https://x.test", "server:3") == "https://x.test/dashboard/store/server/3"
+		and GSGameStorePanel.store_url_for("https://x.test", "") == "https://x.test/dashboard/store"
+		and GSGameStorePanel.store_url_for("", "app:7") == "", "Get more opens the app's or server's own store page")
+	_check(GSGameStorePanel.owned_from({"items": "bad", "owned": 3}).is_empty() and GSGameStorePanel.offers_from({"items": null}).is_empty(), "a malformed body owns and sells nothing")
 	panel.queue_free()
-	_check(GSGameStorePanel.add_to_menu(null, Callable()) == null, "no menu: no store page")
-	_check(GSGameStorePanel.add_to_menu(Node.new(), Callable()) == null, "a non-menu is left alone")
+	await _store_menu_page(store)
 	_done()
+
+
+func _store_buying(panel: GSGameStorePanel, store: StoreClient) -> void:
+	var bought: Array = []
+	panel.purchased.connect(func(id: String, _a: Dictionary) -> void: bought.append(id))
+	store.refuse = GSError.make(GSError.CODE_NETWORK, "connection lost")
+	var res: GSResult = await panel.buy("2")
+	_check(not res.ok and panel.error_text().begins_with("Could not buy") and not panel.is_owned("new_hat"), "a purchase that got no answer is shown and changes nothing", panel.error_text())
+	store.refuse = store._refusal(402, "insufficient").error
+	await panel.buy("2")
+	res = await panel.buy("2")
+	var keys: Array = store.posts.map(func(p: Array) -> String: return str((p[1] as Dictionary).get("idemKey")))
+	_check(store.posts.size() == 3 and keys[0] == keys[1] and keys[1] != keys[2], "a retry keeps its idempotency key, a definite refusal ends it")
+	var shape := RegEx.create_from_string("^[A-Za-z0-9_-]{8,64}$")
+	var last: Array = store.posts[-1]
+	var body: Dictionary = last[1]
+	_check(last[0] == "store/purchase" and body.get("itemId") is int and body.get("itemId") == 2 and body.get("price") == 50 and body.get("currency") == "APP_POINTS"
+		and shape.search(keys[2]) != null and body.size() == 4, "a purchase posts the item, the price shown and a key the site takes", str(body))
+	_check(res.ok and bought == ["2"] and panel.is_owned("new_hat") and panel.points().get("balance") == 70, "then the item is owned and the balance is the new one", str(res))
+	_check(panel.find_child("Buy_2", true, false) == null, "a bought item at its limit loses its Buy button")
+
+
+func _store_menu_page(store: StoreClient) -> void:
+	_check(GSGameStorePanel.add_to_menu(null, Callable()) == null, "no menu: no store page")
+	_check(GSGameStorePanel.add_to_menu(RefCounted.new(), Callable()) == null, "a non-menu is left alone")
+	var menu := StoreMenu.new()
+	var page := GSGameStorePanel.add_to_menu(menu, Callable(), Callable(), &"", func() -> int: return 3)
+	if page == null:  # GameSpice Menu is not linked in this project.
+		return
+	var kept: Object = GSRegistry.get_service(&"gs_auth_client")
+	GSRegistry.unregister(&"gs_auth_client")
+	var out := VBoxContainer.new()
+	add_child(out)
+	await (page.get("build") as Callable).call(null, out)
+	_check((out.find_child("Status", true, false) as Label).text == GSGameStorePanel.SIGNED_OUT, "the menu page without a session is not blank")
+	GSRegistry.register(&"gs_auth_client", store)
+	store.gets.clear()
+	var body := VBoxContainer.new()
+	add_child(body)
+	await (page.get("build") as Callable).call(null, body)
+	_check(not store.gets.is_empty() and store.gets[0] == ["store/front", {"serverId": 3}], "the menu page uses the registered sign-in, with no game code", str(store.gets))
+	GSRegistry.unregister(&"gs_auth_client")
+	if kept != null:
+		GSRegistry.register(&"gs_auth_client", kept)
+	out.queue_free()
+	body.queue_free()
 
 
 class FakeManager:

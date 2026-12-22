@@ -399,7 +399,85 @@ func _test_avatar_loadout_client() -> void:
 	input.queue_free()
 	net.queue_free()
 	server_net.free()
+	await _own_actions()
 	_done()
+
+
+class FakeOwnAvatar extends RefCounted:
+	signal signed_in(identity: Variant)
+	var session := false
+	var answer: GSResult = GSResult.fail(GSError.CODE_NETWORK, "down")
+	var asked: Array = []
+
+	func is_signed_in() -> bool:
+		return session
+
+	func get_app(path: String, query: Dictionary = {}) -> GSResult:
+		asked.append([path, query])
+		return answer
+
+
+## What the player equipped on the site reaches the keys with no game code; the starters stay otherwise.
+func _own_actions() -> void:
+	var auth := FakeOwnAvatar.new()
+	var client := GSGameAvatarActionClient.new()
+	add_child(client)
+	var input := FakeActionInput.new()
+	add_child(input)
+	var starters: Object = input.actions
+	var equipped: Array = []
+	client.actions_fn = func(rows: Dictionary) -> GSResult:
+		equipped.append(rows)
+		return GSResult.success(RefCounted.new())
+	var fetched: Array = []
+	client.content_fn = func(entry: Dictionary) -> GSResult:
+		fetched.append(entry["id"])
+		return GSResult.fail(GSError.CODE_NETWORK, "down")
+	var net := _loadout_net(false, 4)
+	add_child(net)
+	client.attach(net, input, Callable())
+	await client.follow_account(auth, func() -> int: return 12)
+	_check(auth.asked.is_empty() and input.actions == starters, "signed out: nothing is read, the starters stay")
+	auth.session = true
+	auth.signed_in.emit(null)
+	_check(auth.asked == [["avatar", {"server": 12}]] and input.actions == starters, "signing in reads the player's own avatar; a failed read keeps the starters", str(auth.asked))
+	auth.answer = GSResult.success({"actions": {"EMOTE": [UPLOAD], "POSE": [], "GESTURE": [{"builtin": "shrug"}]}})
+	var read: bool = await client.read_own()
+	_check(read and equipped.size() == 1 and equipped[0]["GESTURE"][0]["builtin"] == "shrug" and input.actions != starters, "the equipped actions are on the keys", str(equipped))
+	_check(fetched == ["action/9/1"] and client.entry_of(4, "action/9/1").get("clip") == "Hop" and client.entry_of(5, "action/9/1").is_empty(), "an uploaded one plays on the player's own figure without a relayed loadout", str(fetched))
+	client.loadouts[4] = [{"id": "wave", "kind": 2, "loop": false, "clip": ""}]
+	read = await client.read_own()
+	_check(read and equipped.size() == 3 and equipped[2]["GESTURE"][0]["builtin"] == "wave", "a loadout the server relayed still decides", str(equipped))
+	await _own_actions_wired(auth, net)
+	client.queue_free()
+	input.queue_free()
+	net.queue_free()
+
+
+## The same through the call every game makes, where GameSpice User Avatar is linked.
+func _own_actions_wired(auth: FakeOwnAvatar, net: GSNetManager) -> void:
+	if not ResourceLoader.exists("res://addons/gs_user_avatar/actions/gs_avatar_action_input.gd"):
+		var bare := GSGameClient.new()
+		add_child(bare)
+		_check(bare.add_avatar_actions(net, Callable()).code() == GSError.CODE_UNSUPPORTED, "without GameSpice User Avatar there are no action keys")
+		bare.queue_free()
+		return
+	var kept: Object = GSRegistry.get_service(&"gs_auth_client")
+	GSRegistry.register(&"gs_auth_client", auth)
+	auth.asked.clear()
+	var game_client := GSGameClient.new()
+	add_child(game_client)
+	var res := game_client.add_avatar_actions(net, Callable())
+	var ids: Array = []
+	if res.ok:
+		var actions: Object = ((res.value as GSGameAvatarActionClient).input as Object).get(&"actions")
+		for e: Dictionary in actions.call(&"equipped", &"gesture"):
+			ids.append(e["id"])
+	_check(res.ok and auth.asked.size() == 1 and auth.asked[0][0] == "avatar" and ids == ["shrug"], "add_avatar_actions(net, figure) alone equips them", "%s %s" % [auth.asked, ids])
+	GSRegistry.unregister(&"gs_auth_client")
+	if kept != null:
+		GSRegistry.register(&"gs_auth_client", kept)
+	game_client.queue_free()
 
 
 func _loadout_net(server: bool, peer := 0) -> GSNetManager:

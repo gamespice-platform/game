@@ -6,6 +6,8 @@ extends Node
 ## told loadout is fetched once through [member content_fn]. Built by [method GSGameClient.add_avatar_actions].
 
 const CHANNEL := "game.avatar_action"
+## The signed-in player's own avatar on the site's app API: `actions` holds what they equipped.
+const OWN_AVATAR_PATH := "avatar"
 
 var net: GSNetManager = null
 var input: Object = null
@@ -57,6 +59,10 @@ var _wear_tried: Dictionary = {}
 var _flags: Dictionary = {}
 ## The `enabled` last written to [member input] (1 on, 0 off, -1 not yet), so [method _process] writes it only on a change.
 var _told_enabled := -1
+var _account: Object = null
+var _server_fn: Callable = Callable()
+## Uploaded actions from the last own read, by id: what plays locally on a server that relays no loadout.
+var _own: Dictionary = {}
 
 
 ## [param p_net] is null offline: the action plays locally and goes nowhere.
@@ -77,6 +83,47 @@ func attach(p_net: GSNetManager, p_input: Object, p_figure_fn: Callable) -> void
 			_ask_tries = 5
 			_ask_gap = 1.0
 			_ask()
+
+
+## Puts the actions the player equipped on the site on the keys, now and at each sign-in, read with
+## [param auth] (`get_app`, GameSpice Auth's GSAuthClient). [param server_fn] returns the server's id, 0
+## for none. Signed out, or when the read fails, the keys stay as they are (the starter set).
+func follow_account(auth: Object, server_fn: Callable = Callable()) -> void:
+	if auth == null or not is_instance_valid(auth) or not auth.has_method(&"get_app"):
+		return
+	_account = auth
+	_server_fn = server_fn
+	if auth.has_signal(&"signed_in") and not auth.is_connected(&"signed_in", _on_signed_in):
+		var _c := auth.connect(&"signed_in", _on_signed_in)
+	var _r: bool = await read_own()
+
+
+func _on_signed_in(_identity: Variant = null) -> void:
+	var _r: bool = await read_own()
+
+
+## Reads the signed-in player's equipped actions once; true when they are on the keys. What the server
+## relayed for this player still decides which ones, the read only adds their names and files.
+func read_own() -> bool:
+	if _account == null or not is_instance_valid(_account) or (_account.has_method(&"is_signed_in") and not bool(_account.call(&"is_signed_in"))):
+		return false
+	var id := int(_server_fn.call()) if _server_fn.is_valid() else 0
+	var res: GSResult = await _account.call(&"get_app", OWN_AVATAR_PATH, {"server": id} if id > 0 else {})
+	var rows: Variant = (res.value as Dictionary).get("actions") if res.ok and res.value is Dictionary else null
+	if not rows is Dictionary:
+		GSLog.debug(CHANNEL, "own actions not read; keys unchanged", {"why": res.error.message if not res.ok else "no actions in the answer"})
+		return false
+	if input == null or not is_instance_valid(input) or not _set_actions(rows):
+		return false
+	if net != null and loadouts.has(net.local_peer_id):
+		var _a := apply_to_input(loadouts[net.local_peer_id])
+	_own.clear()
+	for list: Variant in (rows as Dictionary).values():
+		for row: Variant in (list if list is Array else []):
+			if row is Dictionary and row.get("contentId") is String and row.get("clip") is String:
+				_own[row["contentId"]] = {"id": row["contentId"], "clip": row["clip"], "loop": row.get("loop") == true}
+				var _f := fetch_clip(_own[row["contentId"]])
+	return true
 
 
 func _exit_tree() -> void:
@@ -166,7 +213,10 @@ func apply_to_input(entries: Array) -> bool:
 		return false
 	var current: Object = input.get(&"actions")
 	_flags.clear()
-	var rows := GSGameAvatarActionSupport.input_rows(entries, current, url_fn, _flags)
+	return _set_actions(GSGameAvatarActionSupport.input_rows(entries, current, url_fn, _flags))
+
+
+func _set_actions(rows: Dictionary) -> bool:
 	var read: Variant = null
 	if actions_fn.is_valid():
 		read = actions_fn.call(rows)
@@ -212,12 +262,12 @@ func _fetch_clip(entry: Dictionary) -> void:
 			"why": (res as GSResult).error.message if res is GSResult and not (res as GSResult).ok else "no scene"})
 
 
-## The entry [param peer_id] has equipped under [param id], or empty.
+## The entry [param peer_id] has equipped under [param id], or empty. The local player's own read counts too.
 func entry_of(peer_id: int, id: String) -> Dictionary:
 	for e: Dictionary in loadouts.get(peer_id, []):
 		if e["id"] == id:
 			return e
-	return {}
+	return _own.get(id, {}) if peer_id == (net.local_peer_id if net != null else 0) else {}
 
 
 ## Whether the clip for [param id] has arrived (always true for a built-in).
