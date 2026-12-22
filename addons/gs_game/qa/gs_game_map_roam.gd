@@ -541,16 +541,21 @@ func _coverage_png(id: String, samples: PackedVector3Array, spawns: Array[Vector
 	var box := AABB(samples[0], Vector3.ZERO)
 	for p in samples:
 		box = box.expand(p)
-	var px := 640.0 / maxf(1.0, maxf(box.size.x, box.size.z))
-	var img := Image.create(int(box.size.x * px) + 8, int(box.size.z * px) + 8, false, Image.FORMAT_RGB8)
+	# Always this full square: gpu.sh drops a shot's whole result when a PNG is under 2 KB, and a cropped map of a few samples
+	# was (2036 bytes, 2026-12-21). Deflate shrinks at most 1032:1, so 3 MB of pixels is never under 3 KB.
+	var side := 1024
+	var px := (side - 8) / maxf(1.0, maxf(box.size.x, box.size.z))
+	var left := int((side - box.size.x * px) * 0.5)
+	var top := int((side - box.size.z * px) * 0.5)
+	var img := Image.create(side, side, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.08, 0.08, 0.1))
 	for i in samples.size():
-		var x := int((samples[i].x - box.position.x) * px) + 4
-		var y := int((samples[i].z - box.position.z) * px) + 4
-		img.set_pixel(x, y, Color(0.2, 0.9, 0.3) if _seen_pts.has(i) else Color(0.95, 0.2, 0.2))
+		var x := int((samples[i].x - box.position.x) * px) + left
+		var y := int((samples[i].z - box.position.z) * px) + top
+		img.fill_rect(Rect2i(x - 1, y - 1, 3, 3), Color(0.2, 0.9, 0.3) if _seen_pts.has(i) else Color(0.95, 0.2, 0.2))
 	for s in spawns:
-		var x := int((s.x - box.position.x) * px) + 4
-		var y := int((s.z - box.position.z) * px) + 4
+		var x := int((s.x - box.position.x) * px) + left
+		var y := int((s.z - box.position.z) * px) + top
 		img.fill_rect(Rect2i(x - 2, y - 2, 5, 5), Color(1, 1, 0))
 	img.save_png("%s/%s/coverage.png" % [_out, id])
 
