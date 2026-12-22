@@ -25,6 +25,10 @@ func id() -> String:
 	return profile
 
 
+func draws_area(_kind: String) -> bool:
+	return id() == ZONES
+
+
 func title() -> String:
 	return str(TITLES.get(profile, profile.capitalize()))
 

@@ -293,7 +293,7 @@ func _start_points() -> GSResult:
 	shell.model.add(Points.new(editor, Points.SPAWNS), _context())
 	if weapon_shown_fn.is_valid():
 		shell.model.add(Points.new(editor, Points.WEAPONS), _context())
-	if zone_shown_fn.is_valid():
+	if zone_shown_fn.is_valid() and not _replaced(Points.ZONES):
 		shell.model.add(Points.new(editor, Points.ZONES), _context())
 	shell.model.open_tab(Points.SPAWNS)
 	GSLog.info(CHANNEL, "map editor on", {"map": map_id, "actor": str(actor())})
@@ -340,6 +340,14 @@ func _allowed_providers() -> Array[Provider]:
 		if (p as Provider).refuse_reason().is_empty():
 			out.append(p as Provider)
 	return out
+
+
+## Whether a registered provider covers the editor's own tab [param tab_id] (a game's zones tool instead of the point zones).
+func _replaced(tab_id: String) -> bool:
+	for p in _allowed_providers():
+		if p.has_method(&"replaces") and tab_id in p.call(&"replaces"):
+			return true
+	return false
 
 
 func _open_shell(cam: Camera3D, edit_ray: Callable, map_id: String, flat: bool) -> void:

@@ -109,6 +109,21 @@ func selection_changed(_ids: PackedStringArray) -> void:
 	pass
 
 
+## Whether palette entry [param kind] is a box drawn from two corners: the first click sets one, the box follows the crosshair, the second sets the other. The object must then take `pos` and `size` in [method place].
+func draws_area(_kind: String) -> bool:
+	return false
+
+
+## The least height of a box of [param kind] drawn from two corners, metres.
+func area_height(_kind: String) -> float:
+	return 3.0
+
+
+## Ids of the editor's own tabs this provider covers, which are then not opened ("map_zone").
+func replaces() -> PackedStringArray:
+	return PackedStringArray()
+
+
 ## A key the editor does not use itself; true when it was this provider's.
 func handle_key(_key: InputEventKey) -> bool:
 	return false

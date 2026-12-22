@@ -332,6 +332,37 @@ func create(at: Vector3, facing: Vector3) -> String:
 	return made[0]
 
 
+## Places the armed brush as a box between two corners on the ground, in one undo step.
+func create_area(a: Vector3, b: Vector3) -> String:
+	if active == null or brush.is_empty():
+		return ""
+	var box := area_box(a, b)
+	var made: Array[String] = [""]
+	run(func() -> bool:
+		made[0] = active.create(brush, box.position, Vector3.FORWARD)
+		if made[0] != "":
+			active.place(made[0], {"pos": box.position, "size": box.size})
+		return made[0] != "")
+	if made[0] != "":
+		select(PackedStringArray([made[0]]))
+	else:
+		status.emit("%s could not be placed here" % brush)
+	return made[0]
+
+
+## The box two corners make: `position` is the middle of its base (as [method GSGameMapEditProvider.placement] has it), `size` its extent.
+func area_box(a: Vector3, b: Vector3) -> AABB:
+	var from := snapped_on_ground(a)
+	var to := snapped_on_ground(b)
+	var low := from.min(to)
+	var high := from.max(to)
+	var tall := 3.0
+	if active != null and active.has_method(&"area_height"):
+		tall = float(active.call(&"area_height", brush))
+	var size := Vector3(maxf(high.x - low.x, 0.5), maxf(high.y - low.y, tall), maxf(high.z - low.z, 0.5))
+	return AABB(Vector3((low.x + high.x) * 0.5, low.y, (low.z + high.z) * 0.5), size)
+
+
 ## Moves the whole selection by [param delta].
 func move_by(delta: Vector3) -> bool:
 	return _each(func(object_id: String, spot: Dictionary) -> bool:

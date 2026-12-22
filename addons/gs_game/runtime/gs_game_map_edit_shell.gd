@@ -38,7 +38,7 @@ var ray_fn: Callable = Callable()
 var map_id := ""
 ## False leaves the mouse alone (a 2D game has a free one).
 var frees_pointer := true
-## True while the right button is held: the mouse looks, the player's keys move, and the editor takes no keys.
+## Aim mode, how a 3D editor opens: the mouse is captured, the player walks and looks, and a left click acts at the crosshair. Off is cursor mode (Tab + right-click), for the panels and the handles; a right click on the view goes back.
 var looking := false
 
 var _press := Vector2.INF
@@ -51,6 +51,14 @@ var _built_height := 0.0
 var _cursor := Vector2.ZERO
 var _hovered_at := 0
 var _mode_before := Input.MOUSE_MODE_VISIBLE
+## The first corner of a box being drawn, or null.
+var _corner: Variant = null
+var _docks: Array[Control] = []
+var _looking_since := 0
+## Keys the editor takes while the player walks; the rest stay the game's.
+const AIM_KEYS: Array[int] = [KEY_ESCAPE, KEY_DELETE, KEY_BACKSPACE, KEY_Q, KEY_E, KEY_G, KEY_H, KEY_M]
+## A browser takes a few frames to grant the pointer; after this a free pointer in aim mode was dropped by it (Escape).
+const LOCK_GRACE_MS := 500
 
 
 func _init() -> void:
@@ -59,6 +67,8 @@ func _init() -> void:
 	model.changed.connect(show_shapes)
 	model.selection_changed.connect(show_shapes)
 	model.status.connect(say)
+	model.tool_changed.connect(_on_tool_changed)
+	model.tab_changed.connect(_on_tool_changed)
 
 
 func _ready() -> void:
@@ -71,6 +81,22 @@ func _ready() -> void:
 		_mode_before = Input.mouse_mode
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		pointer_mode_changed.emit(true)
+		if not model.flat:
+			set_looking(true)
+
+
+## Escape is the editor's while it is open: gs-menu asks this so a freed pointer or Escape does not open the pause menu over it.
+func owns_escape() -> bool:
+	return true
+
+
+func _process(_delta: float) -> void:
+	if looking and OS.has_feature("web") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and Time.get_ticks_msec() - _looking_since > LOCK_GRACE_MS:
+		set_looking(false)
+	if (looking or _corner != null) and gizmo != null and gizmo.ready_camera():
+		var at := size * 0.5 if looking else _cursor
+		_hover(at, gizmo.ray_at(at))
 
 
 func _exit_tree() -> void:
@@ -121,20 +147,26 @@ func _build() -> void:
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(middle)
+	_docks.clear()
 	list_dock = ListDock.new()
-	_build_dock(middle, LEFT_WIDTH).add_child(list_dock)
+	var left := _build_dock(middle, LEFT_WIDTH)
+	left.add_child(list_dock)
+	_docks.append(left)
 	list_dock.setup(look, model)
 	var gap := Control.new()
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_child(gap)
 	inspector = Inspector.new()
-	_build_dock(middle, RIGHT_WIDTH).add_child(inspector)
+	var right := _build_dock(middle, RIGHT_WIDTH)
+	right.add_child(inspector)
+	_docks.append(right)
 	inspector.setup(look, model)
 	column.add_child(bars.footer)
 	bars.hints.visible = _keys_shown
 	bars.refresh()
 	say(_status)
+	_show_mode()
 	show_shapes()
 
 
@@ -206,7 +238,10 @@ func _gui_input(event: InputEvent) -> void:
 				release(click.position, click.shift_pressed or click.ctrl_pressed)
 			accept_event()
 		elif click.button_index == MOUSE_BUTTON_RIGHT and click.pressed and frees_pointer:
-			set_looking(true)
+			if _corner != null:
+				_drop_corner()
+			else:
+				set_looking(true)
 			accept_event()
 		return
 	var motion := event as InputEventMouseMotion
@@ -215,22 +250,111 @@ func _gui_input(event: InputEvent) -> void:
 		drag_to(motion.position)
 
 
-## The right button's release arrives while the mouse is captured, when no control gets mouse events.
+## Aim mode's mouse and keys arrive here (a captured mouse reaches no control), and so does Tab, which would otherwise hold up the scoreboard.
 func _input(event: InputEvent) -> void:
-	if not looking:
+	var key := event as InputEventKey
+	if key != null:
+		if key.keycode == KEY_TAB:
+			get_viewport().set_input_as_handled()
+		elif looking and key.pressed and (key.is_command_or_control_pressed() and key.keycode in [KEY_Z, KEY_Y, KEY_S] or key.keycode in AIM_KEYS):
+			if take_key(key):
+				get_viewport().set_input_as_handled()
 		return
 	var click := event as InputEventMouseButton
-	if click != null and click.button_index == MOUSE_BUTTON_RIGHT and not click.pressed:
-		set_looking(false)
+	if click == null or not looking or click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		return
+	get_viewport().set_input_as_handled()
+	if not click.pressed:
+		return
+	match click.button_index:
+		MOUSE_BUTTON_LEFT:
+			aim_press(click.shift_pressed or click.ctrl_pressed)
+		MOUSE_BUTTON_RIGHT:
+			if Input.is_key_pressed(KEY_TAB):
+				set_looking(false)
+			elif _corner != null or not model.brush.is_empty() or not model.selection.is_empty():
+				_step_back()
+		MOUSE_BUTTON_WHEEL_UP:
+			cycle_brush(-1)
+		MOUSE_BUTTON_WHEEL_DOWN:
+			cycle_brush(1)
+
+
+## A left click while walking: places the armed palette entry at the crosshair, or selects what is under it.
+func aim_press(adding: bool = false) -> void:
+	if not gizmo.ready_camera() or model.active == null:
+		return
+	var ray := gizmo.ray_at(size * 0.5)
+	if not model.brush.is_empty():
+		_place_brush(ray)
+		return
+	var found := model.pick(ray[0], ray[1])
+	if adding and not found.is_empty():
+		model.toggle(found)
+	else:
+		model.select(PackedStringArray() if found.is_empty() else PackedStringArray([found]))
+
+
+func _place_brush(ray: Array[Vector3]) -> void:
+	var hit := _hit(ray)
+	if hit.is_empty():
+		say("point at the ground to place it")
+	elif not (model.active.has_method(&"draws_area") and bool(model.active.call(&"draws_area", model.brush))):
+		model.create(hit["position"], _facing())
+	elif _corner == null:
+		_corner = hit["position"]
+		say("first corner set: aim at the far corner and click; right-click cancels")
+	else:
+		model.create_area(_corner, hit["position"])
+		_corner = null
+
+
+func _drop_corner() -> void:
+	_corner = null
+	gizmo.hover_shape = {}
+	gizmo.queue_redraw()
+	say("")
+
+
+## Arms the next or previous palette entry, so aim mode needs no cursor to choose what to place.
+func cycle_brush(step: int) -> void:
+	if model.active == null:
+		return
+	var ids: Array[String] = []
+	for kind in model.active.kinds():
+		ids.append(str(kind["id"]))
+	if ids.is_empty():
+		return
+	var at := ids.find(model.brush)
+	model.set_brush(ids[posmod(at + step, ids.size())] if at >= 0 else ids[0 if step > 0 else ids.size() - 1])
+
+
+func _on_tool_changed() -> void:
+	_corner = null
+	if not model.brush.is_empty():
+		say("placing %s: left-click where you aim" % model.brush)
 
 
 func set_looking(on: bool) -> void:
 	if on == looking or not frees_pointer:
 		return
 	looking = on
+	_looking_since = Time.get_ticks_msec()
 	_let_go()
+	get_viewport().gui_release_focus()
 	pointer_mode_changed.emit(not on)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+	_show_mode()
+	say("left-click places or selects at the crosshair, wheel picks what, hold Tab and right-click for the cursor" if on
+		else "cursor: right-click the view to walk again")
+
+
+func _show_mode() -> void:
+	for dock in _docks:
+		dock.visible = not looking
+	if gizmo != null:
+		gizmo.crosshair = looking
+		gizmo.queue_redraw()
 
 
 func _let_go() -> void:
@@ -247,11 +371,7 @@ func press(at: Vector2, adding: bool = false) -> void:
 	var ray := gizmo.ray_at(at)
 	var handle := gizmo.handle_at(at) if model.brush.is_empty() else ""
 	if not model.brush.is_empty():
-		var hit := _hit(ray)
-		if hit.is_empty():
-			say("point at the ground to place it")
-		else:
-			model.create(hit["position"], _facing())
+		_place_brush(ray)
 		return
 	_press = at
 	_pressed_id = model.pick(ray[0], ray[1])
@@ -328,7 +448,13 @@ func _hover(at: Vector2, ray: Array[Vector3]) -> void:
 	gizmo.hot = gizmo.handle_at(at) if model.brush.is_empty() else ""
 	gizmo.hover_shape = {}
 	gizmo.hover_text = ""
-	if not model.brush.is_empty():
+	if _corner != null:
+		var far := _hit(ray)
+		if not far.is_empty():
+			var box := model.area_box(_corner, far["position"])
+			gizmo.hover_shape = {"pos": box.position, "yaw": 0.0, "box": AABB(Vector3(-box.size.x * 0.5, 0.0, -box.size.z * 0.5), box.size), "size": Vector3.ZERO}
+			gizmo.hover_text = "%s %.1f x %.1f m" % [model.brush, box.size.x, box.size.z]
+	elif not model.brush.is_empty():
 		var hit := _hit(ray)
 		if not hit.is_empty():
 			gizmo.hover_shape = {"pos": model.snapped_on_ground(hit["position"]), "yaw": 0.0, "box": AABB(Vector3(-0.4, 0.0, -0.4), Vector3(0.8, 1.8, 0.8)), "size": Vector3.ZERO}
@@ -359,7 +485,13 @@ func take_key(key: InputEventKey) -> bool:
 		return _nudge(key)
 	match key.keycode:
 		KEY_ESCAPE:
-			return _step_back()
+			# Back one step at a time, then out: walking -> cursor -> closed. It never reaches the game's menu.
+			if not _step_back():
+				if looking:
+					set_looking(false)
+				else:
+					close_wanted.emit()
+			return true
 		KEY_DELETE, KEY_BACKSPACE:
 			return model.remove_selected() or true
 		KEY_Q:
@@ -371,7 +503,7 @@ func take_key(key: InputEventKey) -> bool:
 		KEY_H:
 			return run_action(&"keys")
 		KEY_M:
-			var hit := _hit(gizmo.ray_at(_cursor)) if gizmo.ready_camera() else {}
+			var hit := _hit(gizmo.ray_at(size * 0.5 if looking else _cursor)) if gizmo.ready_camera() else {}
 			return not hit.is_empty() and (model.move_to(model.snapped_on_ground(hit["position"])) or true)
 	return _forward(key)
 
@@ -405,7 +537,9 @@ func _take_ctrl(key: InputEventKey) -> bool:
 
 ## Escape: ends the drag, then puts the brush away, then clears the selection; after that the game's menu gets it.
 func _step_back() -> bool:
-	if drag.active() or _boxing:
+	if _corner != null:
+		_drop_corner()
+	elif drag.active() or _boxing:
 		_let_go()
 	elif not model.brush.is_empty():
 		model.set_brush(model.brush)

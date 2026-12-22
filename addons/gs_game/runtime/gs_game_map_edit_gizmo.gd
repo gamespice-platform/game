@@ -24,6 +24,8 @@ var tags: Array[Dictionary] = []
 var tag_distance := 40.0
 var hover_shape: Dictionary = {}
 var hover_text := ""
+## The mouse is captured and the player walks: what is placed goes where the cross in the middle points.
+var crosshair := false
 var hot := ""
 ## The rectangle being dragged, in this control's pixels.
 var marquee := Rect2()
@@ -189,6 +191,10 @@ func _draw() -> void:
 		var main := bool(shape.get("primary", false))
 		_draw_box(shape, look.colour(&"highlight" if main else &"accent"), 2.0 if main else 1.5)
 	_draw_handles()
+	if crosshair:
+		var mid := size * 0.5
+		for way: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			draw_line(mid + way * 4.0 * _unit(), mid + way * 11.0 * _unit(), look.colour(&"highlight"), 2.0 * _unit(), true)
 	if marquee.has_area():
 		draw_rect(marquee, look.colour(&"accent", 0.12))
 		draw_rect(marquee, look.colour(&"accent", 0.8), false, 1.0)

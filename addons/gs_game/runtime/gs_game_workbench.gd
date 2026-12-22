@@ -534,7 +534,7 @@ func _process(delta: float) -> void:
 
 ## In [method Node._input]: a menu, HUD or pointer-capture layer that eats the key must not leave it dead. [method handle_key] ignores typing.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
+	if not is_toggle_key(event):
 		return
 	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	if overlay == null and not _panel_pending:
@@ -654,11 +654,26 @@ func denied_reason() -> String:
 
 ## Toggles the panel when [param event] is the toggle action's press and nobody is typing. True when it did.
 func handle_key(event: InputEvent, focus_owner: Control = null) -> bool:
-	if not (event is InputEventKey) or not event.is_action_pressed(toggle_action, false, true):
+	if not is_toggle_key(event):
 		return false
 	if text_has_focus(focus_owner) or (typing_fn.is_valid() and bool(typing_fn.call())):
 		return false
 	toggle()
+	return true
+
+
+## Whether [param event] opens or closes the workbench: [member toggle_action], or F8 unless the game bound F8 to something of its own.
+func is_toggle_key(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	if key == null:
+		return false
+	if key.is_action_pressed(toggle_action, false, true):
+		return true
+	if not key.pressed or key.echo or (key.physical_keycode != KEY_F8 and key.keycode != KEY_F8) or key.get_modifiers_mask() != 0:
+		return false
+	for name: StringName in InputMap.get_actions():
+		if name != toggle_action and not String(name).begins_with("ui_") and InputMap.event_is_action(key, name, true):
+			return false
 	return true
 
 
