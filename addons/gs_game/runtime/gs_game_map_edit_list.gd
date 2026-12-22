@@ -13,6 +13,12 @@ var team_box: OptionButton = null
 var list: ItemList = null
 var palette: VBoxContainer = null
 var count_label: Label = null
+## Filters the palette; shown when it has more entries than [constant PALETTE_SEARCH_FROM].
+var palette_search: LineEdit = null
+
+const PALETTE_SEARCH_FROM := 12
+## Design pixels of a palette picture.
+const ICON := 40
 
 var _ids := PackedStringArray()
 var _filling := false
@@ -48,6 +54,11 @@ func setup(with_look: Look, with_model: Model) -> void:
 	caption.theme_type_variation = &"MapEditTitle"
 	caption.text = "PLACE"
 	add_child(caption)
+	palette_search = LineEdit.new()
+	palette_search.placeholder_text = "Search palette"
+	palette_search.clear_button_enabled = true
+	palette_search.text_changed.connect(_filter_palette)
+	add_child(palette_search)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -83,12 +94,17 @@ func _on_tab() -> void:
 			button.text = str(kind["label"])
 			button.tooltip_text = str(kind.get("hint", ""))
 			button.icon = kind.get("icon") as Texture2D
+			if button.icon != null:
+				button.add_theme_constant_override(&"icon_max_width", look.px(ICON))
+			button.clip_text = true
 			button.toggle_mode = true
 			button.focus_mode = Control.FOCUS_NONE
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.set_meta(&"kind", str(kind["id"]))
 			button.pressed.connect(model.set_brush.bind(str(kind["id"])))
 			palette.add_child(button)
+	palette_search.text = ""
+	palette_search.visible = palette.get_child_count() > PALETTE_SEARCH_FROM
 	show_brush()
 	refresh()
 
@@ -96,6 +112,18 @@ func _on_tab() -> void:
 func show_brush() -> void:
 	for child in palette.get_children():
 		(child as Button).set_pressed_no_signal(str(child.get_meta(&"kind")) == model.brush)
+
+
+## Shows the entries whose name or hint has every word of [param text].
+func _filter_palette(text: String) -> void:
+	var words := text.to_lower().split(" ", false)
+	for child in palette.get_children():
+		var button := child as Button
+		var about := ("%s %s" % [button.text, button.tooltip_text]).to_lower()
+		var hit := true
+		for word in words:
+			hit = hit and about.contains(word)
+		button.visible = hit
 
 
 ## Reads the rows again, keeping the scroll position.

@@ -18,6 +18,10 @@ var camera: Camera3D = null
 var flat := false
 ## [{pos, yaw, box: AABB, primary: bool, turns: bool, resizes: bool, size: Vector3}] in drawing order.
 var shapes: Array[Dictionary] = []
+## [{pos: Vector3, text: String}]: what each object is, written over it, so markers of one colour can be told apart.
+var tags: Array[Dictionary] = []
+## Tags farther from the camera than this many metres are not drawn; 0 draws them all.
+var tag_distance := 40.0
 var hover_shape: Dictionary = {}
 var hover_text := ""
 var hot := ""
@@ -177,6 +181,10 @@ func _draw() -> void:
 		_draw_box(hover_shape, look.colour(&"text", 0.6), 1.0)
 		if not camera.is_position_behind(hover_shape["pos"]):
 			_draw_tag(font, _screen(hover_shape["pos"]), hover_text)
+	for tag in tags:
+		var at: Vector3 = tag["pos"]
+		if not camera.is_position_behind(at) and (tag_distance <= 0.0 or camera.global_position.distance_to(at) <= tag_distance):
+			_draw_tag(font, _screen(at), str(tag["text"]))
 	for shape in shapes:
 		var main := bool(shape.get("primary", false))
 		_draw_box(shape, look.colour(&"highlight" if main else &"accent"), 2.0 if main else 1.5)

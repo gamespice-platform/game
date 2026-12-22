@@ -14,6 +14,7 @@ const Provider := preload("gs_game_map_edit_provider.gd")
 const Shell := preload("gs_game_map_edit_shell.gd")
 const Points := preload("gs_game_map_edit_points.gd")
 const WorldProvider := preload("gs_game_map_edit_world_provider.gd")
+const PropsProvider := preload("gs_game_map_edit_props.gd")
 const WORLD_TAB := "world"
 ## How long the "unsaved changes" warning waits for the second press that discards them.
 const DISCARD_MS := 6000
@@ -161,6 +162,12 @@ func _ready() -> void:
 	add_to_group(&"gs_map_edit")
 	ensure_action(toggle_action)
 	ensure_world_action(world_toggle_action)
+	if find_provider(PropsProvider.PROPS) == null:
+		var _ok := register_provider(PropsProvider.new(may_edit, _map_id))
+
+
+func _map_id() -> String:
+	return str(map_id_fn.call()) if map_id_fn.is_valid() else ""
 
 
 ## The actor the edits are made as: the connected admin's remote identity, else the local one.

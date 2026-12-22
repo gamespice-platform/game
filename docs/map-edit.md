@@ -43,6 +43,7 @@ func refuse_reason() -> String: return "" if _may_edit() else "you may not edit 
 func kinds() -> Array[Dictionary]: return [{"id": "start", "label": "Start"}]
 ```
 
+- The mode registers one itself, **Props** (`gs_game_map_edit_props.gd`): the edit layer's props with a searchable palette with pictures, place, turn, pitch and roll, size or scale, swap, solid on or off, duplicate, delete, undo. It shows when the map has a layer and the player may edit; a game without it calls `unregister_provider("props")`. Save and import act on the whole layer file, not only the props.
 - `mode.register_provider(provider)` before or while the editor is open, `unregister_provider(provider)` to take it back. A provider that refuses has no tab, and one that allows opens the editor even in a game with no spawn editor.
 - Objects are string ids. `rows()` lists them, `placement(id)` says where one is and whether it turns and resizes, `outline(id)` is its box around that place, `place(id, to)` writes a finished drag. Dragging previews; the provider is written once, on release.
 - One write is one entry in `undo_count()`. The model groups the writes of one action, so a provider does not think about multi-selection.

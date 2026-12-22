@@ -101,7 +101,9 @@ func rows() -> Array[Dictionary]:
 			_:
 				if str(e.get("kind", "")) == FLAG:
 					kind = FLAG
-		out.append({"id": key, "name": key, "kind": kind, "team": str(e.get("team", "")), "pos": _vector(e.get("pos")), "disabled": not bool(e.get("enabled", true))})
+		var team := str(e.get("team", ""))
+		var tag := kind.capitalize() if team == "" else "%s T%s" % [kind.capitalize(), team]
+		out.append({"id": key, "name": key, "kind": kind, "team": team, "tag": tag, "pos": _vector(e.get("pos")), "disabled": not bool(e.get("enabled", true))})
 	return out
 
 

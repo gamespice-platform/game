@@ -167,6 +167,10 @@ func show_shapes() -> void:
 	if gizmo == null or drag.active():
 		return
 	gizmo.shapes.clear()
+	gizmo.tags.clear()
+	for row in model.rows():
+		if row.has("tag"):
+			gizmo.tags.append({"pos": (row["pos"] as Vector3) + Vector3.UP * float(row.get("tag_lift", 2.0)), "text": row["tag"]})
 	for object_id in model.selection:
 		var shape := _shape_of(object_id)
 		if not shape.is_empty():

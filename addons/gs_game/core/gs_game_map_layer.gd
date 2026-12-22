@@ -182,6 +182,15 @@ func end_group() -> void:
 		_group = []
 
 
+## How many steps [method undo] can take back.
+func undo_count() -> int:
+	return _undo.size()
+
+
+func redo_count() -> int:
+	return _redo.size()
+
+
 func can_undo() -> bool:
 	return not _undo.is_empty()
 

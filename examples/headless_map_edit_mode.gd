@@ -144,9 +144,9 @@ func _providers(mode: GSGameMapEditMode) -> void:
 	mode.providers_changed.connect(func() -> void: seen[0] += 1)
 	var zones := TimerZones.new()
 	_check(mode.register_provider(zones) and mode.find_provider("timer_zones") == zones and seen[0] == 1, "another addon registers its objects")
-	_check(not mode.register_provider(TimerZones.new()) and not mode.register_provider(RefCounted.new()) and mode.providers.size() == 1, "a taken id or a foreign object is refused")
+	_check(not mode.register_provider(TimerZones.new()) and not mode.register_provider(RefCounted.new()) and mode.providers.size() == 2, "a taken id or a foreign object is refused")
 	_check(zones.title() == "Timer Zones" and zones.rows().is_empty() and zones.outline("none").size.y > 0.0 and not zones.dirty(), "a provider that overrides only its id is harmless")
-	_check(mode.unregister_provider("timer_zones") and not mode.unregister_provider("timer_zones") and mode.providers.is_empty(), "and it can be taken out again")
+	_check(mode.unregister_provider("timer_zones") and not mode.unregister_provider("timer_zones") and mode.providers.size() == 1, "and it can be taken out again")
 
 
 func _spawns() -> void:

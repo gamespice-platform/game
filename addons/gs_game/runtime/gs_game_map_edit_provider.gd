@@ -58,7 +58,7 @@ func kinds() -> Array[Dictionary]:
 	return []
 
 
-## Every object: [{id: String, name: String, kind: String, team: String, pos: Vector3, disabled: bool}]. `kind` and `team` feed the filters.
+## Every object: [{id: String, name: String, kind: String, team: String, pos: Vector3, disabled: bool}]. `kind` and `team` feed the filters; an optional `tag` is written in the world over the object, `tag_lift` metres up (2).
 func rows() -> Array[Dictionary]:
 	return []
 

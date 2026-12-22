@@ -2,7 +2,7 @@ extends Node
 
 ## The map editor window (gs_game_map_edit_shell.gd) over a provider that lives only here: tabs, list filters, picking, handles, grid snap, multi-select, one undo step per action, properties, files and keys. The last check reads the editor's own sources and fails on a colour that is not a theme token.
 
-const CHECKS := 44
+const CHECKS := 45
 const Shell := preload("res://addons/gs_game/runtime/gs_game_map_edit_shell.gd")
 const Provider := preload("res://addons/gs_game/runtime/gs_game_map_edit_provider.gd")
 const Look := preload("res://addons/gs_game/runtime/gs_game_map_edit_look.gd")
@@ -46,7 +46,7 @@ class Boxes extends Provider:
 	func rows() -> Array[Dictionary]:
 		var out: Array[Dictionary] = []
 		for k: String in objects:
-			out.append({"id": k, "name": "box " + k, "kind": objects[k]["kind"], "team": objects[k]["team"], "pos": objects[k]["pos"], "disabled": false})
+			out.append({"id": k, "name": "box " + k, "kind": objects[k]["kind"], "team": objects[k]["team"], "pos": objects[k]["pos"], "disabled": false, "tag": "tag " + k})
 		return out
 
 	func placement(object_id: String) -> Dictionary:
@@ -283,6 +283,8 @@ func _drags(shell: Shell, boxes: Boxes, cam: Camera3D) -> void:
 	var m := shell.model
 	m.select(PackedStringArray(["a"]))
 	var dir := Vector3.FORWARD
+	shell.show_shapes()
+	_check(shell.gizmo.tags.size() == m.rows().size() and str(shell.gizmo.tags[0]["text"]).begins_with("tag "), "every listed object is tagged in the world")
 	var before := boxes.undo_count()
 	_check(shell.drag.begin("move_x", cam.position, dir), "a handle can be taken")
 	shell.drag.update(cam.position + Vector3(1.1, 0, 0), dir)
