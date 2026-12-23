@@ -78,5 +78,15 @@ static func retire(link: Node) -> void:
 		return
 	if "bridge" in link:
 		link.set("bridge", null)
-	link.get_tree().create_timer(RETIRED_SECONDS, true, false, true).timeout.connect(
-		_free_id.bind(link.get_instance_id()))
+	_free_after_grace(link.get_instance_id(), link.get_tree())
+
+
+## Frees the link once [constant RETIRED_SECONDS] have passed on the clock and two frames have run.
+## Not a SceneTreeTimer: one counts the whole length of the frame it was made in, so a switch right after a map load freed the link on the next frame, with clients' calls to it still unread.
+static func _free_after_grace(id: int, tree: SceneTree) -> void:
+	var due := Time.get_ticks_msec() + int(RETIRED_SECONDS * 1000.0)
+	var frames := 0
+	while frames < 2 or Time.get_ticks_msec() < due:
+		await tree.process_frame
+		frames += 1
+	_free_id(id)

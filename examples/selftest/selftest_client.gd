@@ -710,3 +710,16 @@ func _test_link_survives_reload() -> void:
 
 	OS.remove_logger(catcher)
 	_done()
+
+
+## Nor may one long frame end a retired link's grace: a map load is one, and the switch that retires a link follows it.
+func _check_long_frame_grace() -> void:
+	var late := TestLink.new()
+	add_child(late)
+	OS.delay_msec(int((GSGameLink.RETIRED_SECONDS + 0.5) * 1000.0))
+	await get_tree().process_frame
+	GSGameLink.retire(late)
+	await _frames(2)
+	_check(is_instance_valid(late) and not late.is_queued_for_deletion(),
+		"a long frame does not use up a retired link's grace period")
+	late.free()
