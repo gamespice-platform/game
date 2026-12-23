@@ -1,6 +1,6 @@
 extends Node
 
-## One cloud save per signed-in player, for any server module: [method join] a player, take their save from [signal loaded], [method save] whenever it changes, [method leave] them. GameSpice Save does the sending ([code]GSSaveCloud[/code]), found by path: without it [method attach] returns null.
+## One cloud save per signed-in player, for any server module: [method join] a player, take their save from [signal loaded], [method save] whenever it changes, [method leave] them. GameSpice Save does the sending ([code]GSSaveCloud[/code]), looked up by path: without it [method attach] returns null.
 ##
 ## A guest is ignored. Nothing is written before [signal loaded], so a slow read never replaces a real save with a new player's.
 

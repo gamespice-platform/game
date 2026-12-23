@@ -155,6 +155,7 @@ func _test_slide_sounds() -> void:
 	_check(Sounds.is_controller(Node.new()) == false, "a plain node is no controller")
 
 	node.queue_free()
+	idle.queue_free()
 	await _frames(2)
 	link.free()
 	settings.free()

@@ -40,9 +40,8 @@ func _validate() -> GSResult:
 
 
 ## Registers the type on [param net]'s manager: call on both ends, before the schema is sealed; a peer without it still plays.
-## Also registers [GSGameAvatarLoadoutMessage], [GSGameAvatarLoadoutAsk] and the peer identity
-## (gs_game_avatar_peer_message.gd) and uploaded model (gs_game_avatar_model_message.gd), so every caller hears
-## other players' loadouts, finds their figures and draws the avatar they uploaded.
+## Also registers [GSGameAvatarLoadoutMessage], [GSGameAvatarLoadoutAsk], the peer identity and uploaded model
+## messages, so every caller hears other players' loadouts, finds their figures and draws the avatar they uploaded.
 static func register(net: GSNetManager) -> GSResult:
 	if not net.messages.type_names().has(String(GSGameAvatarLoadoutMessage.NAME)):
 		var _l := net.messages.register(GSGameAvatarLoadoutMessage.NAME, GSGameAvatarLoadoutMessage,
