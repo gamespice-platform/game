@@ -10,7 +10,9 @@
 #   REAL_MATCH_SOAK=24                     swaps in the weapon-swap soak clip, swap_soak (default 0: none; the arms gate needs >= 20)
 #   REAL_MATCH_BURST_CLIPS=knife,sniper    clips whose first presses get a 60 fps first-person burst (default: the capture's, knife;
 #                                          "none" turns it off); each burst becomes <clip>_burst<P>_sheet.png for the judge
-# Every first-person frame is measured by the arms gate (docs/real-match.md, "Arms gate"); any frame over a limit fails the run
+#   REAL_MATCH_ARMS=0                      the game draws no first-person view model, so no arms frame is expected (default 1)
+# A capture that never finished (no VISUALQA_DONE line: a half-imported project, a crash, a timeout) fails here, unjudged.
+# Every first-person frame is measured by the arms gate (docs/real-match.md, "Arms gate"); any frame over a limit, or none measured, fails the run
 # before any judge, and the soak clip is gated by it alone (no judge). Every burst clip filmed must have whole bursts (gs_game_burst_gate.py:
 # >= 30 frames over >= 0.45 s of game time) or the run fails before any judge too.
 # Run as gamedev from the checkout or a ~/wt worktree:
@@ -64,6 +66,11 @@ if ((capture)); then
   ((rc == 0)) || rc=1
 fi
 log=$out/capture.log
+grep -q '^VISUALQA_DONE' "$log" 2> /dev/null || {
+  echo "real_match.sh: the capture never finished (no VISUALQA_DONE in $log): nothing gated or judged" >&2
+  grep -A5 '^VISUALQA_SETUP_FAILED' "$log" 2> /dev/null >&2
+  exit 1
+}
 if [[ ${REAL_MATCH_HUD:-0} == 1 ]]; then
   bad=$(grep -c '^REALMATCH .*"ok":false' "$log" 2> /dev/null || true)
   total=$(grep -c '^REALMATCH ' "$log" 2> /dev/null || true)
@@ -73,7 +80,9 @@ if [[ ${REAL_MATCH_HUD:-0} == 1 ]]; then
 fi
 # The arms gate (deterministic): every measured first-person frame within its limits, and the soak's swaps all made.
 min=()
-((soak > 0)) && min=(--soak-min "$((soak < 20 ? soak : 20))")
+export VISUAL_JUDGE_ARMS=${REAL_MATCH_ARMS:-1}
+[[ $VISUAL_JUDGE_ARMS == 0 ]] && min+=(--allow-none)
+((soak > 0)) && min+=(--soak-min "$((soak < 20 ? soak : 20))")
 python3 addons/gs_game/tools/gs_game_arms_gate.py "${min[@]}" "$log" || rc=1
 # The burst gate: every burst clip filmed has whole 60 fps bursts of its presses (the judge rates the swing from their sheets).
 [[ -z $bursts ]] || python3 addons/gs_game/tools/gs_game_burst_gate.py --clips "$bursts" "$log" || rc=1

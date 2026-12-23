@@ -38,3 +38,5 @@ jobs:
               run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
             - name: Visual judge self-test
               run: bash tests/visual_judge/selftest.sh
+            - name: Import check test
+              run: bash tests/test_import_ready.sh

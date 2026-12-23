@@ -16,6 +16,7 @@ trap 'rm -rf "$t"' EXIT
 export VISUAL_JUDGE_TRANSCRIPTS=$t/transcripts VISUAL_JUDGE_CLAUDE="python3 $here/stub_judge.py"
 export VISUAL_JUDGE_FILED=$t/filed.tsv
 export NIGHTLY=$here/stub_nightly.sh STUB_NIGHTLY_DIR=$t/nightly VISUAL_JUDGE_PEAKS=2 VISUAL_JUDGE_STRIP=8
+export VISUAL_JUDGE_ARMS=0  # the clips below are test patterns with no first-person layer; section 12 turns the gate back on
 mkdir -p "$VISUAL_JUDGE_TRANSCRIPTS"
 fails=0 n=0
 ok() { n=$((n + 1)); echo "ok $n - $1"; }
@@ -221,6 +222,7 @@ expect 2 "post --lab wants report.md again" "no screenshots/visual_qa/report.md"
 
 # 12. the arms gate (docs/real-match.md "Arms gate"): fixed limits on the first-person layer, before any judge.
 ag=$repo/addons/gs_game/tools/gs_game_arms_gate.py
+unset VISUAL_JUDGE_ARMS
 arm() { # arm ITEM CLIP FRAME SLOT WEAPON COVERAGE DRIFT OK WHY
   printf 'REALMATCH_ARMS {"item":"%s","clip":"%s","frame":%s,"slot":"%s","weapon":"%s","how":"settled","coverage":%s,"near":0.0,"drift":%s,"visible":true,"ok":%s,"why":"%s"}\n' "$@"
 }
@@ -232,7 +234,7 @@ python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); d=j["items"][0]["de
   && ok "the arms verdict names the slot, weapon and measured coverage" || bad "arms verdict.json lacks slot/weapon/value"
 [[ -z $(ls "$t/ag1"/pass* 2> /dev/null) ]] && ok "no judge pack was built after the arms gate failed" || bad "a pack was built after the arms gate failed"
 expect 1 "VISUAL_JUDGE_ARMS_FILE=0 fails without filing" "not filed" -- env VISUAL_JUDGE_ARMS_FILE=0 bash "$judge" --clips "$ca" --out "$t/ag2" --only rifle --anims fire
-expect 0 "a failing arms frame of another clip does not fail this one" "PRODUCTION READY" -- bash "$judge" --clips "$ca" --out "$t/ag3" --only rifle --anims reload
+expect 0 "a failing arms frame of another clip does not fail this one" "PRODUCTION READY" -- env VISUAL_JUDGE_ARMS=0 bash "$judge" --clips "$ca" --out "$t/ag3" --only rifle --anims reload
 cb=$t/arms_ok; mkdir -p "$cb"; cp -r "$c"/. "$cb"/; arm rifle fire 0 1 rifle 0.2 0.0 true "" >> "$cb/capture.log"
 expect 0 "--arms-only on clean arms frames stops after the gate" "arms gate clean" -- bash "$judge" --clips "$cb" --out "$t/ag4" --only rifle --anims fire --arms-only
 expect 3 "--arms-only still files a failing gate" "filed vj-game-arms-gate" -- bash "$judge" --clips "$ca" --out "$t/ag5" --only rifle --anims fire --arms-only
@@ -241,5 +243,30 @@ expect 1 "the soak needs its swaps measured (--soak-min)" "swap_soak measured 5 
 expect 1 "no soak frames at all fail --soak-min" "no swap_soak frames" -- python3 "$ag" --soak-min 20 "$cb/capture.log"
 expect 0 "enough clean soak swaps pass" "5 frames measured, 0 over" -- python3 "$ag" --soak-min 5 "$t/soak.log" "$t/soak.log"
 
+# 13. nothing is judged from a capture that was not set up (dm_box bodies, 2026-12-23: a half import, 0 arms frames, judged).
+expect 4 "no arms frame measured fails the gate" "nothing was measured for rifle / reload" -- python3 "$ag" --only ,rifle, --anims ,reload, "$ca/capture.log"
+expect 0 "--allow-none is the opt-out" "0 frames measured" -- python3 "$ag" --allow-none "$c/capture.log"
+rm -f "$STUB_NIGHTLY_DIR"/vj-game-arms-gate*
+expect 4 "the judge refuses clips with no arms frame" "measured no first-person frame" -- bash "$judge" --clips "$c" --out "$t/na1" --only rifle --anims fire
+[[ ! -e $t/na1/verdict.json && ! -e $t/na1/pass1 && -z $(ls "$STUB_NIGHTLY_DIR" | grep arms-gate) ]] && ok "and writes no verdict, builds no pack, files nothing" || bad "a set-up failure left a verdict, a pack or an item"
+expect 0 "--no-arms judges a capture with no first-person layer" "PRODUCTION READY" -- bash "$judge" --clips "$c" --out "$t/na2" --only rifle --anims fire --no-arms
+expect 4 "a capture that died before VISUALQA_DONE is not judged" "never finished" -- bash "$judge" --clips "$c" --out "$t/na3" --only pistol --no-arms --capture "echo 'gpu.sh: the laptop (staging) takes this frame'; exit 3"
+expect 4 "a finished capture with errors goes on to its clips" "finished with errors.*" -- bash "$judge" --clips "$c" --out "$t/na4" --only pistol --no-arms --capture "echo 'gpu.sh: the laptop (staging) takes this frame'; echo 'VISUALQA_DONE 1 clips, 1 errors'; exit 1"
+# real_match.sh itself, with a stub capture that writes $RM_LOG as its log.
+rmr=$t/rmr; mkdir -p "$rmr/addons/gs_game/tools" "$rmr/tools"
+cp "$repo/addons/gs_game/tools/"gs_game_{real_match.sh,arms_gate.py} "$rmr/addons/gs_game/tools/"
+printf '#!/usr/bin/env bash\nmkdir -p screenshots/real_match/m1; : > screenshots/real_match/m1/play.mp4; cp "$RM_LOG" screenshots/real_match/capture.log; exit "${RM_RC:-0}"\n' > "$rmr/addons/gs_game/tools/gs_game_visual_qa.sh"
+printf '#!/usr/bin/env bash\necho JUDGE_RAN\n' > "$rmr/addons/gs_game/tools/gs_game_visual_judge.sh"
+rmrun() { env "$@" bash "$rmr/addons/gs_game/tools/gs_game_real_match.sh" --burst-clips none; }
+echo 'VISUALQA_SETUP_FAILED import incomplete: 585 sources' > "$t/rm_setup.log"
+{ arm m1 play 0 1 rifle 0.2 0.0 true ""; echo 'VISUALQA_DONE 1 clips, 0 errors'; } > "$t/rm_ok.log"; echo 'VISUALQA_DONE 1 clips, 0 errors' > "$t/rm_none.log"
+expect 1 "real_match.sh stops on a capture that never finished" "never finished" -- rmrun RM_LOG="$t/rm_setup.log" RM_RC=3
+grep -q JUDGE_RAN <<< "$(rmrun RM_LOG="$t/rm_setup.log" RM_RC=3 2>&1)" && bad "the judge ran on an unfinished capture" || ok "and runs no judge"
+expect 0 "real_match.sh passes a finished, measured capture" "JUDGE_RAN" -- rmrun RM_LOG="$t/rm_ok.log"
+expect 1 "real_match.sh fails with no arms frame" "nothing was measured" -- rmrun RM_LOG="$t/rm_none.log"
+echo 'REAL_MATCH_ARMS=0' > "$rmr/tools/real_match.conf"
+expect 0 "REAL_MATCH_ARMS=0 is a game with no view model" "JUDGE_RAN" -- rmrun RM_LOG="$t/rm_none.log"
+
+# The on-box import check has its own test: tests/test_import_ready.sh.
 echo "$((n - fails))/$n passed"
 ((fails == 0))

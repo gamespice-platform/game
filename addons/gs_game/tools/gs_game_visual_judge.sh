@@ -5,7 +5,7 @@
 # game checkout or a ~/wt worktree:
 #   bash addons/gs_game/tools/gs_game_visual_judge.sh --clips DIR [--capture 'CMD'] [--only a,b] [--anims a,b]
 #        [--out DIR] [--subject TEXT] [--model opus] [--max-rounds N] [--fix-cmd 'CMD'] [--give-up] [--repos a,b]
-#        [--cameras N] [--peaks N] [--strip N] [--passes N] [--no-judge] [--lab] [--asset PACK/ID | --asset-pack PACK]
+#        [--cameras N] [--peaks N] [--strip N] [--passes N] [--no-judge] [--no-arms] [--lab] [--asset PACK/ID | --asset-pack PACK]
 # The real match is the default capture: in a game that ships tools/real_match.sh, no --clips (or a lab --capture) runs it
 #   (--only/--anims name weapons, --review KEY posts each verdict); --lab keeps the lab scene and its --clips/--capture.
 # --asset PACK/ID (or --asset-pack PACK: one PACK/<clip> per clip) is written into verdict.json with `at`, so Nightly's
@@ -37,17 +37,19 @@
 #   REALMATCH_ARMS lines (one per first-person frame of a real match) for the --only/--anims clips must all be within
 #   gs_game_arms_gate.py's limits. Any frame over (a view model covering the view, arms grown across swaps, a weapon not
 #   drawn) writes a deterministic verdict.json, files it like --give-up (VISUAL_JUDGE_ARMS_FILE=0: do not file, exit 1)
-#   and exits 3, no LLM. --arms-only stops after the gate (exit 0 clean): the swap soak's clip has no judge.
+#   and exits 3, no LLM. No measured frame at all exits 4 and files nothing: the capture was not set up. --no-arms
+#   (VISUAL_JUDGE_ARMS=0, or --lab) is for captures with no first-person layer. A capture that exits non-zero without
+#   its VISUALQA_DONE line never finished and is not judged either (exit 4). --arms-only stops after the gate (exit 0 clean): the swap soak's clip has no judge.
 # A clip whose judge wrote no valid verdict twice is "unjudged": listed in <out>/unjudged.tsv (item, clip), left out of
 #   verdict.json, and the run carries on; only a run where no clip was judged exits 5.
 # Defects are filed once: VISUAL_JUDGE_FILED (default .godot/visual-judge-filed-<game>.tsv) remembers item + category +
 #   normalized summary of every filed defect; a known one gets its key back and is not listed in the note again.
-# Exit: 0 production ready, 1 not ready (defects printed), 3 gave up (items filed), 2 usage, 4 llvmpipe/no clips,
+# Exit: 0 production ready, 1 not ready (defects printed), 3 gave up (items filed), 2 usage, 4 llvmpipe/no clips/unfinished capture/no arms frames,
 #   5 the judge wrote no valid verdict.
 set -uo pipefail
 self=$(readlink -f "$0")
 cd "$(dirname "$0")/../../.." || exit 2
-clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1 lab=0 asset= review= arms_only=0
+clips= capture= only= anims= out= subject= fix= give_up=0 repos= judge=1 lab=0 asset= review= arms_only=0 arms=${VISUAL_JUDGE_ARMS:-1}
 asset_pack=${VISUAL_JUDGE_ASSET_PACK:-}
 model=${VISUAL_JUDGE_MODEL:-opus}
 max_rounds=${VISUAL_JUDGE_MAX_ROUNDS:-0}
@@ -75,11 +77,12 @@ while (($#)); do
     --passes) passes=$2; shift 2 ;;
     --timeout) judge_timeout=$2; shift 2 ;;
     --no-judge) judge=0; shift ;;
-    --lab) lab=1; shift ;;
+    --lab) lab=1 arms=0; shift ;;
     --asset) asset=$2; shift 2 ;;
     --asset-pack) asset_pack=$2; shift 2 ;;
     --review) review=$2; shift 2 ;;
     --arms-only) arms_only=1; shift ;;
+    --no-arms) arms=0; shift ;;
     *) echo "gs_game_visual_judge.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -518,14 +521,24 @@ while :; do
     if [[ -n $capture ]]; then
       echo "gs_game_visual_judge.sh: round $round pass $pass/$passes: capture (SHOT_VQA_VARIANT=$variant): $capture"
       touch "$out/.pass_start"
-      SHOT_VQA_VARIANT=$variant bash -c "$capture" > "$out/capture_round${round}_pass$pass.log" 2>&1 ||
-        echo "gs_game_visual_judge.sh: the capture exited non-zero (see $out/capture_round${round}_pass$pass.log); judging what it made" >&2
+      SHOT_VQA_VARIANT=$variant bash -c "$capture" > "$out/capture_round${round}_pass$pass.log" 2>&1
+      crc=$?
       mapfile -t logs < <(find "$clips" -maxdepth 2 -name '*.log' -newer "$out/.pass_start" 2> /dev/null; echo "$out/capture_round${round}_pass$pass.log")
+      if ((crc)); then
+        grep -hq '^VISUALQA_DONE' "${logs[@]}" ||
+          code=4 die "the capture exited $crc and never finished (no VISUALQA_DONE; see $out/capture_round${round}_pass$pass.log): nothing judged"
+        echo "gs_game_visual_judge.sh: the capture finished with errors (exit $crc, see $out/capture_round${round}_pass$pass.log); judging what it made" >&2
+      fi
     else
       mapfile -t logs < <(find "$clips" -maxdepth 2 -name '*.log' -not -path "$out/*" 2> /dev/null | head -20)
     fi
     # The arms gate: fixed limits on the first-person arms and view model, before anything an LLM sees.
-    if ! python3 "$arms_gate" --only "$only" --anims "$anims" --verdict "$out/verdict.json" --round "$round" "${logs[@]}"; then
+    none=()
+    [[ $arms == 0 ]] && none=(--allow-none)
+    python3 "$arms_gate" "${none[@]}" --only "$only" --anims "$anims" --verdict "$out/verdict.json" --round "$round" "${logs[@]}"
+    grc=$?
+    ((grc != 4)) || code=4 die "the arms gate measured no first-person frame: not judged, nothing filed (--no-arms if this capture has no first-person layer)"
+    if ((grc)); then
       if [[ ${VISUAL_JUDGE_ARMS_FILE:-1} == 0 ]]; then
         echo "gs_game_visual_judge.sh: NOT production ready: the arms gate failed (above; VISUAL_JUDGE_ARMS_FILE=0, not filed)" >&2
         exit 1

@@ -4,11 +4,13 @@
 over a limit: the view model covering too much of the view, drawn against the near plane, arms drifting in size from that
 weapon's first draw, or the held weapon not drawn. Deterministic, no LLM: gs_game_visual_judge.sh runs it before any judge
 and gs_game_real_match.sh after the capture.
-  gs_game_arms_gate.py [--only ,item,] [--anims ,clip,] [--soak-min N] [--verdict OUT.json --round N] LOG...
+  gs_game_arms_gate.py [--allow-none] [--only ,item,] [--anims ,clip,] [--soak-min N] [--verdict OUT.json --round N] LOG...
 --only/--anims: the judge's comma-wrapped filters. --soak-min N: the swap_soak clip must have measured at least N swaps per
 item it ran on (and at least one item). --verdict: on failure, writes a judge-shaped verdict.json (production_ready false,
 one arms-gate defect per item, clip and weapon) that the judge's file_defects files in Nightly.
-Exit: 0 clean (or nothing measured), 1 over a limit or too few soak swaps, 2 usage."""
+No frame measured is a failure of its own (exit 4, no verdict written: the capture is at fault, not the art), unless
+--allow-none says the capture has no first-person layer (a map roam, a lab scene, a game with no view model).
+Exit: 0 clean, 1 over a limit or too few soak swaps, 2 usage, 4 nothing measured."""
 import argparse, json, os, sys
 from collections import OrderedDict
 
@@ -60,6 +62,7 @@ def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--anims", default="")
+    ap.add_argument("--allow-none", action="store_true")
     ap.add_argument("--soak-min", type=int, default=0)
     ap.add_argument("--verdict", default="")
     ap.add_argument("--round", default="1")
@@ -68,6 +71,10 @@ def main():
     rows = read(a.logs, a.only, a.anims)
     bad = [r for r in rows if r.get("ok") is False]
     print("arms gate: %d frames measured, %d over a limit" % (len(rows), len(bad)))
+    if not rows and not a.allow_none:
+        print("  nothing was measured%s%s: no view model was ever drawn, or the capture did not finish; check its setup (imports, links) "
+              "and its log" % (" for " + a.only.strip(",") if a.only else "", " / " + a.anims.strip(",") if a.anims else ""))
+        return 4
     problems = []
     for r in bad:
         print("  %s %s frame %s (%s): %s" % (r.get("item"), r.get("clip"), r.get("frame"), r.get("how"), r.get("why")))

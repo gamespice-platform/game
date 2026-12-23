@@ -60,6 +60,18 @@ echo cut > "$(ls "$t"/one/g/.godot/imported/a.glb-*.scn)"; game "$t/one/i"; rm "
 STUB_N=0 ready "$t/one/i"
 check "a damaged copy is not linked" 'grep -q "linked 2 of them" "$t/out" && grep -q "not imported: assets/a.glb" "$t/out"'
 
+game "$t/one/j"; j=$t/one/j; mkdir -p "$j/assets/skip" "$j/assets/nested"
+echo x > "$j/assets/skip/x.glb"; : > "$j/assets/skip/.gdignore"; echo x > "$j/assets/nested/x.glb"; : > "$j/assets/nested/project.godot"
+echo x > "$j/assets/bad.glb"; printf '[remap]\nvalid=false\n[deps]\ndest_files=["res://.godot/imported/bad.scn"]\n' > "$j/assets/bad.glb.import"
+echo x > "$j/assets/new.glb"
+ready "$j" --check
+check "a model with no import file counts; ignored, nested and refused ones do not" '[[ $rc == 77 ]] && grep -q "4 sources lack" "$t/out" && grep -q "^VISUALQA_SETUP_FAILED import incomplete: 4 sources" "$t/out"'
+rm "$j/assets/new.glb" "$j/.godot/global_script_class_cache.cfg"
+ready "$j"
+check "no class cache is refused, though every output is there" '[[ $rc == 77 ]] && grep -q "^VISUALQA_SETUP_FAILED .*class cache absent" "$t/out"'
+touch "$j/.godot/global_script_class_cache.cfg"; ready "$j"
+check "and passes once an import leaves one" '[[ $rc == 0 ]] && ! grep -q SETUP_FAILED "$t/out"'
+
 game "$t/two/g"
 STUB_N=0 shot "$t/two/g"
 check "the shot tool refuses before rendering" '[[ $rc == 77 && $(runs xvfb) == 0 ]] && grep -q "nothing was captured" "$t/out"'

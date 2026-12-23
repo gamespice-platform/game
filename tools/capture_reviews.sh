@@ -140,6 +140,7 @@ for it in "${want[@]}"; do
     if [ -f "${f[0]:-}" ]; then made+=("$it"); else echo "reviews: no clip for $it" >&2; missing=1; fi
 done
 want=("${made[@]}")
+export VISUAL_JUDGE_ARMS=0  # lab clips have no measured first-person layer
 judge_args=(--clips "$work" --out "$work/judge" --subject "$GAME" --only "$(IFS=,; echo "${want[*]}")")
 [ "${VISUAL_JUDGE_GIVE_UP:-0}" = 1 ] && judge_args+=(--give-up)
 bash "$judge" "${judge_args[@]}"; jrc=$?

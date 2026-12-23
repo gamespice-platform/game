@@ -105,7 +105,7 @@ for dir in "$out"/*/; do
   [[ $item == *_orig ]] && { echo "map_roam.sh: $item is the original (reference), not judged as an asset"; continue; }
   item_pack=$(pack_of "$item")
   repos=${MAP_ROAM_REPOS:-}${item_pack:+${MAP_ROAM_REPOS:+,}$item_pack}
-  bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --only "$item" --anims roam --out "${dir}judge" \
+  bash addons/gs_game/tools/gs_game_visual_judge.sh --clips "$out" --no-arms --only "$item" --anims roam --out "${dir}judge" \
     --subject "a roam of the whole map $item of ${MAP_ROAM_NAME:-the game} at eye height: every spawn spun 360, a frame every few metres through rooms and open areas; judge walls, floors, props and vehicles for missing, wrong, stretched or flat-coloured materials" --repos "$repos"
   j=$?
   [[ -f ${dir}judge/verdict.json ]] && python3 - "${dir}judge/verdict.json" "${item_pack:+$item_pack/}$item" "${dir}report.json" << 'PY'

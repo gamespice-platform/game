@@ -28,6 +28,7 @@ ME = "gs_game_import_ready.py"
 REFUSED = 77
 MARK = ".godot/.capture-import-incomplete"
 LOG = ".godot/capture_import.log"
+CACHE = ".godot/global_script_class_cache.cfg"
 DEST = re.compile(r"^dest_files=\[(.*)\]\s*$", re.M)
 
 
@@ -49,16 +50,19 @@ def outputs(text):
 
 
 def missing():
-    """[(source, its outputs)] for every imported source with an output that does not exist, by Godot's own scan rules
-    (no hidden folders, none with a .gdignore) and without the sources Godot could not import (valid=false)."""
+    """[(source, its outputs)] for every imported source with an output that does not exist, and every .glb never imported (no
+    .import file), by Godot's own scan rules (no hidden folders, none with a .gdignore, no nested project) and without the
+    sources Godot could not import (valid=false)."""
     out = []
     for d, dirs, files in os.walk(".", followlinks=True):
-        if ".gdignore" in files:
+        if ".gdignore" in files or (d != "." and "project.godot" in files):
             dirs[:] = []
             continue
         dirs[:] = [x for x in dirs if not x.startswith(".")]
         have = set(files)
         for f in files:
+            if f.endswith(".glb") and f + ".import" not in have:
+                out.append((os.path.normpath(os.path.join(d, f)), []))
             if not f.endswith(".import") or f[:-7] not in have:
                 continue
             path = os.path.normpath(os.path.join(d, f))
@@ -151,7 +155,7 @@ def main():
         return 2
     start = time.monotonic()
     miss = missing()
-    need = a.force or os.path.exists(MARK)
+    need = a.force or os.path.exists(MARK) or not os.path.exists(CACHE)
     if not a.check and (miss or need):
         os.makedirs(".godot/imported", exist_ok=True)
         open(MARK, "w").close()
@@ -178,19 +182,23 @@ def main():
                     rc = 127
             miss = missing()
             say("import exit %d after %ds: %d sources still lack outputs" % (rc, time.monotonic() - t0, len(miss)))
-            if rc == 0 and not miss:
+            if rc == 0 and not miss and os.path.exists(CACHE):
                 os.remove(MARK)
                 break
             stalled = stalled + 1 if len(miss) >= before else 0
             if rc == 127 or stalled >= 2:
                 break
+    if miss or os.path.exists(MARK) or not os.path.exists(CACHE):
+        # On stdout, for the capture log: the games' own capture scripts look for this line.
+        print("VISUALQA_SETUP_FAILED import incomplete: %d sources with no imported output, class cache %s"
+              % (len(miss), "present" if os.path.exists(CACHE) else "absent"), flush=True)
     if miss:
         say("ERROR: REFUSED, the import of %s is incomplete: %d sources lack outputs, so models would be missing from every frame%s"
             % (os.path.basename(os.getcwd()), len(miss), "" if a.check else " (log %s; run again to resume it)" % LOG))
         for src, _ in miss[:5]:
             say("  not imported: " + src)
         return REFUSED
-    if os.path.exists(MARK):
+    if os.path.exists(MARK) or not os.path.exists(CACHE):
         # Every output is there but no import ended cleanly: the class and uid caches may be old, so nothing is claimed.
         say("ERROR: REFUSED, no import of %s finished cleanly (log %s)" % (os.path.basename(os.getcwd()), LOG))
         return REFUSED
