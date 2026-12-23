@@ -139,6 +139,36 @@ func _test_workbench_thread_cvars() -> void:
 	_done()
 
 
+func _test_cvar_sets_share_a_runtime() -> void:
+	_section("several cvar sets on one runtime each follow edits, through no lambda")
+	var root := "user://wb_shared_cvars_%d" % OS.get_process_id()
+	var runtime := GSProfileRuntime.new()
+	runtime.save_root = root
+	runtime.permit = func(_a: Variant, _f: String) -> bool: return true
+	var consoles: Array[GSConsole] = []
+	for kind: String in ["gone", "first", "second"]:
+		var console := GSConsole.new()
+		add_child(console)
+		console.cvar("sv_%s" % kind, "0", "Test.", GSConVar.FLAG_ARCHIVE)
+		var set := GSGameWorkbench.cvar_set(console, {"sv_%s" % kind: "int"}, kind, "gs_server")
+		set.roots = PackedStringArray([root])
+		runtime.add_set(set)
+		GSGameWorkbench.bind_cvar_set(set, runtime, console)
+		consoles.append(console)
+	# A lambda here outlives its script when a game's statics keep the runtime, and the process aborts at exit.
+	var lambdas := runtime.profile_changed.get_connections().filter(func(c: Dictionary) -> bool: return str((c["callable"] as Callable).get_method()).contains("lambda"))
+	_check(lambdas.is_empty(), "no profile_changed connection is a lambda", str(lambdas))
+	consoles[0].free()
+	var gone := runtime.handle_request("t", GSProfileRuntime.make_request("set", "gone", "server", "sv_gone", 1))
+	_check(gone.ok, "an edit of a set whose console was freed is still accepted")
+	for i in [1, 2]:
+		var kind: String = ["gone", "first", "second"][i]
+		var r := runtime.handle_request("t", GSProfileRuntime.make_request("set", kind, "server", "sv_%s" % kind, i + 4))
+		_check(r.ok and consoles[i].get_int("sv_%s" % kind) == i + 4, "the %s set follows its edit" % kind)
+		consoles[i].queue_free()
+	_done()
+
+
 func _test_relevance_cvars() -> void:
 	_section("the relevance settings are server cvars that drive the default interest strategy")
 	var Rel: GDScript = load("res://addons/gs_game/net/gs_game_relevance.gd")

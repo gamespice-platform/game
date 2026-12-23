@@ -6,7 +6,7 @@ extends "selftest/selftest_client.gd"
 
 ## Every check this suite runs, the section guard's own included.
 ## A runtime error aborts a section after it announced itself, so the section counter alone misses lost checks. See docs/testing.md.
-const CHECKS := 741
+const CHECKS := 745
 ## Of those, the ones that need GameSpice User Avatar linked (a dev link, not a requirement).
 const USER_AVATAR_CHECKS := 6
 
@@ -104,6 +104,7 @@ func _run_wiring() -> void:
 	_test_combat_feel_gap_scale()
 	_test_class_immunity()
 	_test_workbench_thread_cvars()
+	_test_cvar_sets_share_a_runtime()
 	_test_thread_defaults_off()
 	_test_map_load_threads()
 	_test_native_cvars()

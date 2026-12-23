@@ -7,6 +7,7 @@ extends Node
 const CHANNEL := "game.workbench"
 const _Feed := preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd")
 const _Keys := preload("res://addons/gs_game/runtime/gs_game_workbench_keys.gd")
+const _Cvars := preload("res://addons/gs_game/runtime/gs_game_workbench_cvars.gd")
 const API_SCRIPT := "res://addons/gs_workbench/gs_workbench_api.gd"
 const OVERLAY_SCRIPT := "res://addons/gs_workbench/gs_workbench_overlay.gd"
 const HTTP_SCRIPT := "res://addons/gs_workbench/gs_workbench_http.gd"
@@ -226,7 +227,7 @@ static func cvar_set(console: GSConsole, types: Dictionary, kind: String, addon:
 			opts["min"] = c.min_value
 		if c.has_max:
 			opts["max"] = c.max_value
-		fields.append(GSProfileSet.field(name, types[name], _cvar_value(c, types[name]), opts))
+		fields.append(GSProfileSet.field(name, types[name], _Cvars.value_of(c, types[name]), opts))
 	if fields.is_empty():
 		return null
 	var made := GSProfileSet.create(addon, "", kind, fields)
@@ -245,44 +246,14 @@ static func bind_cvar_set(set: GSProfileSet, runtime: GSProfileRuntime, console:
 		var p: GSProfile = loaded.value
 		for path in p.file_keys:
 			var name := String(path).split(".")[0]
-			if pushed.has(name) and _push_cvar(console, name, p.values[name]):
+			if pushed.has(name) and _Cvars.push(console, name, p.values[name], CHANNEL):
 				pushed[name] = p.values[name]
 				applied += 1
 	if applied > 0:
 		GSLog.info(CHANNEL, "saved cvars applied", {"kind": set.rel_path, "cvars": applied})
 	if runtime != null:
-		runtime.profile_changed.connect(func(kind: String, id: String, _rev: int) -> void:
-			if kind != set.rel_path or id != CVAR_SET_ID:
-				return
-			var now := set.load_profile(CVAR_SET_ID)
-			if not now.ok:
-				return
-			var values: Dictionary = (now.value as GSProfile).values
-			# Only what this edit moved: a cvar changed at the console since is left alone.
-			for name: String in pushed:
-				if values.has(name) and str(values[name]) != str(pushed[name]):
-					pushed[name] = values[name]
-					_push_cvar(console, name, values[name]))
+		_Cvars.follow(runtime, set, CVAR_SET_ID, console, pushed, CHANNEL)
 	return applied
-
-
-static func _cvar_value(c: GSConVar, type: String) -> Variant:
-	match type:
-		"int":
-			return c.get_int()
-		"bool":
-			return c.get_bool()
-		"float":
-			return c.get_float()
-	return c.get_string()
-
-
-static func _push_cvar(console: GSConsole, name: String, value: Variant) -> bool:
-	var text := ("1" if value else "0") if value is bool else str(value)
-	var res := console.set_cvar(name, text)
-	if not res.ok:
-		GSLog.warn(CHANNEL, "cvar refused the workbench value", {"cvar": name, "value": text, "error": res.error.message})
-	return res.ok
 
 
 func _attach_accounts() -> void:
