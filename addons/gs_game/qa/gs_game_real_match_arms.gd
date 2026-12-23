@@ -11,6 +11,8 @@ const SOAK_SETTLE := 1.2
 const SOAK_MID_DRAW := 0.15
 const ROLES: Array[String] = ["fire", "reload", "aim", "crouch", "sprint"]
 const STANCES: Array[String] = ["crouch", "sprint"]
+## The view model's aim blend from which a frame counts as aiming: the key held is not it (the gun takes frames to come up and down).
+const AIMED := 0.95
 
 ## The capture (GSGameRealMatch), untyped: its hooks are a subclass's overrides.
 var rm
@@ -167,17 +169,60 @@ func measure(item: String, clip: String, i: int, me: Node, how: String) -> void:
 	var pixels := -1.0
 	if DisplayServer.get_name() != "headless" and OS.get_environment("GS_ARMS_PIXELS") != "0":
 		pixels = await _pixel_coverage(nodes)
+	# Aiming is read off the drawn view model, so an action clip's aimed frames count too, not only the soak's held key.
+	var aimed := ads or aim_of(nodes) >= AIMED
+	var hands := -1.0
+	if aimed and rm._draws_weapon() and not rm._arms_nodes().is_empty():
+		hands = await _hands_coverage(cam, rm._arms_nodes())
 	var dr: Array = gate.drift(weapon if not weapon.is_empty() else clip, ArmsGate.signature(nodes))
 	var sample := {"item": item, "clip": clip, "frame": i, "slot": rm._weapon_slot(me), "weapon": weapon, "how": how, "stance": stance,
-		"ads": ads, "coverage": snappedf(pixels if pixels >= 0.0 else float(geo.coverage), 0.001), "geo_coverage": snappedf(float(geo.coverage), 0.001),
+		"ads": aimed, "coverage": snappedf(pixels if pixels >= 0.0 else float(geo.coverage), 0.001), "geo_coverage": snappedf(float(geo.coverage), 0.001),
 		"pixel_coverage": snappedf(pixels, 0.001), "near": snappedf(float(geo.near), 0.001), "min_depth": snappedf(float(geo.min_depth), 0.001),
 		"drift": snappedf(float(dr[0]), 0.001), "drift_key": dr[1], "visible": visible}
+	if hands >= 0.0:
+		sample["hands"] = snappedf(hands, 0.001)
+	var scoped: Variant = scoped_of(nodes)
+	if scoped != null:
+		sample["scoped"] = scoped
 	var why := gate.verdict(sample)
 	sample["ok"] = why.is_empty()
 	sample["why"] = why
 	print("REALMATCH_ARMS " + JSON.stringify(sample))
 	if not why.is_empty():
 		_fail("arms gate: %s %s frame %d (%s): %s" % [item, clip, i, how, why])
+
+
+## The furthest along its aim-in any of [param nodes] is (a view model's `_aim_fraction`); 0 where none keeps one.
+static func aim_of(nodes: Array[Node3D]) -> float:
+	var out := 0.0
+	for n in nodes:
+		var v: Variant = n.get(&"_aim_fraction")
+		if v is float:
+			out = maxf(out, v)
+	return out
+
+
+## Whether a view model says it is looked through (a scope hides the gun or the arms by design); null where none can say.
+static func scoped_of(nodes: Array[Node3D]) -> Variant:
+	var out: Variant = null
+	for n in nodes:
+		for method: StringName in [&"is_scoped", &"arms_hidden_by_scope"]:
+			if n.has_method(method):
+				out = out == true or n.call(method) == true
+	return out
+
+
+## The share of the view the arms draw: none when hidden, else their pixels on a GPU and their geometry headless.
+func _hands_coverage(cam: Camera3D, arms: Array[Node3D]) -> float:
+	var shown: Array[Node3D] = []
+	for n in arms:
+		if n.is_visible_in_tree():
+			shown.append(n)
+	if shown.is_empty():
+		return 0.0
+	if DisplayServer.get_name() != "headless" and OS.get_environment("GS_ARMS_PIXELS") != "0":
+		return await _pixel_coverage(shown)
+	return float(gate.geometry(cam, shown).coverage)
 
 
 func _pixel_coverage(nodes: Array[Node3D]) -> float:

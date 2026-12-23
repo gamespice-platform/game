@@ -15,8 +15,10 @@ const PIXEL_DIFF := 0.1
 const LENS_MATCH := 0.02
 
 var max_coverage := 0.35
-## Aiming down the sights brings the gun up the middle: its own, looser coverage limit.
-var max_coverage_ads := 0.5
+## The coverage limit aiming down the sights, set apart from the hip's; no looser than it (an action clip's aimed frames were always held to 35%).
+var max_coverage_ads := 0.35
+## The least share of the view the arms draw in an aimed frame that is not through a scope (0: no limit).
+var min_hands_ads := 0.005
 var max_near := 0.05
 var near_m := 0.08
 var max_drift := 0.15
@@ -29,6 +31,7 @@ var _faces: Dictionary[Mesh, PackedVector3Array] = {}
 func _init() -> void:
 	max_coverage = _env("GS_ARMS_MAX_COVERAGE", max_coverage)
 	max_coverage_ads = _env("GS_ARMS_MAX_COVERAGE_ADS", max_coverage_ads)
+	min_hands_ads = _env("GS_ARMS_MIN_HANDS_ADS", min_hands_ads)
 	max_near = _env("GS_ARMS_MAX_NEAR", max_near)
 	near_m = _env("GS_ARMS_NEAR_M", near_m)
 	max_drift = _env("GS_ARMS_MAX_DRIFT", max_drift)
@@ -350,7 +353,7 @@ func drift(key: String, sig: Dictionary) -> Array:
 
 
 ## Holds one sample to the limits. [param s] carries slot, weapon, coverage (pixel when measured, else geometry), near, drift, drift_key,
-## visible (null when not checked) and ads. Returns "" when clean, else every failure, each naming the slot, the weapon and the value.
+## visible (null when not checked), ads, and optionally hands (the arms' own cover) and scoped. Returns "" when clean, else every failure, each naming the slot, the weapon and the value.
 func verdict(s: Dictionary) -> String:
 	var who := "slot %s %s" % [str(s.get("slot", "?")), str(s.get("weapon", "?"))]
 	var why: Array[String] = []
@@ -366,6 +369,10 @@ func verdict(s: Dictionary) -> String:
 	if max_drift > 0.0 and absf(dr) > max_drift:
 		why.append("%s: arms %s drifted %+d%% from its first draw (max %d%%)" % [who, str(s.get("drift_key", "")), roundi(dr * 100.0), roundi(max_drift * 100.0)])
 	var vis: Variant = s.get("visible")
-	if vis is bool and not bool(vis) and not ads:
+	# A scope hides the gun by design; aiming without one does not (a sample that cannot say keeps the old exemption).
+	if vis is bool and not bool(vis) and not (ads and bool(s.get("scoped", true))):
 		why.append("%s: the held weapon is not drawn" % who)
+	var hands := float(s.get("hands", -1.0))
+	if ads and not bool(s.get("scoped", false)) and min_hands_ads > 0.0 and hands >= 0.0 and hands < min_hands_ads:
+		why.append("%s: no hands on screen aiming (%.3f of the view, least %.3f)" % [who, hands, min_hands_ads])
 	return "; ".join(why)

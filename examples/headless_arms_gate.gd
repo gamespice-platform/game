@@ -40,6 +40,7 @@ func _ready() -> void:
 	_skinned()
 	_pixels()
 	_wording()
+	await _aimed_clip()
 	print("%d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
 
@@ -95,7 +96,7 @@ func _coverage() -> void:
 	s["coverage"] = 0.45
 	_check(g.verdict(s).contains("covers"), "45% fails hip-fire")
 	s["ads"] = true
-	_check(g.verdict(s).is_empty(), "45% passes aiming down the sights (limit 50%)")
+	_check(g.verdict(s).contains("max 35%, aiming"), "45% fails aiming down the sights too")
 	_clear()
 	_box(Vector3(0.3, 0.3, 0.02), Vector3(0.0, 0.0, -0.06))
 	geo = g.geometry(_cam, _nodes())
@@ -107,6 +108,10 @@ func _coverage() -> void:
 	_check(not ArmsGate.on_screen(_cam, held), "a weapon behind the eye is not on screen")
 	_check(g.verdict({"slot": "3", "weapon": "rifle", "visible": false}).contains("not drawn"), "a held weapon not drawn fails")
 	_check(g.verdict({"slot": "3", "weapon": "rifle", "visible": false, "ads": true}).is_empty(), "aiming (a scope hides the gun) does not")
+	_check(g.verdict({"slot": "3", "weapon": "rifle", "visible": false, "ads": true, "scoped": false}).contains("not drawn"), "aiming with no scope, it does")
+	_check(g.verdict({"slot": "3", "weapon": "carbine", "ads": true, "scoped": false, "hands": 0.0}).contains("no hands"), "aimed with no hands on screen fails")
+	_check(g.verdict({"slot": "3", "weapon": "sniper", "ads": true, "scoped": true, "hands": 0.0}).is_empty(), "through a scope that hides the arms passes")
+	_check(g.verdict({"slot": "3", "weapon": "rifle", "ads": true, "scoped": false, "hands": 0.04}).is_empty(), "aimed with the hands in view passes")
 	_clear()
 
 
@@ -300,3 +305,67 @@ func _wording() -> void:
 	_check(RealMatchArms.SOAK_CLIP == "swap_soak", "the soak clip is swap_soak (what gs_game_arms_gate.py --soak-min counts)")
 	var roles := RealMatchArms.actions()
 	_check(roles is Dictionary, "the soak's actions resolve from the InputMap (%s)" % ",".join(roles.keys()))
+
+
+# An `@ads` action clip never set the soak's aim flag: its aimed frames reported ads=false and nothing asked where the hands were.
+func _aimed_clip() -> void:
+	_clear()
+	var script := GDScript.new()
+	script.source_code = "extends Node3D\nvar _aim_fraction := 1.0\nfunc is_scoped() -> bool:\n\treturn false\n"
+	script.reload()
+	var model := Node3D.new()
+	model.set_script(script)
+	_cam.add_child(model)
+	_box(Vector3(0.05, 0.08, 0.25), Vector3(0.0, -0.15, -0.45), model)
+	var arms := Node3D.new()
+	_cam.add_child(arms)
+	var glove := _box(Vector3(0.08, 0.08, 0.2), Vector3(0.1, -0.2, -0.4), arms)
+	var capture := FakeCapture.new()
+	capture.root = get_tree().root
+	capture.model = model
+	capture.arms = arms
+	var gate := RealMatchArms.new(capture)
+	await gate.measure("item", "carbine@ads", 1, self, "play")
+	_check(capture.errors == 0, "an aimed action frame with the hands in view passes")
+	glove.position = Vector3(0.0, -3.0, -0.4)
+	await gate.measure("item", "carbine@ads", 2, self, "play")
+	_check(capture.errors == 1, "aimed with the hands off screen fails")
+	arms.visible = false
+	glove.position = Vector3(0.1, -0.2, -0.4)
+	await gate.measure("item", "carbine@ads", 3, self, "play")
+	_check(capture.errors == 2, "aimed with the arms hidden fails")
+	model.set(&"_aim_fraction", 0.1)
+	await gate.measure("item", "carbine@ads", 4, self, "play")
+	_check(capture.errors == 2, "at the hip the same frame is not held to it")
+	model.queue_free()
+	arms.queue_free()
+
+
+class FakeCapture:
+	extends RefCounted
+	var root: Window
+	var model: Node3D
+	var arms: Node3D
+	var errors := 0
+
+	func _view_model_nodes() -> Array[Node3D]:
+		var out: Array[Node3D] = [model]
+		if arms.visible:
+			out.append(arms)
+		return out
+
+	func _arms_nodes() -> Array[Node3D]:
+		var out: Array[Node3D] = [arms]
+		return out
+
+	func _draws_weapon() -> bool:
+		return true
+
+	func _held_weapon(_me: Node) -> String:
+		return "carbine"
+
+	func _weapon_slot(_me: Node) -> String:
+		return ""
+
+	func _tag() -> String:
+		return "fake"
