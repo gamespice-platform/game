@@ -11,7 +11,7 @@ const DEADLINE := 6.0
 
 ## Runs the switch again as it stands now.
 var reapply: Callable = Callable()
-## func() -> Array: the stats tracker and the achievement tracker in use, each or null.
+## func() -> Array: the stats tracker, the achievement tracker and the game's own leaderboard manager in use, each or null.
 var find_trackers: Callable = Callable()
 var deadline := DEADLINE
 
@@ -51,13 +51,14 @@ func _exit_tree() -> void:
 
 ## Files everything still held, all at once, and returns when it is done or [member deadline] passed.
 func drain() -> void:
-	var found: Array = find_trackers.call() if find_trackers.is_valid() else [null, null]
+	var found: Array = find_trackers.call() if find_trackers.is_valid() else [null, null, null]
 	var tracker: Object = found[0]
 	var boards: Node = (tracker as Node).get_node_or_null("Boards") if tracker is Node else null
 	var module := get_parent()
 	_start(tracker, &"flush")
 	_start(boards, &"drain")
 	_start(found[1], &"drain")
+	_file_boards(found[2])
 	_file_points(module.get(&"points") if module != null and "points" in module else null)
 
 	var until := Time.get_ticks_msec() + int(deadline * 1000.0)
@@ -65,6 +66,12 @@ func drain() -> void:
 		await get_tree().process_frame
 	if _open > 0:
 		GSLog.warn(CHANNEL, "quitting with player numbers not filed", {"waited_sec": deadline, "unfinished": _open})
+
+
+## The entries a game's own boards still hold, when they report at all.
+func _file_boards(manager: Object) -> void:
+	if manager != null and bool(manager.get(&"report_to_backbone")):
+		_start(manager.get(&"reporter"), &"flush_all")
 
 
 ## Not awaited by its caller, so one that never answers cannot hold the others.

@@ -87,6 +87,7 @@ func _test_stats_report() -> void:
 class _Progress extends Node:
 	var stats := Node.new()
 	var achievements := Node.new()
+	var boards := _OwnBoards.new()
 	func _init() -> void:
 		add_child(stats)
 		add_child(achievements)
@@ -100,8 +101,22 @@ func _test_stats_holders() -> void:
 	var progress := _Progress.new()
 	_check(report.tracker_of(null, progress.set_reporting) == progress.stats, "the stats tracker comes from the progress node")
 	_check(report.achievements_of(null, progress.set_reporting) == progress.achievements, "and the achievement tracker beside it")
+	_check(report.boards_of(null, progress.set_reporting) == progress.boards, "and the boards the game runs itself")
 	progress.free()
 	_done()
+
+
+class _BoardsReporter extends RefCounted:
+	var sent := 0
+	func flush_all() -> GSResult:
+		sent += 1
+		return GSResult.success(0)
+
+
+## A leaderboard manager as a game holds one.
+class _OwnBoards extends RefCounted:
+	var report_to_backbone := true
+	var reporter := _BoardsReporter.new()
 
 
 class _SlowTracker extends Node:
@@ -121,8 +136,9 @@ func _test_stats_drain() -> void:
 	add_child(tracker)
 	var host := Node.new()
 	add_child(host)
+	var boards := _OwnBoards.new()
 	var script: GDScript = load("res://addons/gs_game/runtime/gs_game_stats_drain.gd")
-	var node: Node = script.attach(host, _server, func() -> void: applied.append(true), func() -> Array: return [tracker, null])
+	var node: Node = script.attach(host, _server, func() -> void: applied.append(true), func() -> Array: return [tracker, null, boards])
 	_check(script.attach(host, _server, node.get(&"reapply"), node.get(&"find_trackers")) == node, "a second bind keeps one drain")
 	var fn := Callable(node, &"drain")
 	if "drain_fns" in _server:
@@ -137,12 +153,15 @@ func _test_stats_drain() -> void:
 	wait.call()
 	await get_tree().process_frame
 	_check(tracker.flushed == 1 and ended.is_empty(), "the quit is held while the tracker files")
+	_check(boards.reporter.sent == 1, "and the game's own boards are sent")
 	tracker.answered.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(ended.size() == 1, "and goes on once it has")
 	node.set(&"deadline", 0.05)
+	boards.report_to_backbone = false
 	await fn.call()
+	_check(boards.reporter.sent == 1, "boards kept on this server are not")
 	_check(tracker.flushed == 2, "a site that never answers holds it only to the deadline")
 
 	var client := Node.new()

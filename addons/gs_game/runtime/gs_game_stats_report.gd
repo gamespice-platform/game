@@ -71,7 +71,8 @@ static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedS
 		if cv != null and cv.get_int() != 0:
 			run.call(true)
 	var find := func() -> Array: return [
-		tracker_of(module_ref.get_ref() as GSModule, apply), achievements_of(module_ref.get_ref() as GSModule, apply)]
+		tracker_of(module_ref.get_ref() as GSModule, apply), achievements_of(module_ref.get_ref() as GSModule, apply),
+		boards_of(module_ref.get_ref() as GSModule, apply)]
 	var _drain := _DRAIN.attach(module, module.server, reapply, find)
 	return primary
 
@@ -93,6 +94,16 @@ static func achievements_of(module: GSModule, apply: Callable = Callable()) -> O
 	var stats := tracker_of(module, apply)
 	var beside := _held_by((stats as Node).get_parent() if stats is Node else null, &"achievements")
 	return beside if beside != null else GSRegistry.get_service(ACHIEVEMENTS_SERVICE)
+
+
+## The leaderboard manager a game runs itself, as `boards` on its progress node, its module or the module's `game`. Null when there is none.
+static func boards_of(module: GSModule, apply: Callable = Callable()) -> Object:
+	var stats := tracker_of(module, apply)
+	for holder: Object in [(stats as Node).get_parent() if stats is Node else null, module, _held_by(module, &"game")]:
+		var held := _held_by(holder, &"boards")
+		if held != null and "reporter" in held and "report_to_backbone" in held:
+			return held
+	return null
 
 
 static func _held_by(holder: Object, field: StringName) -> Object:
