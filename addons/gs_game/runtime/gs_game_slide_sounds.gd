@@ -170,8 +170,9 @@ func bodies() -> Array[Node3D]:
 
 
 ## Followed body to its controller's movement state, resolved once per change of the followed set and held so a direct callable to one stays valid.
-var _states: Dictionary[Node3D, Object] = {}
-var _spare_states: Dictionary[Node3D, Object] = {}
+## Untyped on purpose: a player who leaves is a freed key, and a typed dictionary's loop stops at one with an engine error.
+var _states: Dictionary = {}
+var _spare_states: Dictionary = {}
 
 
 func _sliding(body: Node3D) -> bool:

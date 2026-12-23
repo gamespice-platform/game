@@ -18,10 +18,12 @@ class StubSlide:
 class StubTrackSlide:
 	extends StubSlide
 	var asked: Dictionary = {}
+	var untracked: Array = []
 	func track(body: Node3D, sliding_of: Callable, _opts: Dictionary = {}) -> void:
 		if not asked.has(body):
 			asked[body] = sliding_of
 	func untrack(body: Node3D) -> void:
+		untracked.append(body)
 		var _had := asked.erase(body)
 	func keep(bodies: Array, sliding_of: Callable) -> void:
 		for b: Node3D in bodies:
@@ -99,6 +101,20 @@ func _test_slide_direct(sounds: GDScript) -> void:
 	await _frames(3)
 	_check(slide.asked.is_empty(), "a body whose controller left is no longer asked", str(slide.asked))
 	body.queue_free()
+	var leaver := Node3D.new()
+	add_child(leaver)
+	leaver.add_child(StubController.new())
+	var stayer := Node3D.new()
+	add_child(stayer)
+	var stayer_controller := StubController.new()
+	stayer.add_child(stayer_controller)
+	await _frames(2)
+	slide.untracked.clear()
+	leaver.free()
+	stayer_controller.free()
+	await _frames(2)
+	_check(slide.untracked == [stayer], "a player's freed body does not stop the others being let go", str(slide.untracked))
+	stayer.queue_free()
 	node.queue_free()
 	await _frames(2)
 
