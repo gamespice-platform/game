@@ -346,4 +346,58 @@ func _test_map_content() -> void:
 	_done()
 
 
+class _PointsRoster:
+	extends RefCounted
+	var joined: Array[int] = [4, 5]
+
+	func session_of(userid: int) -> int:
+		return userid * 10
+
+
+class _PointsModule:
+	extends Node
+	var roster := _PointsRoster.new()
+	var server: Object = null
+	var filed: Array = []
+
+	func report_points(session: Variant, event_key: String, count: int = 1, meta: Dictionary = {}) -> void:
+		filed.append([session, event_key, count, meta])
+
+
+## The round-end points and site skins every game wrote for itself.
+func _test_shared_points_and_skins() -> void:
+	_section("shared round points and site skins")
+	var points := preload("res://addons/gs_game/runtime/gs_game_points.gd")
+	var module := _PointsModule.new()
+	var match_node := Node.new()
+	match_node.add_user_signal("round_ended")
+	points.wire_rounds(module, match_node)
+	match_node.emit_signal(&"round_ended", 1, 0, 1)
+	_check(module.filed.size() == 2 and module.filed[0] == [40, "round_played", 1, {"humans": 2}],
+			"a finished round files one round_played per seated player", str(module.filed))
+	module.filed.clear()
+	var abandoned: int = points._abandoned()
+	match_node.emit_signal(&"round_ended", 2, 0, abandoned)
+	_check((abandoned >= 0 and module.filed.is_empty()) or not ResourceLoader.exists(points.MATCH_RULES_PATH),
+			"an abandoned round pays nobody")
+	points.report_userid(module, 4, "x_achievement")
+	_check(module.filed.filter(func(f: Array) -> bool: return f[1] == "x_achievement").is_empty(),
+			"no server, so nobody to file an achievement for")
+	var skins := preload("res://addons/gs_game/runtime/gs_game_site_skins.gd")
+	_check(skins.atlases("res://t/")[6] == "res://t/texture-d.png", "atlases follow the skin order")
+	_check(skins.stock_index(&"u7") == int(hash("u7") & 0x7fffffff) % 6, "the stock choice is the games' old hash")
+	if GSGameAvatarContent.available():
+		var schema: Resource = skins.schema(&"t_people")
+		_check(schema.get(&"parts").size() == 18 and schema.get(&"slots")[0].get(&"default_part") == &"skin_a",
+				"the schema has every skin and one required slot")
+		var site: Resource = (load(skins.AVATAR_PATH) as GDScript).call(&"make", &"builtin")
+		site.call(&"set_part", &"top", &"top.skin-k")
+		var worn: Resource = skins.from_site(site, &"t_people")
+		_check(worn != null and skins.skin_index(worn, &"t_people") == 5, "a site top is worn as that person")
+		site.call(&"set_part", &"top", &"top.skin-z")
+		_check(skins.from_site(site, &"t_people") == null and skins.skin_index(worn, &"other") == -1,
+				"a skin the kit lacks or another schema is nobody's")
+	match_node.free()
+	module.free()
+	_done()
 

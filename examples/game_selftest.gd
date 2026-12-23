@@ -6,9 +6,9 @@ extends "selftest/selftest_client.gd"
 
 ## Every check this suite runs, the section guard's own included.
 ## A runtime error aborts a section after it announced itself, so the section counter alone misses lost checks. See docs/testing.md.
-const CHECKS := 729
+const CHECKS := 737
 ## Of those, the ones that need GameSpice User Avatar linked (a dev link, not a requirement).
-const USER_AVATAR_CHECKS := 3
+const USER_AVATAR_CHECKS := 6
 
 func _ready() -> void:
 	GSLog.set_level(
@@ -82,6 +82,7 @@ func _run_wiring() -> void:
 	await _test_chat_client_server_lines()
 	await _test_map_content()
 	_test_auto_update_wiring()
+	_test_shared_points_and_skins()
 	await _test_profiler_placement()
 	await _test_client_platform()
 	await _test_look_mute()

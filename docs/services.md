@@ -55,6 +55,10 @@ One cvar, `stats_report` (default 1, archived; `stats_report 0` opts out), turns
 
 A `GSGameModule` attaches `GSPointsReporter` (`module.points`) when the server has an app id and an integration key (`user://app_points.json`, or the reporter's environment variables); a game reports with `report_points(session, event_key, count, meta)`, which fails quietly without one. `GSGameClient` adds the in-game Store page to the Escape menu when the store addons are present; `use_store_page = false` leaves it out.
 
+Round-end and achievement events are the same in every game, so call the helpers in `gs_game_points.gd` (by path): `wire_rounds(self, world.match_node)` files `round_played` for each seated player unless the round was abandoned, and `report_userid(self, userid, "<id>_achievement")` files one for a connected player.
+
+A game whose figure is the eighteen-skin kit on one mesh takes `gs_game_site_skins.gd` for its avatar documents: `identity_layer.stock_avatar_fn = Skins.stock_avatar.bind(SCHEMA_ID)`, `avatar_translate_fn = Skins.from_site.bind(SCHEMA_ID)`, `Skins.schema(SCHEMA_ID)` and `Skins.skin_index(avatar, SCHEMA_ID)`.
+
 ## Cloud saves
 
 A signed-in player's save, kept on the site for this app and written only by the server. It needs GameSpice Save (api 4) and a server credential with the `SAVES_READ` and `SAVES_WRITE` scopes; without them nothing is read or written and the game plays on.
