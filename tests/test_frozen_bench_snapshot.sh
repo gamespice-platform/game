@@ -38,6 +38,7 @@ echo 'TICK_PROBE {"ticks": 100, "tick_hz": 60.0, "tick_ms": {"p50": 2.0, "p95": 
 G
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/pin.sh"
 chmod +x "$tmp/gpu.sh" "$tmp/pin.sh"
+export FROZEN_BENCH_MAX_LOAD=100000  # the runs are fake, the load of this machine is not under test
 export FROZEN_BENCH_PRESETS=$tmp/presets GPU_SH=$tmp/gpu.sh NATIVES_PIN_SH=$tmp/pin.sh FROZEN_BENCH_LOGS=$tmp/logs
 export FROZEN_BENCH_SNAP_CACHE=$tmp/cache
 run() { bash "$bench" tg quick -n 2 --box local --dir "$tmp/root/game" --label L "$@" > "$tmp/out" 2> "$tmp/err"; }

@@ -33,6 +33,7 @@ cat > "$NIGHTLY_CALLS.stdin"
 [[ -z ${NIGHTLY_FAIL:-} ]]
 G
 chmod +x "$tmp/gpu.sh" "$tmp/pin.sh" "$tmp/nightly"
+export FROZEN_BENCH_MAX_LOAD=100000  # the runs are fake, the load of this machine is not under test
 export FROZEN_BENCH_PRESETS=$tmp/presets GPU_SH=$tmp/gpu.sh NATIVES_PIN_SH=$tmp/pin.sh FROZEN_BENCH_LOGS=$tmp/logs
 export FROZEN_BENCH_CONVERTER=$tmp/conv.py FROZEN_BENCH_NIGHTLY=$tmp/nightly NIGHTLY_CALLS=$tmp/calls
 run() { bash "$bench" tg quick -n 1 --box local --dir "$tmp/co" --label L "$@" > "$tmp/out" 2> "$tmp/err"; }
