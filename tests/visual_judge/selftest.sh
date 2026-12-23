@@ -168,6 +168,14 @@ expect 0 "a clip with a sheet gets a verdict that covers it" "PRODUCTION READY" 
 grep -q "aim_a_sheet.png" "$t/sh1/pass1/ak/aim/pack.txt" && ok "pack.txt lists the sheet the judge must Read" || bad "pack.txt does not list aim_a_sheet.png"
 python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); assert "aim_a_sheet.png" in j["looked_at"]' "$t/sh1/pass1/ak/aim/verdict.json" && ok "verdict looked_at has the sheet" || bad "verdict misses the sheet"
 
+# 10a. the game layout is 960 first person + 480 behind + 480 opponent: the crops follow it, not an equal third.
+mkdir -p "$c/wide/idle"; ffmpeg -v error -y -f lavfi -i "testsrc=size=1920x540:rate=30:duration=1" -pix_fmt yuv420p "$c/wide/idle.mp4"; rmdir "$c/wide/idle"
+expect 0 "a 1920x540 three-camera clip gets a verdict" "PRODUCTION READY" -- bash "$judge" --clips "$c" --out "$t/wd1" --only wide
+width() { ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$(ls "$@" | head -1)"; }
+[[ $(width "$t"/wd1/pass1/wide/idle/fp_*.jpg) == 960 ]] && ok "the first-person still is the whole 960 px view" || bad "first-person still is cropped"
+[[ $(width "$t"/wd1/pass3/wide/idle/focus_cam1_*.jpg) == 960 ]] && ok "the behind-right close-up is its 480 px view, doubled" || bad "behind-right close-up width"
+rm -rf "$c/wide"
+
 # 10b. peak stills (gs-judge-peak-still-names): the table says peak2.3, the file is still_05_peak2_f94.jpg. pack.txt must
 # list the exact name of every still, burst and sheet, and the prompt must send the judge to that list.
 mkclip "$c/zombie/crouch.mp4" 4

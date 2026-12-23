@@ -215,22 +215,32 @@ PY
     ffmpeg -v error -y -i "$mp4" -vf "select=between(n\\,$lo\\,$((lo + 4))),scale=iw/2:-2,tile=1x5" -frames:v 1 -q:v 2 "$dir/burst_${b}_f${lo}-$((lo + 4)).jpg"
     b=$((b + 1))
   done < "$dir/frames.tsv"
+  # Where each camera sits in the side-by-side frame. The outside views are 480x540 (gs_game_visual_qa_views.gd) and the
+  # first-person view takes the rest (960 of 1920), so an equal split would cut a third off it. Any other layout: equal.
+  local -a cam_x cam_w
+  local ow=$((h * 480 / 540)) c
+  if ((cameras == 3 && w - 2 * ow >= ow)); then
+    cam_w=($((w - 2 * ow)) "$ow" "$ow")
+  else
+    for ((c = 0; c < cameras; c++)); do cam_w[c]=$((w / cameras)); done
+  fi
+  for ((c = 0; c < cameras; c++)); do cam_x[c]=$((c ? cam_x[c - 1] + cam_w[c - 1] : 0)); done
   # A close-up of one camera per pass after the first (pass 2 first person, pass 3 behind-right, ...), cropped from
   # the mid still and the first peak and doubled, so small parts (a magazine, fingers on a grip) are judged up close.
   if ((variant > 0 && cameras > 0)); then
-    local cam=$(((variant - 1) % cameras)) cw=$((w / cameras)) s
+    local cam=$(((variant - 1) % cameras)) s
     for s in "$dir"/still_02_*.jpg "$dir"/still_05_*.jpg; do
       [[ -f $s ]] || continue
-      ffmpeg -v error -y -i "$s" -vf "crop=$cw:$h:$((cam * cw)):0,scale=iw*2:-2:flags=lanczos" -q:v 2 "$dir/focus_cam${cam}_$(basename "$s")"
+      ffmpeg -v error -y -i "$s" -vf "crop=${cam_w[cam]}:$h:${cam_x[cam]}:0,scale=iw*2:-2:flags=lanczos" -q:v 2 "$dir/focus_cam${cam}_$(basename "$s")"
     done
   fi
   # The side-by-side stills are downscaled when read, which makes HUD text unreadable: the first-person view alone, at its own
   # size, of the mid still and the first peak, on every pass.
   if ((cameras > 1)); then
-    local fw=$((w / cameras)) fs
+    local fs
     for fs in "$dir"/still_02_*.jpg "$dir"/still_05_*.jpg; do
       [[ -f $fs ]] || continue
-      ffmpeg -v error -y -i "$fs" -vf "crop=$fw:$h:0:0" -q:v 2 "$dir/fp_$(basename "$fs")"
+      ffmpeg -v error -y -i "$fs" -vf "crop=${cam_w[0]}:$h:0:0" -q:v 2 "$dir/fp_$(basename "$fs")"
     done
   fi
   # The delta strip: every k-th difference frame, boosted so motion is bright, in a grid read left to right.
