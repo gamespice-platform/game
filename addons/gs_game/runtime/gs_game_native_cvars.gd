@@ -46,6 +46,8 @@ const SWITCHES: Array[Array] = [
 		"1: a humanoid figure plays its clips in gs-sim (GSSimClipPlayer) when its library is installed, its AnimationPlayer left inactive (the same pose to the bit; cheaper); 0: on the AnimationPlayer. Client-side looks only; takes effect for the next body built; without the library it is the AnimationPlayer either way"],
 	["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides",
 		"1: with figure_native_clips, a figure's stride-matched clip rate and advance are one gs-sim call a frame (GSSimClipPlayer.stride_step) when its library has it (the same pose, rate and stride fraction to the bit); 0: the stride tables are read in script. Without stride_step in the library it is script either way"],
+	["objective_native", "res://addons/gs_objective/runtime/gs_objective_native.gd", "native_enabled",
+		"1: a round's objectives (points, bombs, carts, flags, rescues, holdouts) tick in gs-sim when its library is installed (the same rules and signals); 0: in script. A set with a script or a team gate of the game's own is script either way; needs gs-objective API 3"],
 ]
 
 
