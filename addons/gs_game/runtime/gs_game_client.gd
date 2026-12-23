@@ -287,6 +287,8 @@ var _blocked: bool = false
 var _menu_open: bool = false
 var _settings_probe_of: Object = null  # is_open probes, resolved once per instance
 var _settings_probe: Callable = Callable()
+## The map packs this game downloads itself (no shell), or null. See [GSGameMapPacks].
+var map_packs: GSGameMapPacks = null
 var _menu_probe_of: Object = null
 var _menu_probe: Callable = Callable()
 
@@ -307,10 +309,7 @@ func _ready() -> void:
 		_Life.wire_gate(self)
 	_apply_user_tier()
 	GSGameClientExtras.watch_replay_tuning(self)
-	var standalone: Node = null
-	# Headless is a test run: a cold cache would hold the cover on a real download and fail every cover check.
-	if offline and use_standalone_content and DisplayServer.get_name() != "headless":
-		standalone = GSGameStandaloneContent.install(self, gate)
+	var standalone: Node = GSGameMapPacks.wire(self)  # Content client and, with no shell, the map-pack host.
 	if locked_content_wanted(use_locked_content, offline, DisplayServer.get_name() == "headless", locked_content_offline or GSGameLockedContent.cmdline_value() not in ["", "0"]):
 		_mount_locked_content(standalone)
 	_Vis.apply_cmdline(self)
@@ -566,6 +565,7 @@ func _unwire_menu() -> void:
 func _wire_menu() -> void:
 	if menu != null:
 		_connect_menu_state()
+		GSGameMapPacks.add_page(menu)
 		# The chat line and the game's own keyboard owners keep Escape and the menu's keys.
 		menu.set(&"busy", func() -> bool: return _chat_typing() or _busy())
 		# By name: a game delivered to an older client shell finds a GameSpice Menu without it.
@@ -760,7 +760,7 @@ func _chat_typing() -> bool:
 
 
 func _busy() -> bool:
-	return not _pointer_holds.is_empty() or (busy_fn.is_valid() and bool(busy_fn.call()))
+	return not _pointer_holds.is_empty() or (map_packs != null and map_packs.asking) or (busy_fn.is_valid() and bool(busy_fn.call()))
 
 
 ## A game's own modal (a shop, a loadout) frees the pointer and blocks input until [method release_pointer] with the same [param key]. Keyed, not counted, so two modals cannot underflow it and a second menu closing cannot recapture under the first.

@@ -59,8 +59,8 @@ static func settings() -> Dictionary:
 static func install(parent: Node, gate: GSLoadGate = null) -> Node:
 	if disabled_by_cmdline() or GSRegistry.get_service(CLOUD_SERVICE) != null:
 		return null
-	var script := client_script_override if client_script_override != null else _script_of("GSCloudClient")
-	var config_script := config_script_override if config_script_override != null else _script_of("GSCloudConfig")
+	var script := client_script_override if client_script_override != null else script_of("GSCloudClient")
+	var config_script := config_script_override if config_script_override != null else script_of("GSCloudConfig")
 	if script == null or config_script == null:
 		GSLog.debug(CHANNEL, "no gs-cloud in this project; art slices cannot be fetched")
 		return null
@@ -88,7 +88,8 @@ static func install(parent: Node, gate: GSLoadGate = null) -> Node:
 	return cloud
 
 
-static func _script_of(class_id: String) -> GDScript:
+## The script of the global class [param class_id], or null: an addon this project may not link.
+static func script_of(class_id: String) -> GDScript:
 	for c: Dictionary in ProjectSettings.get_global_class_list():
 		if str(c.get("class", "")) == class_id:
 			return load(str(c["path"])) as GDScript

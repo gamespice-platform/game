@@ -1,0 +1,105 @@
+extends Node
+
+## GSGameMapPacks: the packs a game declares, the maps their manifests list, fetching one, downloading all, and follow().
+
+const ROOT := "user://headless_map_packs"
+
+var _passed := 0
+var _failed := 0
+
+
+## Stands in for GameSpice Cloud: `gamemann/demo-maps` lists dust and nuke, and only dust has a pack of its own.
+class Cloud extends Node:
+	var _started := true
+	var ensured := PackedStringArray()
+
+	func resolve_manifest(_id: StringName, _version: String) -> GSResult:
+		var manifest := Manifest.new()
+		manifest.provides = {"entries": [{"kind": "map", "id": "dust", "name": "Dust"}, {"kind": "map", "id": "nuke"},
+			{"kind": "prop", "id": "crate"}, {"kind": "map", "id": "../up"}]}
+		return GSResult.success(manifest)
+
+	func ensure(id: StringName, _version: String, _groups: PackedStringArray) -> GSResult:
+		ensured.append(String(id))
+		DirAccess.make_dir_recursive_absolute(mount_prefix_for(id, _version).path_join("maps"))
+		return GSResult.success(null)
+
+	func mount_prefix_for(id: StringName, version: String) -> String:
+		return "%s/%s/%s" % [ROOT, String(id), version]
+
+
+class Manifest extends RefCounted:
+	var provides: Dictionary = {}
+
+
+func _ready() -> void:
+	GSLog.set_level(GSLog.Level.FATAL)
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		print("  FAIL ", what)
+
+
+func _run() -> void:
+	print("gs-game: map packs")
+	GSRegistry.clear()
+	GSPaths.remove_tree(ROOT)
+	GSGameMapPacks.prefs_path = ROOT.path_join("prefs.cfg")
+	DirAccess.make_dir_recursive_absolute(ROOT)
+
+	_check(GSGameMapPacks.install(self) == null, "a project that declares no packs gets no host")
+	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "dust") == "gamemann/dust", "a map's own pack id")
+	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "../x") == "", "a bad map id has none")
+
+	ProjectSettings.set_setting(GSGameMapPacks.PACKS_SETTING, PackedStringArray(["gamemann/demo-maps"]))
+	_check(GSGameMapPacks.install(self) == null, "and none without a content client")
+	var cloud := Cloud.new()
+	add_child(cloud)
+	GSRegistry.register(&"gs_cloud_client", cloud)
+
+	var host := GSGameMapPacks.install(self)
+	_check(host != null and GSRegistry.get_service(&"gs_solo") == host, "registered as gs_solo")
+	if host == null:
+		_finish()
+		return
+	host.latest_fn = func(id: String) -> String: return "" if id == "gamemann/nuke" else "1.0.0"
+	host.set_answer(GSGameMapPacks.ANSWER_NO)
+	var given: Array = []
+	GSGameMapPacks.follow(func(dir: String) -> void: given.append(dir), "maps")
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_check(host.available_maps().size() == 2, "the maps the manifest lists, without props or bad ids: %d" % host.available.size())
+	_check(cloud.ensured.is_empty() and given.is_empty(), "listing downloads nothing")
+
+	var got: GSResult = await host.fetch_map(&"dust")
+	_check(got.ok and cloud.ensured == PackedStringArray(["gamemann/dust"]), "a map with its own pack fetches only that")
+	_check(given.size() == 1, "follow() gets the new folder: %d" % given.size())
+	got = await host.fetch_map(&"nuke")
+	_check(got.ok and cloud.ensured[-1] == "gamemann/demo-maps", "else the bulk pack")
+	got = await host.fetch_map(&"nope")
+	_check(not got.ok, "an unlisted map fails")
+	var added: int = await host.download_all()
+	_check(added == 0 and given.size() == 2, "nothing is mounted or given twice")
+
+	host.free()
+	_check(GSRegistry.get_service(&"gs_solo") == null, "leaving unregisters")
+	var again := GSGameMapPacks.install(self)
+	again.latest_fn = func(_id: String) -> String: return "1.0.0"
+	again.set_answer(GSGameMapPacks.ANSWER_NO)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(again.map_roots.size() == 2, "what was downloaded mounts again on the next start: %d" % again.map_roots.size())
+	_finish()
+
+
+func _finish() -> void:
+	GSPaths.remove_tree(ROOT)
+	ProjectSettings.set_setting(GSGameMapPacks.PACKS_SETTING, null)
+	print("gs-game map packs: %d passed, %d failed" % [_passed, _failed])
+	get_tree().quit(1 if _failed > 0 else 0)

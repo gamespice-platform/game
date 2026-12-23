@@ -1,0 +1,441 @@
+class_name GSGameMapPacks
+extends Node
+## Map packs for a game no shell runs (a native build, a run from the project): it lists every map the game's packs
+## publish, downloads them through GameSpice Cloud and mounts them. It registers as [constant SERVICE] with the same
+## members the client shell's solo session has, so a game wired for the shell works unchanged; under a shell that
+## already registered one, this is never made. A game names its packs in [constant PACKS_SETTING]; see [method follow].
+## A player is asked once whether to download them all (a game that downloads each map when picked is not asked), and
+## the menu's Maps page lists every map with a button.
+
+signal maps_changed()
+signal _answered(yes: bool)
+
+const CHANNEL := "game.map_packs"
+const SERVICE := &"gs_solo"
+const CLOUD_SERVICE := &"gs_cloud_client"
+## `PackedStringArray` of `<owner>/<maps repo>`: what the shell's `client/solo.json` lists for this game.
+const PACKS_SETTING := "gamespice/maps/packs"
+const PAGE_ID := &"map_packs"
+const ANSWER_YES := "yes"
+const ANSWER_NO := "no"
+## Frames of an open gate before the question, so it is not under the loading cover.
+const ASK_AFTER_FRAMES := 30
+const ID_PATTERN := "^[a-z0-9][a-z0-9_-]{0,63}$"
+
+## Test seam: where the answer and the downloaded pack keys are kept.
+static var prefs_path := "user://gs_map_packs.cfg"
+
+var packs: PackedStringArray = PackedStringArray()
+var map_roots: PackedStringArray = PackedStringArray()
+var map_keys: PackedStringArray = PackedStringArray()
+## Every map the packs list, mounted or not: `{id, name, map_kind, pack, key}`.
+var available: Array = []
+## Set by [method available_maps]: the game downloads each map when it is picked, so nobody is asked.
+var on_demand := false
+var start_map: StringName = &""
+var display_name := ""
+## True while the question is on screen; the client keeps the pointer free for it.
+var asking := false
+
+## The load gate to wait for before asking; may be null.
+var gate: Object = null
+## Test seam: replaces the `latest.json` lookup: `func(id: String) -> String`, "" for not published.
+var latest_fn: Callable = Callable()
+
+var _busy := false
+var _latest: Dictionary = {}
+
+
+## The packs the project declares.
+static func declared_packs() -> PackedStringArray:
+	var out := PackedStringArray()
+	var value: Variant = ProjectSettings.get_setting(PACKS_SETTING, PackedStringArray())
+	if value is PackedStringArray or value is Array:
+		for one: Variant in value:
+			if str(one).strip_edges() != "":
+				out.append(str(one).strip_edges())
+	return out
+
+
+## A host under [param parent], registered, when the project declares packs and nothing else serves maps. Else null.
+static func install(parent: Node, load_gate: Object = null) -> GSGameMapPacks:
+	var declared := declared_packs()
+	if declared.is_empty() or GSRegistry.get_service(SERVICE) != null or GSRegistry.get_service(CLOUD_SERVICE) == null:
+		return null
+	var host := GSGameMapPacks.new()
+	host.name = "MapPacks"
+	host.packs = declared
+	host.gate = load_gate
+	host.display_name = str(ProjectSettings.get_setting("application/config/name", ""))
+	host.start_map = _cmdline_start_map()
+	parent.add_child(host)
+	GSRegistry.register(SERVICE, host)
+	host._begin.call_deferred()
+	return host
+
+
+## The client's two installs, returning the standalone content client or null. Headless is a test run: a cold cache would
+## hold the cover on a real download. A game with packs gets the content client online too: a server's map downloads on joining.
+static func wire(client: GSGameClient) -> Node:
+	if not client.use_standalone_content or DisplayServer.get_name() == "headless":
+		return null
+	if not client.offline and declared_packs().is_empty():
+		return null
+	var standalone := GSGameStandaloneContent.install(client, client.gate)
+	if client.offline:
+		client.map_packs = install(client, client.gate)
+	return standalone
+
+
+## Calls [param add] with `<pack>/<subdir>` of every mounted map pack that has it, now and as more are mounted. Each
+## folder is given once. Works the same under the shell's solo session. Does nothing with no host.
+static func follow(add: Callable, subdir: String) -> void:
+	var host: Object = GSRegistry.get_service(SERVICE)
+	if host == null or not host.has_method(&"map_dirs"):
+		return
+	var given := {}
+	var offer := func() -> void:
+		if not is_instance_valid(host) or not add.is_valid():
+			return
+		for dir: String in host.call(&"map_dirs", subdir):
+			if not given.has(dir):
+				given[dir] = true
+				add.call(dir)
+	offer.call()
+	if host.has_signal(&"maps_changed"):
+		host.connect(&"maps_changed", offer)
+
+
+## `<owner>/<map>`, the one-map pack that stands in for [param bulk] ("" when that is no pack id).
+static func per_map_key(bulk: String, map: String) -> String:
+	if not valid_id(map) or not bulk.contains("/"):
+		return ""
+	return "%s/%s" % [bulk.get_slice("/", 0), map]
+
+
+static func valid_id(id: String) -> bool:
+	return RegEx.create_from_string(ID_PATTERN).search(id) != null
+
+
+## The `kind: map` entries of a manifest's `provides`, as [member available] rows.
+static func provided_maps(provides: Dictionary, pack: String) -> Array:
+	var out: Array = []
+	var entries: Variant = provides.get("entries", [])
+	if not (entries is Array):
+		return out
+	for e: Variant in entries:
+		if not (e is Dictionary) or str((e as Dictionary).get("kind", "")) != "map":
+			continue
+		var id := str((e as Dictionary).get("id", ""))
+		if valid_id(id):
+			out.append({"id": id, "name": str(e.get("name", id)), "map_kind": str(e.get("map_kind", "")),
+				"pack": pack, "key": per_map_key(pack, id)})
+	return out
+
+
+func _exit_tree() -> void:
+	GSRegistry.unregister_instance(SERVICE, self)
+
+
+func map_dirs(subdir: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	for root in map_roots:
+		var dir := root.path_join(subdir) if subdir != "" else root
+		if DirAccess.dir_exists_absolute(dir):
+			out.append(dir)
+	return out
+
+
+func available_maps() -> Array:
+	on_demand = true
+	return available.duplicate(true)
+
+
+## Downloads and mounts one map: its own pack when one is published, else the pack that lists it.
+func fetch_map(id: StringName) -> GSResult:
+	var row: Dictionary = {}
+	for one: Dictionary in available:
+		if str(one.get("id", "")) == String(id):
+			row = one
+	if row.is_empty():
+		return GSResult.fail(GSError.CODE_INVALID, "No map pack lists that map.", String(id))
+	var got := GSResult.fail(GSError.CODE_STATE, "Nothing was downloaded.", String(id))
+	if str(row["key"]) != "" and await latest_version(str(row["key"])) != "":
+		got = await _ensure(str(row["key"]), PackedStringArray(["*"]))
+	if not got.ok:
+		got = await _ensure(str(row["pack"]), _groups(String(id)))
+	if not got.ok:
+		GSLog.error(CHANNEL, "a map could not be downloaded", {"map": String(id), "why": str(got.error)})
+		return GSResult.fail(GSError.CODE_NETWORK, "Could not download the map %s." % str(row.get("name", id)), str(got.error))
+	maps_changed.emit()
+	return got
+
+
+## Downloads and mounts every declared pack; returns how many were new. A second call while one runs does nothing.
+func download_all() -> int:
+	if _busy:
+		return 0
+	_busy = true
+	var added := 0
+	for pack in packs:
+		var before := map_keys.size()
+		var got: GSResult = await _ensure(pack, _groups(String(start_map)))
+		if not got.ok:
+			GSLog.warn(CHANNEL, "a map pack could not be fetched", {"pack": pack, "why": str(got.error)})
+		added += map_keys.size() - before
+	_busy = false
+	if added > 0:
+		maps_changed.emit()
+	return added
+
+
+## The version `<id>/latest.json` names (following `moved_to` once), or "" when unknown.
+func latest_version(id: String) -> String:
+	if _latest.has(id):
+		return _latest[id]
+	var version := ""
+	if latest_fn.is_valid():
+		version = str(await latest_fn.call(id))
+	else:
+		var doc: Dictionary = await _pointer(id)
+		var moved := str(doc.get("moved_to", ""))
+		if moved != "" and moved.split("/").size() == 2:
+			doc = await _pointer(moved)
+		version = str(doc.get("version", "")).strip_edges()
+	if version.contains("/") or version.contains(".."):
+		version = ""
+	if version != "":
+		_latest[id] = version
+	return version
+
+
+## Adds the Maps page to [param menu] when this addon's host serves maps (a shell's session adds its own).
+static func add_page(menu: Object) -> void:
+	var host := GSRegistry.get_service(SERVICE) as GSGameMapPacks
+	if host != null:
+		host.add_to_menu(menu)
+
+
+## Adds the menu's Maps page to [param menu] (a GSMenu, taken by shape).
+func add_to_menu(menu: Object) -> void:
+	if menu == null or not menu.has_method(&"add_page"):
+		return
+	var page_script := GSGameStandaloneContent.script_of("GSMenuPage")
+	if page_script == null:
+		return
+	var page: Object = page_script.call(&"make", PAGE_ID, "Maps", "Download this game's maps.")
+	page.set(&"build", func(_kit: Object, body: VBoxContainer) -> void: _build_page(body))
+	menu.call(&"add_page", page)
+
+
+static func _cmdline_start_map() -> StringName:
+	var args := OS.get_cmdline_user_args()
+	for i in args.size():
+		var value := ""
+		if args[i] == "--solo-map" and i + 1 < args.size():
+			value = args[i + 1]
+		elif args[i].begins_with("--solo-map="):
+			value = args[i].get_slice("=", 1)
+		if valid_id(value):
+			return StringName(value)
+	return &""
+
+
+func _cloud() -> Object:
+	return GSRegistry.get_service(CLOUD_SERVICE)
+
+
+func _groups(map: String) -> PackedStringArray:
+	if not GSPlatform.is_web():
+		return PackedStringArray(["*"])
+	return PackedStringArray([map]) if valid_id(map) else PackedStringArray()
+
+
+func _pointer(id: String) -> Dictionary:
+	var cloud := _cloud()
+	if cloud == null or not cloud.has_method(&"resolved_http_base_urls"):
+		return {}
+	var http := GSHttp.new()
+	add_child(http)
+	var out := {}
+	for base: String in cloud.call(&"resolved_http_base_urls"):
+		var got: GSResult = await http.get_json("%s/%s/latest.json" % [base.rstrip("/"), id])
+		if got.ok and got.value is Dictionary:
+			out = got.value
+			break
+	http.queue_free()
+	return out
+
+
+func _manifest(id: String, version: String) -> GSResult:
+	var cloud := _cloud()
+	if cloud == null:
+		return GSResult.fail(GSError.CODE_STATE, "No content client.", id)
+	# The trust file is read in start(); verifying before it says no key is trusted.
+	if cloud.has_method(&"start") and not bool(cloud.get(&"_started")):
+		var started: GSResult = await cloud.call(&"start")
+		if not started.ok:
+			return started
+	return await cloud.call(&"resolve_manifest", StringName(id), version)
+
+
+## Mounts [param id] at its latest version and records it.
+func _ensure(id: String, groups: PackedStringArray) -> GSResult:
+	var cloud := _cloud()
+	var version := await latest_version(id)
+	if cloud == null or version == "":
+		return GSResult.fail(GSError.CODE_NETWORK, "No published version could be read.", id)
+	var got: GSResult = await cloud.call(&"ensure", StringName(id), version, groups)
+	if not got.ok:
+		return got
+	_add(id, version)
+	return GSResult.success("%s@%s" % [id, version])
+
+
+func _add(id: String, version: String) -> void:
+	var key := "%s@%s" % [id, version]
+	if map_keys.has(key):
+		return
+	map_keys.append(key)
+	var cloud := _cloud()
+	map_roots.append(str(cloud.call(&"mount_prefix_for", StringName(id), version)))
+	var cfg := _prefs()
+	var kept: PackedStringArray = cfg.get_value("kept", _game(), PackedStringArray())
+	for old in kept.duplicate():
+		if old.begins_with(id + "@"):
+			kept.remove_at(kept.find(old))
+	kept.append(key)
+	cfg.set_value("kept", _game(), kept)
+	cfg.save(prefs_path)
+
+
+func _game() -> String:
+	return display_name if display_name != "" else "game"
+
+
+func _prefs() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	cfg.load(prefs_path)  # A missing file is the first run.
+	return cfg
+
+
+func answer() -> String:
+	return str(_prefs().get_value("answer", _game(), ""))
+
+
+func set_answer(value: String) -> void:
+	var cfg := _prefs()
+	cfg.set_value("answer", _game(), value)
+	cfg.save(prefs_path)
+
+
+## Mounts what an earlier run downloaded, lists every map, then downloads them all if the player said so.
+func _begin() -> void:
+	for key: String in _prefs().get_value("kept", _game(), PackedStringArray()):
+		var id := key.get_slice("@", 0)
+		# The newest version when the origin answers; what is on disk when it does not.
+		if await latest_version(id) == "":
+			_latest[id] = key.get_slice("@", 1)
+		var groups := _groups(String(start_map))
+		var got: GSResult = await _ensure(id, groups)
+		if not got.ok:
+			GSLog.warn(CHANNEL, "a downloaded map pack could not be mounted", {"pack": key, "why": str(got.error)})
+	if not map_keys.is_empty():
+		maps_changed.emit()
+	await _list()
+	if start_map != &"" and not _has_map(String(start_map)):
+		var _got: GSResult = await fetch_map(start_map)
+	if answer() == ANSWER_NO or available.is_empty():
+		return
+	if answer() == "":
+		if not await _wait_uncovered() or on_demand:
+			return
+		var yes: bool = await _ask()
+		set_answer(ANSWER_YES if yes else ANSWER_NO)
+		if not yes:
+			return
+	elif not await _wait_uncovered():
+		return  # Not under the cover: a download there would hold it.
+	var _added := await download_all()
+
+
+func _has_map(id: String) -> bool:
+	for root in map_roots:
+		if DirAccess.dir_exists_absolute(root.path_join("maps").path_join(id)) or FileAccess.file_exists(root.path_join("maps").path_join(id + ".json")):
+			return true
+	return false
+
+
+func _list() -> void:
+	var rows: Array = []
+	for pack in packs:
+		var version := await latest_version(pack)
+		if version == "":
+			GSLog.warn(CHANNEL, "a map pack's newest version could not be read", {"pack": pack})
+			continue
+		var resolved: GSResult = await _manifest(pack, version)
+		if not resolved.ok:
+			GSLog.warn(CHANNEL, "a map pack's manifest could not be read", {"pack": pack, "why": str(resolved.error)})
+			continue
+		rows.append_array(provided_maps(resolved.value.get(&"provides"), pack))
+	available = rows
+	GSLog.info(CHANNEL, "maps listed", {"maps": rows.size(), "packs": ", ".join(packs)})
+	maps_changed.emit()
+
+
+func _wait_uncovered() -> bool:
+	var frames := 0
+	while is_inside_tree() and frames < ASK_AFTER_FRAMES:
+		await get_tree().process_frame
+		var covered: bool = gate != null and is_instance_valid(gate) and not bool(gate.call(&"is_open"))
+		frames = 0 if covered else frames + 1
+	return is_inside_tree()
+
+
+func _ask() -> bool:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "More maps"
+	dialog.dialog_text = "Download all %d maps for %s? They download in the background while you play. You can change this later in the menu, under Maps." % [available.size(), _game()]
+	dialog.ok_button_text = "Yes, download"
+	dialog.cancel_button_text = "Not now"
+	dialog.confirmed.connect(func() -> void: _answered.emit(true))
+	dialog.canceled.connect(func() -> void: _answered.emit(false))
+	add_child(dialog)
+	var mode := Input.mouse_mode
+	asking = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	dialog.popup_centered()
+	var yes: bool = await _answered
+	asking = false
+	Input.mouse_mode = mode
+	dialog.queue_free()
+	return yes
+
+
+func _build_page(body: VBoxContainer) -> void:
+	var all := Button.new()
+	all.text = "Download all maps"
+	all.disabled = _busy
+	all.pressed.connect(func() -> void:
+		set_answer(ANSWER_YES)
+		all.disabled = true
+		var _added := await download_all())
+	body.add_child(all)
+	if available.is_empty():
+		var none := Label.new()
+		none.text = "The map list has not loaded."
+		body.add_child(none)
+	for row: Dictionary in available:
+		var button := Button.new()
+		var id := StringName(str(row["id"]))
+		var have := _has_map(String(id)) or map_keys.any(func(key: String) -> bool: return key.begins_with(str(row["pack"]) + "@"))
+		button.text = "%s (downloaded)" % row["name"] if have else "Download %s" % row["name"]
+		button.disabled = have
+		button.pressed.connect(func() -> void:
+			button.disabled = true
+			button.text = "Downloading %s…" % row["name"]
+			var got: GSResult = await fetch_map(id)
+			if is_instance_valid(button):
+				button.disabled = got.ok
+				button.text = "%s (downloaded)" % row["name"] if got.ok else "Retry %s" % row["name"])
+		body.add_child(button)

@@ -1,0 +1,33 @@
+# Map packs
+
+Every game gets its external maps through this addon. The maps are never part of the game's import or native build (gs-bootstrap leaves map-pack links out).
+
+## What a game does
+
+1. Declare its packs in `project.godot`, the same ids as its `client/solo.json` in gs-server-deploy:
+
+```ini
+[gamespice]
+
+maps/packs=PackedStringArray("gamemann/zombie-zone-maps")
+```
+
+2. Read the folders through `GSGameMapPacks.follow`, which also calls again when more are downloaded:
+
+```gdscript
+GSGameMapPacks.follow(func(dir: String) -> void: catalogue.add_directory(dir), "maps")
+```
+
+3. Link gs-cloud. `GSGameClient` does the rest.
+
+## What the player gets
+
+| Where | What |
+| --- | --- |
+| A native build or a run from the project | asked once to download every map; the menu's Maps page lists them with a button each |
+| Under the web shell | the shell's own solo session; this addon makes nothing |
+| Joining a server | a content client is installed, so the server's map downloads |
+
+A game that lets a player pick a map that is not downloaded lists `gs_solo`'s `available_maps()` and calls `fetch_map(id)` (game-playlot's `PlaylotWorldMaps`); doing so also means the question is never asked.
+
+`--standalone_content=0` turns it off; `--solo-map <id>` fetches that map at start. Suite: `examples/headless_map_packs.tscn`.
