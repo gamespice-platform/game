@@ -8,6 +8,8 @@ extends Node
 
 const CHANNEL := "game.services"
 
+const RelayAccounts := preload("gs_game_relay_accounts.gd")
+
 ## Where each layer lives. By path, for the reason in the class note.
 const CHAT_ROUTER_SCRIPT := "res://addons/gs_chat/runtime/gs_chat_router.gd"
 const CHAT_RELAY_SCRIPT := "res://addons/gs_chat/net/gs_chat_relay.gd"
@@ -372,7 +374,9 @@ func _build_relay() -> GSResult:
 	relay.name = "ChatRelay"
 	relay.set("router", chat)
 	relay.set("config", relay_config)
-	relay.set("client", backbone)
+	var sender := RelayAccounts.new(self, backbone)
+	chat.connect("message_accepted", sender.note)
+	relay.set("client", sender)
 	relay.set("permission_fn", Callable(self, "_uid_has_permission"))
 	relay.set("command_fn", Callable(self, "_run_relayed_command"))
 	relay.set("commands_fn", Callable(self, "_relay_command_document"))

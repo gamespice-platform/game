@@ -6,6 +6,8 @@ The second extraction: five services layers of 557 to 718 lines, differing in th
 
 **Moderation is built first because it publishes `gs_mute_source`, and both routers look that name up when they START.** A chat router built first finds nothing, warns once, and then enforces no gag for the life of the server.
 
+The website applies chat restrictions by account, so the relay's `gameId` for a signed-in sender is the account id (`GSGameServices.RelayAccounts`, wrapped round the backbone client). The router's key stays the session number: other clients are sent it and must not learn account ids, and a guest's line keeps it. A subclass that builds its own relay does not get this.
+
 ## Why it names none of the three addons it drives
 
 **gs-chat, gs-voice and gs-moderation are NOT dependencies of this addon and must not become them.** A game with no chat is a legitimate game; a game with no voice is most of them. So each layer is loaded BY PATH and driven through `set()` and `call()`, exactly as this module loads gs-platform's, and a missing addon is a layer skipped with a line, not a server that will not boot. What a subclass hands back (channels, rules, a voice config) it may name freely, because a game that configures chat is a game that has gs-chat.
