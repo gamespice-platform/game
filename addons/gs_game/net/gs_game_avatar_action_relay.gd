@@ -27,8 +27,17 @@ var loadouts: GSGameAvatarLoadouts = null
 ## Milliseconds; replaced by a suite.
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
 
+## func(peer_id: int) -> Variant: where the player stands (Vector3), or null when unknown. Default: the first entity
+## GameSpice Net says they own. A game whose players are not replicated entities sets it.
+var position_fn: Callable = Callable()
+
+## A player who got this far from where a looping action began has ended it, as their figure does by itself.
+var move_tolerance: float = 0.1
+
 var _net: GSNetManager = null
 var _last: Dictionary = {}
+## peer id -> [the relayed message, where they stood]: the looping action a late joiner is told of.
+var _playing: Dictionary = {}
 
 
 ## Registers the type on [param net], answers requests and stores itself as [constant NET_META].
@@ -92,6 +101,44 @@ func allow(peer_id: int, id: String) -> bool:
 
 func forget(peer_id: int) -> void:
 	_last.erase(peer_id)
+	_playing.erase(peer_id)
+
+
+## Lets go of the looping actions whose player moved: nobody is told when one ends, so the server watches for it.
+## [GSGameAvatarLoadouts] calls it a few times a second, so walking off and back counts too.
+func drop_moved() -> void:
+	for peer: int in _playing.keys():
+		var at: Variant = _position_of(peer)
+		if not at is Vector3 or (at as Vector3).distance_to(_playing[peer][1]) > move_tolerance:
+			_playing.erase(peer)
+
+
+## Tells [param to_peer] who is sitting, dancing or posing now, with the tick each began.
+func tell_playing(to_peer: int) -> void:
+	drop_moved()
+	if _playing.is_empty() or not _net.messages.peer_has(to_peer, GSGameAvatarActionMessage.NAME):
+		return
+	for peer: int in _playing:
+		if peer == to_peer:
+			continue
+		var sent := _net.send(_playing[peer][0], to_peer)
+		if not sent.ok:
+			GSLog.debug(CHANNEL, "playing action not sent", {"to": to_peer, "why": sent.error.message})
+
+
+func _position_of(peer_id: int) -> Variant:
+	if position_fn.is_valid():
+		return position_fn.call(peer_id)
+	var owned: Array = _net.registry.owned_by(peer_id) if _net.registry != null else []
+	return owned[0].world_position() if not owned.is_empty() else null
+
+
+## Remembers [param out] while it loops; a one-shot ends whatever its player was doing.
+func _note_playing(out: GSGameAvatarActionMessage) -> void:
+	_playing.erase(out.actor)
+	var at: Variant = _position_of(out.actor) if out.loop else null
+	if at is Vector3:
+		_playing[out.actor] = [out, at]
 
 
 func _on_ask(message: GSNetMessage) -> void:
@@ -114,6 +161,7 @@ func _on_message(message: GSNetMessage) -> void:
 	else:
 		out.loop = request.loop  # the game's own id (equipped_fn): the server has no definition
 	out.start_tick = _net.clock.tick
+	_note_playing(out)
 	if loadouts != null:
 		loadouts.tell_peer(out.actor)  # again, ahead of the action: a client that attached late has it now
 	var sent := _net.send(out)

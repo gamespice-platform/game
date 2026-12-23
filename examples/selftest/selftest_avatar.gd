@@ -88,6 +88,7 @@ class FakeSkeletonFigure extends RefCounted:
 
 
 class FakeActionFigure extends RefCounted:
+	var action: StringName = &""
 	var clips := {}
 	var played: Array = []
 	var added: Array = []
@@ -175,6 +176,7 @@ func _test_avatar_loadouts() -> void:
 	var late := told.filter(func(t: Array) -> bool: return t[0] == 8 and t[1].actor == 5)
 	_check(late.size() == 1, "a late joiner is told the loadouts already read", str(told.size()))
 
+	_late_joiner_sees_loops(module, relay, lo, sent, ask)
 	await _loadouts_ask(module, lo, sent, clock)
 	await _loadouts_reequip(module, lo, sent, clock)
 	await _loadouts_leave(module, lo, sent)
@@ -369,6 +371,7 @@ func _test_avatar_loadout_client() -> void:
 	var fig: FakeActionFigure = figures[7]
 	_check(fig.added.size() == 1 and fig.added[0][2] == "Hop" and fig.played.size() == 1 and fig.played[0][0] == "action/9/1", "another player's upload plays on their figure", str(fig.added))
 	await _upload_waits(client, figures, deliver)
+	_loop_waits_for_figure(client, figures, deliver, [FakeActionFigure.new(), FakeActionFigure.new()])
 	lm.entries = []
 	deliver.call(lm)
 	_check(not client.loadouts.has(7), "an empty loadout forgets them")

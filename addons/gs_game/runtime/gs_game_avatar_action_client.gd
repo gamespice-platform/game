@@ -34,6 +34,8 @@ var actions_fn: Callable = Callable()
 
 ## Seconds between looks at whether a figure has appeared, or been rebuilt, since its wearables were last hung.
 const WEAR_RETRY_SEC := 1.0
+## A looping action this far in that the figure already plays was told twice (at the join and to our ask): left alone.
+const RETOLD_SEC := 1.0
 
 ## Uploaded clip and avatar scenes kept in memory at once; past it the ones nobody present uses are freed first,
 ## then clips nobody waits for (the file cache still has them). 0 keeps every one.
@@ -59,8 +61,9 @@ var _scenes: Dictionary = {}
 var _fetching: Dictionary = {}
 ## Seconds an upload waits for its file (or for the loadout that names it) before it is let go.
 const WAIT_SEC := 20.0
-## peer id -> [id, loop, elapsed, msec when asked]: the upload to play on them once its clip is here. Without it the
-## first play of every upload was lost to its own download.
+## peer id -> [id, loop, elapsed, msec when asked]: the upload to play on them once its clip is here, or the looping
+## action once their figure is (a joiner is told before any is drawn). Without it the first play of every upload was
+## lost to its own download.
 var _waiting: Dictionary = {}
 ## peer id -> the wearable ids the server said they wear, and what is hung on which figure.
 var worn: Dictionary = {}
@@ -181,12 +184,14 @@ func _process(delta: float) -> void:
 			_told_enabled = enabled
 			input.set(&"enabled", enabled == 1)  # perf-lint: allow dynamic_call the input is duck-typed; only on a change
 	_wear_wait -= delta
-	if _wear_wait <= 0.0 and not (worn.is_empty() and models.ids.is_empty()):
+	if _wear_wait <= 0.0 and not (worn.is_empty() and models.ids.is_empty() and _waiting.is_empty()):
 		_wear_wait = WEAR_RETRY_SEC
 		for peer: int in models.ids.keys():
 			var _m := wear_model(peer)
 		for peer: int in worn:
 			var _w := wear(peer)
+		for peer: int in _waiting.keys():
+			_play_waiting(peer)
 
 
 ## Asks the server for every loadout: the ones told at the join reached no handler if this attached late.
@@ -362,27 +367,36 @@ func _make_room(id: String) -> bool:
 		return true
 	if id.begins_with("wearable/"):
 		return _fetching.size() < max_scenes  # its scene is not kept
-	var waited := {}
-	for asked: Array in _waiting.values():
-		waited[asked[0]] = true
-	var used := waited.duplicate()
-	used.merge(_own)
-	for worn_id: String in models.ids.values():
-		used[worn_id] = true
-	for entries: Array in loadouts.values():
-		for e: Dictionary in entries:
-			used[e["id"]] = true
 	for kept: String in _scenes.keys():
-		if not used.has(kept):
+		if not _in_use(kept):
 			_drop_scene(kept)
 	# All in use: a clip somebody plays now, or an avatar, goes before one that is only equipped.
-	if id.begins_with("avatar/") or waited.has(id):
+	if id.begins_with("avatar/") or _waited_for(id):
 		for kept: String in _scenes.keys():
 			if _scenes.size() + _fetching.size() < max_scenes:
 				break
-			if not kept.begins_with("avatar/") and not waited.has(kept):
+			if not kept.begins_with("avatar/") and not _waited_for(kept):
 				_drop_scene(kept)
 	return _scenes.size() + _fetching.size() < max_scenes
+
+
+## Somebody waits to play [param id].
+func _waited_for(id: String) -> bool:
+	for peer: int in _waiting:
+		if _waiting[peer][0] == id:
+			return true
+	return false
+
+
+## Somebody present waits for, wears or has equipped [param id].
+func _in_use(id: String) -> bool:
+	if _own.has(id) or _waited_for(id) or models.ids.values().has(id):
+		return true
+	for peer: int in loadouts:
+		for e: Dictionary in loadouts[peer]:
+			if e["id"] == id:
+				return true
+	return false
 
 
 ## Figures hold their own copies, so a kept scene can go at any time.
@@ -443,6 +457,8 @@ func _play_waiting(peer_id: int) -> void:
 		var _w := _waiting.erase(peer_id)
 		return
 	_play(peer_id, asked[0], asked[1], float(asked[2]) + waited)
+	if _waiting.has(peer_id):
+		_waiting[peer_id] = asked  # still not here: the wait counts from the first ask, or it would never end
 
 
 func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
@@ -451,6 +467,10 @@ func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
 		_learn(peer_id)  # a bridge rebuilt or cleared since it was told
 	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
 	if figure == null or not is_instance_valid(figure) or not figure.has_method(&"play_action"):
+		if loop and peer_id != (net.local_peer_id if _live_net() != null else 0):
+			_waiting[peer_id] = [id, loop, elapsed, Time.get_ticks_msec()]
+		return
+	if loop and elapsed >= RETOLD_SEC and String(figure.get(&"action") if figure.get(&"action") is StringName else &"") == id:
 		return
 	if bool(figure.call(&"play_action", StringName(id), loop, elapsed)):
 		return

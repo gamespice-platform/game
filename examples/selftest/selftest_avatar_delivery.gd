@@ -291,3 +291,68 @@ func _model_asked_by_id() -> void:
 	_check(http.paths == ["https://site.test/api/avatar/v1/library?server=12&ids=avatar%2F5%2F1"], "an unlisted upload is asked for by id", str(http.paths))
 	_check(row.get("url") == "ftp://x/5", "and its row comes back", str(row))
 	http.queue_free()
+
+
+## The actions told to [param to] alone, as [actor, id, start tick].
+func _actions_told(module: GSGameModule, sent: Array, to: int) -> Array:
+	var out := []
+	for s: Array in sent:
+		var read := module.net.messages.decode(GSNetReader.new(s[1]), 1, false)
+		if s[0] == to and read.ok and read.value is GSGameAvatarActionMessage:
+			out.append([read.value.actor, read.value.id, read.value.start_tick])
+	return out
+
+
+## Somebody already sitting or dancing is told to a late joiner, until they move, do something else or leave.
+func _late_joiner_sees_loops(module: GSGameModule, relay: GSGameAvatarActionRelay, lo: GSGameAvatarLoadouts, sent: Array, ask: Callable) -> void:
+	var at := {6: Vector3(1, 0, 1)}
+	relay.position_fn = func(peer: int) -> Variant: return at.get(peer)
+	var join := func(peer: int) -> Array:
+		sent.clear()
+		lo.add_peer(peer)
+		var told := _actions_told(module, sent, peer)
+		lo.remove_peer(peer)
+		return told
+	var _d: int = ask.call(6, "sit")
+	var began := module.net.clock.tick
+	_check(join.call(20) == [[6, "sit", began]], "a late joiner is told who is sitting, and since when")
+	sent.clear()
+	relay.tell_playing(6)
+	_check(sent.is_empty(), "a player is not told their own")
+	at[6] = Vector3(3, 0, 1)
+	lo._process(1.0)
+	at[6] = Vector3(1, 0, 1)
+	_check(join.call(20).is_empty(), "somebody who walked off and came back is standing")
+	_d = ask.call(6, "dance")
+	_d = ask.call(6, "wave")
+	_check(join.call(20).is_empty(), "a one-shot ends the loop, and is not told late itself")
+	_d = ask.call(6, "dance")
+	relay.forget(6)
+	_check(join.call(20).is_empty(), "a leaver's is forgotten")
+	at.clear()
+	_d = ask.call(6, "dance")
+	_check(join.call(20).is_empty(), "with no known position nothing is claimed")
+	relay.position_fn = Callable()
+
+
+## A joiner is told of a dance before the dancer is drawn: it plays once the figure is there; a one-shot is over by then.
+func _loop_waits_for_figure(client: GSGameAvatarActionClient, figures: Dictionary, deliver: Callable, two: Array) -> void:
+	var act := GSGameAvatarActionMessage.new()
+	for peer: int in [11, 12]:
+		act.actor = peer
+		act.id = "dance" if peer == 11 else "wave"
+		act.loop = peer == 11
+		deliver.call(act)
+	client._process(2.0)
+	var asked_at: int = client._waiting[11][3] if client._waiting.has(11) else -1
+	client._process(2.0)
+	_check(asked_at >= 0 and client._waiting.has(11) and client._waiting[11][3] == asked_at, "the wait counts from the first ask")
+	figures[11] = two[0]
+	figures[12] = two[1]
+	client._process(2.0)
+	client._process(2.0)
+	_check(figures[11].played.size() == 1 and figures[11].played[0][0] == "dance", "a loop told before its figure exists plays once it does", str(figures[11].played))
+	_check(figures[12].played.is_empty(), "a one-shot does not")
+	figures[11].action = &"dance"
+	client._play(11, "dance", true, 5.0)
+	_check(figures[11].played.size() == 1, "one told again while it plays is not restarted")

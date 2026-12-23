@@ -83,6 +83,9 @@ var _queue: Array[int] = []
 var _in_flight := 0
 var _http: GSHttp = null
 var _idle := 0.0
+## How often the relay looks for players who walked out of a looping action.
+const MOVED_CHECK_SEC := 0.25
+var _moved_wait := 0.0
 var _asked_at: Dictionary = {}
 static var _key_re: RegEx = null
 static var _content_re: RegEx = null
@@ -91,6 +94,11 @@ static var _model_re: RegEx = null
 
 
 func _process(delta: float) -> void:
+	_moved_wait -= delta
+	if _moved_wait <= 0.0:
+		_moved_wait = MOVED_CHECK_SEC
+		if relay != null and relay.has_method(&"drop_moved"):  # perf-lint: allow dynamic_call four times a second
+			relay.call(&"drop_moved")  # perf-lint: allow dynamic_call four times a second
 	if auto_refresh_sec <= 0.0 or _peers.is_empty():
 		return
 	_idle += delta
@@ -116,6 +124,7 @@ func add_peer(peer_id: int) -> void:
 	for other: int in _models:
 		if other != peer_id:
 			_send_model(other, peer_id)
+	_tell_playing(peer_id)
 	var _q := refresh(peer_id, true)
 
 
@@ -134,7 +143,14 @@ func answer(peer_id: int) -> bool:
 		_send(other, _loadouts[other], peer_id)
 	for other: int in _models:
 		_send_model(other, peer_id)
+	_tell_playing(peer_id)
 	return true
+
+
+## Last, so the client knows who the peer is and which clip an upload is.
+func _tell_playing(peer_id: int) -> void:
+	if relay != null and relay.has_method(&"tell_playing"):
+		relay.call(&"tell_playing", peer_id)
 
 
 ## The roster's leave: forget them, and tell everybody to.
