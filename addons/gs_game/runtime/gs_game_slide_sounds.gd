@@ -30,7 +30,7 @@ var _surf_specs: Array = []
 ## The server's switch, from [constant CVAR].
 var enabled: bool = true
 
-var _controllers: Dictionary = {}
+var _controllers: Dictionary[int, WeakRef] = {}
 var _bound_link: Object = null
 var _bound_settings: Object = null
 
