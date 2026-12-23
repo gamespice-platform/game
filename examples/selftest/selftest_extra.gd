@@ -672,12 +672,15 @@ class ImmuneDef extends RefCounted:
 func _test_combat_feel_inert() -> void:
 	_section("combat feel is an inert no-op without gs-weapon, gs-ui and gs-player-controller")
 	var feel := GSGameCombatFeel.new(true)
-	_check(feel.spread == null and feel.recoil == null and feel.sprint == null, "no addon, no rules")
+	# A checkout can have these addons linked; then the rules must be there instead.
+	var weapon := ResourceLoader.exists(GSGameCombatFeel.SPREAD_SCRIPT)
+	var sprint := ResourceLoader.exists(GSGameCombatFeel.SPRINT_SCRIPT)
+	_check((feel.spread != null) == weapon and (feel.recoil != null) == weapon and (feel.sprint != null) == sprint, "no addon, no rules")
 	var names: Array[String] = []
 	feel.bind_cvars(func(n: String, _d: String, _h: String, _f: int) -> Object:
 		names.append(n)
 		return null)
-	_check(names.is_empty(), "no cvars register")
+	_check(names.is_empty() == not (weapon or sprint), "no cvars register without them")
 	var arsenal := Node.new()
 	feel.attach(arsenal)
 	feel.attach(null)

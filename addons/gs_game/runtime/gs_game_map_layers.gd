@@ -64,6 +64,8 @@ var _text_rev := -1
 var _seq := 0
 var _unacked: Dictionary = {}
 var _announced: _M = null
+## The revision asked for and not yet here, or -1.
+var _wanted := -1
 var _synced := false
 
 
@@ -471,6 +473,7 @@ func _on_server_known(_peer: int) -> void:
 		return
 	_pipe.clear()
 	_synced = false
+	_wanted = -1
 	var m := _M.new()
 	m.kind = _M.KIND_ASK
 	_send(0, m)
@@ -484,6 +487,8 @@ func _follow(m: GSGameMapLayerMessage) -> void:
 			_take_announced()
 		_M.KIND_DOC:
 			var body := _pipe.take(m)
+			if not body.is_empty():
+				_wanted = -1
 			if not body.is_empty() and _announced != null and m.map == _announced.map:
 				var text := GSWireDoc.decode_text(body, "map layer", layer.max_bytes)
 				if text.ok:
@@ -525,7 +530,11 @@ func _take_announced() -> void:
 		if GSHash.sha256_text(text) == a.hash:
 			_replace(a.map, text, a.seq)
 			return
+	# A join can announce twice (the flush, then the answer to the ask); the document already asked for is on its way.
+	if _wanted == a.seq:
+		return
 	_want()
+	_wanted = a.seq
 
 
 func _want() -> void:
