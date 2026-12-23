@@ -70,7 +70,8 @@ func _run() -> void:
 	host.latest_fn = func(id: String) -> String: return "" if id == "gamemann/nuke" else "1.0.0"
 	host.set_answer(GSGameMapPacks.ANSWER_NO)
 	var given: Array = []
-	GSGameMapPacks.follow(func(dir: String) -> void: given.append(dir), "maps")
+	var late := [0]
+	GSGameMapPacks.follow(func(dir: String) -> void: given.append(dir), "maps", func() -> void: late[0] += 1)
 	await get_tree().process_frame
 	await get_tree().process_frame
 
@@ -80,6 +81,7 @@ func _run() -> void:
 	var got: GSResult = await host.fetch_map(&"dust")
 	_check(got.ok and cloud.ensured == PackedStringArray(["gamemann/dust"]), "a map with its own pack fetches only that")
 	_check(given.size() == 1, "follow() gets the new folder: %d" % given.size())
+	_check(late[0] == 1, "and is told it arrived late")
 	got = await host.fetch_map(&"nuke")
 	_check(got.ok and cloud.ensured[-1] == "gamemann/demo-maps", "else the bulk pack")
 	got = await host.fetch_map(&"nope")

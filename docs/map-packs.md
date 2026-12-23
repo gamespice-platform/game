@@ -15,7 +15,7 @@ maps/packs=PackedStringArray("gamemann/zombie-zone-maps")
 2. Read the folders through `GSGameMapPacks.follow`, which also calls again when more are downloaded:
 
 ```gdscript
-GSGameMapPacks.follow(func(dir: String) -> void: catalogue.add_directory(dir), "maps")
+GSGameMapPacks.follow(catalogue.add_directory, "maps", _maps_arrived)  # reload the rotation, lay out if nothing is
 ```
 
 3. Link gs-cloud. `GSGameClient` does the rest.

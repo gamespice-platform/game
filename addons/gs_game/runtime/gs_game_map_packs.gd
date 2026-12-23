@@ -88,22 +88,26 @@ static func wire(client: GSGameClient) -> Node:
 
 
 ## Calls [param add] with `<pack>/<subdir>` of every mounted map pack that has it, now and as more are mounted. Each
-## folder is given once. Works the same under the shell's solo session. Does nothing with no host.
-static func follow(add: Callable, subdir: String) -> void:
+## folder is given once. [param on_more] is called after folders that arrive later, once the game has built its world:
+## reload the rotation there, and lay out a map if none could be. Works the same under the shell's solo session. Does nothing with no host.
+static func follow(add: Callable, subdir: String, on_more: Callable = Callable()) -> void:
 	var host: Object = GSRegistry.get_service(SERVICE)
 	if host == null or not host.has_method(&"map_dirs"):
 		return
 	var given := {}
-	var offer := func() -> void:
+	var offer := func(late: bool) -> void:
 		if not is_instance_valid(host) or not add.is_valid():
 			return
+		var before := given.size()
 		for dir: String in host.call(&"map_dirs", subdir):
 			if not given.has(dir):
 				given[dir] = true
 				add.call(dir)
-	offer.call()
+		if late and given.size() > before and on_more.is_valid():
+			on_more.call()
+	offer.call(false)
 	if host.has_signal(&"maps_changed"):
-		host.connect(&"maps_changed", offer)
+		host.connect(&"maps_changed", offer.bind(true))
 
 
 ## `<owner>/<map>`, the one-map pack that stands in for [param bulk] ("" when that is no pack id).
