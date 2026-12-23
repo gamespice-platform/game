@@ -14,11 +14,34 @@ class StubSlide:
 				sliding.append(b)
 
 
+## A slide node that also takes one body at a time, as GameSpice Audio's does.
+class StubTrackSlide:
+	extends StubSlide
+	var asked: Dictionary = {}
+	func track(body: Node3D, sliding_of: Callable, _opts: Dictionary = {}) -> void:
+		if not asked.has(body):
+			asked[body] = sliding_of
+	func untrack(body: Node3D) -> void:
+		var _had := asked.erase(body)
+	func keep(bodies: Array, sliding_of: Callable) -> void:
+		for b: Node3D in bodies:
+			track(b, sliding_of.bind(b))
+		for b: Variant in asked.keys():
+			if not bodies.has(b):
+				var _had := asked.erase(b)
+
+
 class StubSlideState:
 	extends RefCounted
 	var on: bool = false
 	func is_sliding() -> bool:
 		return on
+
+
+class StubAlwaysSliding:
+	extends StubSlideState
+	func is_sliding() -> bool:
+		return true
 
 
 class StubController:
@@ -50,6 +73,34 @@ class StubSchema:
 	func add(def: Variant) -> StubSchema:
 		keys.append(def.key if def != null else &"?")
 		return self
+
+
+## Each body's question goes straight to its own state, a subclass's answer included, and follows a changed state.
+func _test_slide_direct(sounds: GDScript) -> void:
+	var slide := StubTrackSlide.new()
+	var node: Node = sounds.new()
+	node.slide = slide
+	node.controller_fn = func(n: Node) -> bool: return n is StubController
+	add_child(node)
+	var body := Node3D.new()
+	add_child(body)
+	var controller := StubController.new()
+	body.add_child(controller)
+	_check(node.start(), "it starts with a slide node that tracks single bodies")
+	await _frames(2)
+	var ask: Callable = slide.asked.get(body, Callable())
+	_check(ask.get_object() == controller.state and ask.call() == false, "the body's question is its state's own is_sliding")
+	controller.state = StubAlwaysSliding.new()
+	node.refresh()
+	await _frames(2)
+	ask = slide.asked.get(body, Callable())
+	_check(ask.get_object() == controller.state and ask.call() == true, "after refresh() a replaced state's override answers")
+	controller.queue_free()
+	await _frames(3)
+	_check(slide.asked.is_empty(), "a body whose controller left is no longer asked", str(slide.asked))
+	body.queue_free()
+	node.queue_free()
+	await _frames(2)
 
 
 func _test_slide_sounds() -> void:
@@ -107,6 +158,7 @@ func _test_slide_sounds() -> void:
 	await _frames(2)
 	link.free()
 	settings.free()
+	await _test_slide_direct(Sounds)
 	_done()
 
 

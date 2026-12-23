@@ -141,7 +141,7 @@ static func is_controller(node: Node) -> bool:
 	return false
 
 
-var _bodies: Array = []
+var _bodies: Array[Node3D] = []
 ## Whether the followed set may have changed since the last keep pass: a controller entered or is leaving the tree.
 ## Clear (and the slide and surf nodes the same), the frame skips the controller walk and the two keeps.
 var _followed_dirty := true
@@ -154,7 +154,7 @@ func _on_controller_leaving() -> void:
 
 
 ## The bodies being followed, one per live controller; the array is reused each call.
-func bodies() -> Array:
+func bodies() -> Array[Node3D]:
 	var out := _bodies
 	out.clear()
 	for id: int in _controllers.keys():
@@ -169,12 +169,52 @@ func bodies() -> Array:
 	return out
 
 
+## Followed body to its controller's movement state, resolved once per change of the followed set and held so a direct callable to one stays valid.
+var _states: Dictionary[Node3D, Object] = {}
+var _spare_states: Dictionary[Node3D, Object] = {}
+
+
 func _sliding(body: Node3D) -> bool:
+	var state: Object = _states.get(body)
+	return state != null and bool(state.call(&"is_sliding"))  # perf-lint: allow dynamic_call GSFpsState is not named here
+
+
+## The state behind [param body]'s first controller, or null when it cannot say whether it slides.
+func _state_of(body: Node3D) -> Object:
 	for child in body.get_children():
 		if _controllers.has(child.get_instance_id()):
-			var state: Variant = child.get("state")
-			return state != null and state.has_method(&"is_sliding") and bool(state.call(&"is_sliding"))
-	return false
+			var state: Object = child.get(&"state") as Object  # perf-lint: allow dynamic_call only when the followed set changes
+			return state if state != null and state.has_method(&"is_sliding") else null  # perf-lint: allow dynamic_call the same
+	return null
+
+
+## Resolves the bodies again on the next frame: for a host that gives a controller another `state` after it entered the tree.
+func refresh() -> void:
+	_followed_dirty = true
+
+
+## Hands each body's own `is_sliding` to the slide node, so the per-tick question is one call and no child walk. A body
+## already followed with another state is followed anew. The old states stay held until the new callables are in place.
+func _bind_states(followed: Array[Node3D]) -> void:
+	var states := _spare_states
+	states.clear()
+	var direct := slide.has_method(&"track") and slide.has_method(&"untrack")
+	for body: Node3D in followed:
+		var state := _state_of(body)
+		if state == null:
+			continue
+		states[body] = state
+		if not direct:
+			continue
+		if _states.get(body) != state:
+			slide.call(&"untrack", body)  # perf-lint: allow dynamic_call only when the followed set changes
+		slide.call(&"track", body, Callable(state, &"is_sliding"))  # perf-lint: allow dynamic_call the same
+	if direct:
+		for body: Variant in _states:
+			if is_instance_valid(body) and not states.has(body):
+				slide.call(&"untrack", body)  # perf-lint: allow dynamic_call the same
+	_spare_states = _states
+	_states = states
 
 
 func _process(_delta: float) -> void:
@@ -189,6 +229,7 @@ func _process(_delta: float) -> void:
 	_kept_slide = slide
 	_kept_surf = surf
 	var followed := bodies()
+	_bind_states(followed)
 	slide.call(&"keep", followed, _sliding)
 	if surf != null:
 		surf.call(&"keep_surfers", followed)
