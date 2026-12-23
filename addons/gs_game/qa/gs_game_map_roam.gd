@@ -162,7 +162,12 @@ func _roam(id: String, plan_of: String = "") -> bool:
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var replay: Dictionary = _read_plan(plan_of) if plan_of != "" else {}
-	var loaded: Dictionary = await (_load_original(plan_of, holder) if plan_of != "" else _load_map(id, holder))
+	# Not `await (a if x else b)`: a ternary of two coroutines returns nothing to await.
+	var loaded: Dictionary = {}
+	if plan_of != "":
+		loaded = await _load_original(plan_of, holder)
+	else:
+		loaded = await _load_map(id, holder)
 	if loaded.is_empty():
 		if plan_of == "":
 			push_error("map_roam: no map %s" % id)
