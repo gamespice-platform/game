@@ -120,9 +120,13 @@ static func build_roster(m: GSGameModule) -> void:
 	roster.follow(m.services)
 	m._follow_avatar_loadouts()
 	# Any GameSpice Loadout manager the game built gets the site store's entitlements; idempotent per manager.
-	roster.seated.connect(func(_s: GSClientSession) -> void:
+	var weak := weakref(m)  # a manager can outlive the module
+	var site_key := func(storage_key: String) -> String:
+		var live: GSGameModule = weak.get_ref()
+		return storage_key if live == null or live.roster == null else _site_key_of(live, storage_key)
+	roster.seated.connect(func(s: GSClientSession) -> void:
 		if m.is_inside_tree():
-			GSGameStoreEntitlements.attach_tree(m.get_tree().root))
+			GSGameStoreEntitlements.attach_tree(m.get_tree().root, site_key, GSGameStoreEntitlements.issued_key(s)))
 	var feed := GSGameStatsFeed.new()
 	m.stats_feed = feed
 	feed.map_fn = func() -> String: return m._reported_map
@@ -134,6 +138,15 @@ static func build_roster(m: GSGameModule) -> void:
 
 	if m.server != null:
 		m.server.client_disconnected.connect(roster.on_client_disconnected)
+
+
+static func _site_key_of(m: GSGameModule, storage_key: String) -> String:
+	var sessions: Array = []
+	for userid: int in m.roster.joined:
+		var session: GSClientSession = m.roster.session_of(userid)
+		if session != null:
+			sessions.append(session)
+	return GSGameStoreEntitlements.site_key_among(storage_key, sessions, Callable(m.stats_feed, &"key_for") if m.stats_feed != null else Callable())
 
 
 ## Builds the block rules when the game has a `body_rules`; null in the result when off.

@@ -166,6 +166,35 @@ func _test_store_entitlements_absent() -> void:
 	_check(GSGameStoreEntitlements.attach_tree(plain) == 0, "an empty tree attaches nothing")
 	plain.free()
 	_done()
+	_test_store_site_key()
+
+
+func _store_session(userid: int, scoped_key: String) -> GSClientSession:
+	var s := GSClientSession.new()
+	s.userid = userid
+	if scoped_key != "":
+		var who := StoreIdentity.new()
+		who.claims = {"scoped_key": scoped_key}
+		s.identity = who
+	return s
+
+
+class StoreIdentity:
+	extends RefCounted
+	var claims: Dictionary = {}
+
+
+func _test_store_site_key() -> void:
+	_section("store entitlements: the site is asked for the player it knows, not for the game's storage key")
+	var sessions := [_store_session(3, "sk-ann"), _store_session(4, ""), _store_session(12, "sk-bob")]
+	var feed := func(s: GSClientSession) -> StringName: return StringName("profile-%d" % s.userid)
+	var of := func(key: String) -> String: return GSGameStoreEntitlements.site_key_among(key, sessions, feed)
+	_check(of.call("hungry-00000003") == "sk-ann" and of.call("g2g-player-00000012") == "sk-bob", "a zero-padded userid key names its seat")
+	_check(of.call("ph-hunter-u3") == "sk-ann" and of.call("ph-hunter-u12") == "sk-bob", "so does a u<userid> key")
+	_check(of.call("profile-12") == "sk-bob" and of.call("sk-ann") == "sk-ann", "a stats key and an issued key name theirs")
+	_check(of.call("pg-player-00000004") == "" and of.call("profile-4") == "", "a guest has no site key, so the site is not asked")
+	_check(of.call("pg-player-00000099") == "pg-player-00000099" and of.call("map-3") == "map-3" and of.call("") == "", "a key that names nobody seated is not given to somebody else")
+	_done()
 
 
 class StoreClient:
