@@ -30,6 +30,11 @@ func forget(peer_id: int) -> void:
 	var _o := _on.erase(peer_id)
 
 
+## The scene of [param id] was freed: the next figure that needs it asks for it at once.
+func refetch(id: String) -> void:
+	var _t := _tried.erase(id)
+
+
 ## Dresses [param figure] with its peer's model from [param scenes] (content id -> Node3D, kept by the caller),
 ## or asks [param fetch] for it. True when nothing is left to do for this figure.
 func wear(peer_id: int, figure: Object, scenes: Dictionary, fetch: Callable) -> bool:

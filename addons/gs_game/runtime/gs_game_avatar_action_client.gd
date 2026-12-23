@@ -35,8 +35,9 @@ var actions_fn: Callable = Callable()
 ## Seconds between looks at whether a figure has appeared, or been rebuilt, since its wearables were last hung.
 const WEAR_RETRY_SEC := 1.0
 
-## Uploaded clip scenes kept, at most this many; a hostile server cannot make it fetch thousands.
-const MAX_SCENES := 64
+## Uploaded clip and avatar scenes kept in memory at once; past it the ones nobody present uses are freed first,
+## then clips nobody waits for (the file cache still has them). 0 keeps every one.
+var max_scenes := 64
 
 ## peer id -> session userid, as the server told; what the figure's bridge map is filled from.
 var userids: Dictionary = {}
@@ -232,6 +233,8 @@ func _on_peer(message: GSNetMessage) -> void:
 	var _u := userids.erase(m.actor)
 	var _q := _waiting.erase(m.actor)
 	models.forget(m.actor)
+	var _wo := _worn_on.erase(m.actor)
+	var _we := _wearers.erase(m.actor)
 	_learn(m.actor)
 
 
@@ -340,17 +343,53 @@ func _set_actions(rows: Dictionary) -> bool:
 
 
 ## Fetches an uploaded entry's clip once, in the background. False when it is kept, on its way,
-## or cannot be (no [member content_fn], the cap reached).
+## or cannot be (no [member content_fn], or [member max_scenes] all in use).
 func fetch_clip(entry: Dictionary) -> bool:
 	var id := String(entry.get("id", ""))
 	if id == "" or _scenes.has(id) or _fetching.has(id) or not content_fn.is_valid():
 		return false
-	if _scenes.size() + _fetching.size() >= MAX_SCENES:
+	if not _make_room(id):
 		GSLog.debug(CHANNEL, "clip cap reached", {"id": id})
 		return false
 	_fetching[id] = true
 	_fetch_clip(entry)
 	return true
+
+
+## Whether [param id] may be fetched under [member max_scenes], freeing kept scenes when it is reached.
+func _make_room(id: String) -> bool:
+	if max_scenes <= 0 or _scenes.size() + _fetching.size() < max_scenes:
+		return true
+	if id.begins_with("wearable/"):
+		return _fetching.size() < max_scenes  # its scene is not kept
+	var waited := {}
+	for asked: Array in _waiting.values():
+		waited[asked[0]] = true
+	var used := waited.duplicate()
+	used.merge(_own)
+	for worn_id: String in models.ids.values():
+		used[worn_id] = true
+	for entries: Array in loadouts.values():
+		for e: Dictionary in entries:
+			used[e["id"]] = true
+	for kept: String in _scenes.keys():
+		if not used.has(kept):
+			_drop_scene(kept)
+	# All in use: a clip somebody plays now, or an avatar, goes before one that is only equipped.
+	if id.begins_with("avatar/") or waited.has(id):
+		for kept: String in _scenes.keys():
+			if _scenes.size() + _fetching.size() < max_scenes:
+				break
+			if not kept.begins_with("avatar/") and not waited.has(kept):
+				_drop_scene(kept)
+	return _scenes.size() + _fetching.size() < max_scenes
+
+
+## Figures hold their own copies, so a kept scene can go at any time.
+func _drop_scene(id: String) -> void:
+	(_scenes[id] as Node).free()
+	var _s := _scenes.erase(id)
+	models.refetch(id)
 
 
 func _fetch_clip(entry: Dictionary) -> void:

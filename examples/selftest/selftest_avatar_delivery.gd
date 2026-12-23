@@ -176,6 +176,7 @@ func _test_avatar_models() -> void:
 	_check(not forged.validate().ok, "nor can a server name a file")
 
 	await _models_on_a_client(client_net)
+	await _scenes_make_room(client_net)
 	await _model_asked_by_id()
 	lo.free()
 	server.free()
@@ -230,6 +231,40 @@ func _models_on_a_client(net: GSNetManager) -> void:
 	m.id = ""
 	net.messages.dispatch(m)
 	_check(next.cleared == 2 and client.models.ids.is_empty(), "taking it off gives the stock figure back")
+	client.free()
+	input.free()
+
+
+## A full client frees what nobody present uses, so a long match keeps drawing new clips and avatars.
+func _scenes_make_room(net: GSNetManager) -> void:
+	var client := GSGameAvatarActionClient.new()
+	add_child(client)
+	client.max_scenes = 2
+	client.content_fn = func(_entry: Dictionary) -> GSResult:
+		await get_tree().process_frame
+		return GSResult.success(Node3D.new())
+	var input := FakeModelInput.new()
+	add_child(input)
+	client.attach(net, input, func(_peer: int) -> Object: return null)
+	client.loadouts[5] = [{"id": "action/1/1", "clip": "a", "loop": false}, {"id": "action/2/1", "clip": "a", "loop": false}]
+	for id: String in ["action/1/1", "action/2/1"]:
+		var _f := client.fetch_clip({"id": id})
+	for i in 3:
+		await get_tree().process_frame
+	_check(not client.fetch_clip({"id": "action/3/1"}) and client.has_clip("action/1/1") and client.has_clip("action/2/1"),
+		"a clip that is only equipped does not push out one in use")
+	_check(client.fetch_clip({"id": "wearable/9/1"}), "a wearable, whose scene is not kept, is still fetched")
+	for i in 3:
+		await get_tree().process_frame
+	_check(client.fetch_clip({"id": "avatar/5/1"}), "an avatar to draw takes a clip's place")
+	for i in 3:
+		await get_tree().process_frame
+	client.models.told(5, "avatar/5/1")
+	client.loadouts.clear()
+	_check(client.fetch_clip({"id": "action/3/1"}) and client.has_clip("avatar/5/1") and client._scenes.size() == 1,
+		"once a player left, their clips are freed and a worn avatar stays", str(client._scenes.keys()))
+	for i in 3:
+		await get_tree().process_frame
 	client.free()
 	input.free()
 
