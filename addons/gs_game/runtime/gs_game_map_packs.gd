@@ -432,7 +432,7 @@ func _build_page(body: VBoxContainer) -> void:
 	for row: Dictionary in available:
 		var button := Button.new()
 		var id := StringName(str(row["id"]))
-		var have := _has_map(String(id)) or map_keys.any(func(key: String) -> bool: return key.begins_with(str(row["pack"]) + "@"))
+		var have := _has_map(String(id)) or Array(map_keys).any(func(key: String) -> bool: return key.begins_with(str(row["pack"]) + "@"))
 		button.text = "%s (downloaded)" % row["name"] if have else "Download %s" % row["name"]
 		button.disabled = have
 		button.pressed.connect(func() -> void:
