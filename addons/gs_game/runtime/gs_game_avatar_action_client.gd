@@ -110,7 +110,10 @@ func connect_net(p_net: GSNetManager) -> void:
 	if _online and net.messages.type_names().has(String(GSGameAvatarLoadoutAsk.NAME)):
 		_ask_tries = 5
 		_ask_gap = 1.0
-		_ask()
+		_ask_wait = 0.0
+		# A send seals the registry, and the types a game registers after these would be refused: wait for the seal.
+		if net.messages.is_sealed():
+			_ask()
 
 
 ## Puts the actions the player equipped on the site on the keys, now and at each sign-in, read with
@@ -173,7 +176,7 @@ func _live_net() -> GSNetManager:
 
 
 func _process(delta: float) -> void:
-	if _ask_tries > 0 and _live_net() != null:
+	if _ask_tries > 0 and _live_net() != null and net.messages.is_sealed():
 		_ask_wait -= delta
 		if _ask_wait <= 0.0:
 			_ask()

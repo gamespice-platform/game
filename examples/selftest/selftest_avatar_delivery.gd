@@ -356,3 +356,21 @@ func _loop_waits_for_figure(client: GSGameAvatarActionClient, figures: Dictionar
 	figures[11].action = &"dance"
 	client._play(11, "dance", true, 5.0)
 	_check(figures[11].played.size() == 1, "one told again while it plays is not restarted")
+
+
+## A game registers its other types after the avatar ones: the first ask may not seal the registry before them.
+func _ask_leaves_registry_open(client: GSGameAvatarActionClient) -> void:
+	var net := GSNetManager.new()
+	net.is_server = false
+	net.local_peer_id = 5
+	net.config_file = ""
+	var _s := net.setup()
+	var _r := GSGameAvatarActionMessage.register(net)
+	client.connect_net(net)
+	client._process(0.1)
+	var later := GSGameWorkbenchMessage.register(net)
+	_check(later.ok and client._ask_tries == 5, "a type registered after the avatar actions is not refused", str(later.error))
+	net.messages.seal()
+	client._process(0.1)
+	_check(client._ask_tries == 4, "and the ask goes out once the registry is sealed", str(client._ask_tries))
+	net.free()

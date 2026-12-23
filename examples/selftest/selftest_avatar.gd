@@ -321,6 +321,7 @@ func _freed_net() -> void:
 	add_child(next)
 	client.connect_net(next)
 	_check(client._online and client._ask_tries > 0, "and the next manager is taken up")
+	_ask_leaves_registry_open(client)
 	client.queue_free()
 	input.queue_free()
 	next.queue_free()
