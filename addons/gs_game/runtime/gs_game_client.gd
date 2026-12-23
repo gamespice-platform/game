@@ -735,7 +735,7 @@ func avatar_server() -> int:
 	return GSGameClientAvatars.server(self)
 
 
-## Wires the avatar actions (emote `,`, pose `.`, gesture `/`) to the figures: a press plays on [param figure_fn] (peer id -> figure) and is relayed through [param net] (null offline). Register [GSGameAvatarActionMessage] before the manager is sealed. Call after [method setup].
+## Wires the avatar actions (emote `,`, pose `'`, gesture `/`) to the figures: a press plays on [param figure_fn] (peer id -> figure) and is relayed through [param net] (null offline). Register [GSGameAvatarActionMessage] before the manager is sealed. Call after [method setup].
 func add_avatar_actions(net: GSNetManager, figure_fn: Callable, backbone_actions: Variant = null) -> GSResult:
 	return GSGameClientAvatars.add_actions(self, net, figure_fn, backbone_actions)
 
