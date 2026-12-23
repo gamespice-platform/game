@@ -11,6 +11,7 @@
 #   --fps N          default 60                         --size WxH    window and first-person view, default 960x540
 #   --sheet-rate N   sheet cells per second of clip, default 15; --cell PX cell width, default 240; --cols N, default 8
 #   --keep REGEX     more log lines to keep besides VISUALQA lines and errors      --timeout S  default 3300 (0 = none)
+# Exit 77: the project's import could not be completed (gs_game_import_ready.py), and nothing was rendered.
 # Everything after -- goes to the capture script; --out, --fps and --clip-dir there override the ones above (--clips there
 # is the capture's clip-name filter).
 # Frames: <out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg (a fp_<clip> folder name also works). Output per clip:
@@ -77,9 +78,17 @@ if [[ -f $cache ]]; then
     grep -q "\"class\": &\"$cn\"\|\"class\": \"$cn\"" "$cache" || { stale=$cn; break; }
   done < <(grep -RhoE --include='*.gd' '^class_name [A-Za-z0-9_]+' -- addons 2> /dev/null | awk '{print $2}' | sort -u)
 fi
+force=()
 if [[ ! -f $cache ]] || [[ -n $stale ]] || [[ -n $(find -L addons -name '*.gd' -newer "$cache" -print -quit 2> /dev/null) ]]; then
-  "${run[@]}" "${GODOT:-godot}" --headless --path . --import > /dev/null 2>&1 \
-    || echo "gs_game_visual_qa_shot.sh: the import of a fresh checkout failed; the capture may not resolve class names" >&2
+  force=(--force)
+fi
+# The cache exists long before an import is finished, so an import cut short passes the test above and films a match with no
+# weapon models: every output must exist, or nothing is rendered (exit 77).
+irc=0
+python3 -I addons/gs_game/tools/gs_game_import_ready.py --godot "${GODOT:-godot}" --timeout "$limit" "${force[@]}" || irc=$?
+if ((irc != 0)); then
+  echo "gs_game_visual_qa_shot.sh: ERROR: nothing was captured, the project's import is not complete (above)" >&2
+  exit "$irc"
 fi
 # --keep is matched as ERE, but the games' real_match_shot.sh write grep's basic \| for "or": read it as the alternation they mean.
 keep=${keep//\\|/|}

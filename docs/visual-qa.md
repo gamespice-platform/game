@@ -70,6 +70,12 @@ sudo -u gamedev bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/visu
 
 Add `screenshots/` to `.gitignore` if it is not there.
 
+## A complete import first
+
+The shot tool renders only a project whose import is complete. Godot writes its class cache long before the last output, so an import that was cut short looks finished, and the capture then films a match with no weapon models. `gs_game_import_ready.py` therefore checks that every output named by an `*.import` file exists. If some are missing, it hard-links those another copy of the same game on the box already has (same source md5, import settings and output md5), then runs the import until none is missing. The copy keeps its `.godot/`, so the next capture starts at once.
+
+If the import cannot be completed, nothing is rendered: the tool names the first missing files and exits 77, and `gs_game_real_match.sh` stops there without running a gate or a judge. Run it again to resume. `python3 addons/gs_game/tools/gs_game_import_ready.py --check` in a project folder only counts.
+
 ## The capture scene contract
 
 `GSGameVisualQaCapture` builds on the first frame (`_initialize` runs before the tree is ready), then for each (item, clip) after `--only` and `--clips`: `watch_cameras` (the three views count as cameras for gs-player-char's figure level of detail, `GSHumanoidFrames.watchers`, so a figure only the behind or opponent view sees is not stepped as off-screen and caught up at a multiplied turn cap; a no-op without gs-player-char), `_stage`, `_warmup_frames` frames, one staged draw so the outside views have caught up, then `round(_seconds * fps)` frames. Each frame: `_drive(item, clip, t, frame)`, then just before the draw `_before_draw`, `_place_first_person` and the outside cameras' `place` at the subject's feet and yaw, a `GSClipMetrics` pose sample of `_skeleton` and the T-pose count; after the draw all three views are saved to `<out>/<item>/_frames/<clip>/{f,t,o}_NNN.jpg`. Then one line per clip:

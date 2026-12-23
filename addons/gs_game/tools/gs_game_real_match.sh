@@ -18,7 +18,7 @@
 #        [--local-packs DIR] [--soak N] [--soak-seed N] [--burst-clips c,c|none] [--burst-count N] [--burst-frames N] [--burst-fps N]
 #        [--no-capture] [--no-judge] [--review KEY]
 # --local-packs DIR is copied to ./local_packs (gitignored, so the GPU box's sync carries it); the game's capture mounts each <id>/.
-# Exit: 0 every capture clean and every verdict production ready, 1 otherwise.
+# Exit: 0 every capture clean and every verdict production ready, 77 nothing captured because the project's import is incomplete, 1 otherwise.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/real_match.conf ]] && source tools/real_match.conf
@@ -54,7 +54,14 @@ fi
 [[ $bursts == none ]] && bursts=
 cap+=("--burst-clips=$bursts")
 if ((capture)); then
-  bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/real_match_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=1
+  bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/real_match_shot.sh --out "$out" --fresh all --no-report -- "${cap[@]}" || rc=$?
+  # 77: the box refused to render on an incomplete import (gs_game_import_ready.py). No frame exists, so no gate or judge runs.
+  if ((rc == 77)); then
+    grep '^gs_game_import_ready.py: ' "$out/capture.log" >&2 || true
+    echo "real_match.sh: REFUSED: no frames were captured, the project's import on the box is incomplete; run again to resume it" >&2
+    exit 77
+  fi
+  ((rc == 0)) || rc=1
 fi
 log=$out/capture.log
 if [[ ${REAL_MATCH_HUD:-0} == 1 ]]; then
