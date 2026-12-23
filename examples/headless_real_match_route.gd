@@ -161,7 +161,11 @@ func _navmesh() -> void:
 	var region := NavigationServer3D.region_create()
 	NavigationServer3D.region_set_navigation_mesh(region, nm)
 	NavigationServer3D.region_set_map(region, map)
-	await _frames(4)
+	# The map syncs off the main thread, so wait until it answers a query, not for a number of frames.
+	for i in 600:
+		if NavigationServer3D.map_get_iteration_id(map) > 0 and not NavigationServer3D.map_get_path(map, Vector3.ZERO, Vector3(5, 0, 5), true).is_empty():
+			break
+		await _frames(1)
 	var me := Node3D.new()
 	add_child(me)
 	var r: RefCounted = Route.new(11)
