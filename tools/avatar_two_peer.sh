@@ -2,6 +2,7 @@
 # Avatar loadouts over real ENet: a fake backbone, a dedicated server and two headless clients,
 # each its own process. Exit 0 only when both clients pass and nothing wrote a script error.
 #   heavy -- tools/avatar_two_peer.sh
+# gpu-offload: ok
 set -u
 cd "$(dirname "$0")/.." || exit 2
 LOG=.godot/test-logs/avatar_two_peer
@@ -9,6 +10,14 @@ mkdir -p "$LOG"
 PORT=$((24000 + RANDOM % 4000))
 BB=$((PORT + 1))
 SCENE=res://examples/avatar_two_peer.tscn
+
+# A fresh worktree or a box copy has no class cache (or a stale one): every role would then fail to
+# parse and idle out its timeout. Not a *.log, so the script-error scan below reads only the run.
+if ! timeout 600 godot --headless --path . --import > "$LOG/import.txt" 2>&1; then
+    echo "two-peer: import failed"
+    tail -20 "$LOG/import.txt"
+    exit 1
+fi
 
 python3 -I - "$BB" > "$LOG/backbone.log" 2>&1 <<'PY' &
 import json, sys
