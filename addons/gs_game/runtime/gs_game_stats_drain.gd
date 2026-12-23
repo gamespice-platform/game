@@ -6,14 +6,13 @@ extends Node
 const CHANNEL := "game.stats"
 const NODE_NAME := "StatsDrain"
 const CLIENT_SERVICE := &"gs_backbone_client"
-const ACHIEVEMENTS_SERVICE := &"gs_achievements"
 ## Seconds a quit waits at most; a site that does not answer must not hold the restart.
 const DEADLINE := 6.0
 
 ## Runs the switch again as it stands now.
 var reapply: Callable = Callable()
-## func() -> Object: the stats tracker in use, or null.
-var find_tracker: Callable = Callable()
+## func() -> Array: the stats tracker and the achievement tracker in use, each or null.
+var find_trackers: Callable = Callable()
 var deadline := DEADLINE
 
 var _server: Object = null
@@ -21,7 +20,7 @@ var _open := 0
 
 
 ## Puts the drain under [param module], or updates the one it has. Null without a server.
-static func attach(module: Node, server: Object, p_reapply: Callable, p_find_tracker: Callable) -> Node:
+static func attach(module: Node, server: Object, p_reapply: Callable, p_find_trackers: Callable) -> Node:
 	if module == null or server == null:
 		return null
 	var held := module.get_node_or_null(NODE_NAME)
@@ -31,7 +30,7 @@ static func attach(module: Node, server: Object, p_reapply: Callable, p_find_tra
 		held.set(&"_server", server)
 		module.add_child(held)
 	held.set(&"reapply", p_reapply)
-	held.set(&"find_tracker", p_find_tracker)
+	held.set(&"find_trackers", p_find_trackers)
 	return held
 
 
@@ -52,12 +51,13 @@ func _exit_tree() -> void:
 
 ## Files everything still held, all at once, and returns when it is done or [member deadline] passed.
 func drain() -> void:
-	var tracker: Object = find_tracker.call() if find_tracker.is_valid() else null
+	var found: Array = find_trackers.call() if find_trackers.is_valid() else [null, null]
+	var tracker: Object = found[0]
 	var boards: Node = (tracker as Node).get_node_or_null("Boards") if tracker is Node else null
 	var module := get_parent()
 	_start(tracker, &"flush")
 	_start(boards, &"drain")
-	_start(GSRegistry.get_service(ACHIEVEMENTS_SERVICE), &"drain")
+	_start(found[1], &"drain")
 	_file_points(module.get(&"points") if module != null and "points" in module else null)
 
 	var until := Time.get_ticks_msec() + int(deadline * 1000.0)

@@ -83,6 +83,27 @@ func _test_stats_report() -> void:
 	_done()
 
 
+## A game's progress node: both trackers, neither registered.
+class _Progress extends Node:
+	var stats := Node.new()
+	var achievements := Node.new()
+	func _init() -> void:
+		add_child(stats)
+		add_child(achievements)
+	func set_reporting(_on: bool) -> GSResult:
+		return GSResult.success(true)
+
+
+func _test_stats_holders() -> void:
+	_section("the switch and the quit find a game's own trackers, registered or not")
+	var report: GDScript = load("res://addons/gs_game/runtime/gs_game_stats_report.gd")
+	var progress := _Progress.new()
+	_check(report.tracker_of(null, progress.set_reporting) == progress.stats, "the stats tracker comes from the progress node")
+	_check(report.achievements_of(null, progress.set_reporting) == progress.achievements, "and the achievement tracker beside it")
+	progress.free()
+	_done()
+
+
 class _SlowTracker extends Node:
 	signal answered
 	var flushed := 0
@@ -93,6 +114,7 @@ class _SlowTracker extends Node:
 
 
 func _test_stats_drain() -> void:
+	_test_stats_holders()
 	_section("a quit waits for unfiled numbers, but not for ever, and a late backbone client turns the report on")
 	var applied: Array[bool] = []
 	var tracker := _SlowTracker.new()
@@ -100,8 +122,8 @@ func _test_stats_drain() -> void:
 	var host := Node.new()
 	add_child(host)
 	var script: GDScript = load("res://addons/gs_game/runtime/gs_game_stats_drain.gd")
-	var node: Node = script.attach(host, _server, func() -> void: applied.append(true), func() -> Object: return tracker)
-	_check(script.attach(host, _server, node.get(&"reapply"), node.get(&"find_tracker")) == node, "a second bind keeps one drain")
+	var node: Node = script.attach(host, _server, func() -> void: applied.append(true), func() -> Array: return [tracker, null])
+	_check(script.attach(host, _server, node.get(&"reapply"), node.get(&"find_trackers")) == node, "a second bind keeps one drain")
 	var fn := Callable(node, &"drain")
 	if "drain_fns" in _server:
 		_check((_server.get(&"drain_fns") as Array).count(fn) == 1, "the server's quit waits for it")

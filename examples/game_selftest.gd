@@ -6,7 +6,7 @@ extends "selftest/selftest_client.gd"
 
 ## Every check this suite runs, the section guard's own included.
 ## A runtime error aborts a section after it announced itself, so the section counter alone misses lost checks. See docs/testing.md.
-const CHECKS := 756
+const CHECKS := 758
 ## Of those, the ones that need GameSpice User Avatar linked (a dev link, not a requirement).
 const USER_AVATAR_CHECKS := 6
 

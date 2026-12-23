@@ -35,6 +35,7 @@ static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedS
 		if m == null:
 			return
 		var res: GSResult = apply.call(on) if apply.is_valid() else apply_default(m, on)
+		_apply_achievements(achievements_of(m, apply), on and res.ok)
 		GSLog.info(CHANNEL, "stats reporting", {"on": on, "ok": res.ok})
 	var follow := func(changed_cv: GSConVar, new_value: String) -> void:
 		if busy[0]:
@@ -69,23 +70,39 @@ static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedS
 		var cv := primary_ref.get_ref() as GSConVar
 		if cv != null and cv.get_int() != 0:
 			run.call(true)
-	var find := func() -> Object: return tracker_of(module_ref.get_ref() as GSModule)
+	var find := func() -> Array: return [
+		tracker_of(module_ref.get_ref() as GSModule, apply), achievements_of(module_ref.get_ref() as GSModule, apply)]
 	var _drain := _DRAIN.attach(module, module.server, reapply, find)
 	return primary
 
 
-## The stats tracker [param module] feeds: its feed's, else the registered one. Null when there is none.
-static func tracker_of(module: GSModule) -> Object:
-	var tracker: Object = null
+## The stats tracker behind the switch: the `stats` of the progress object [param apply] belongs to, else the one [param module]'s feed
+## holds, else the registered one. Null when there is none.
+static func tracker_of(module: GSModule, apply: Callable = Callable()) -> Object:
+	var tracker := _held_by(apply.get_object() if apply.is_valid() else null, &"stats")
+	if tracker != null:
+		return tracker
 	if module is GSGameModule and (module as GSGameModule).stats_feed != null:
 		tracker = (module as GSGameModule).stats_feed.active_tracker()
 	return tracker if tracker != null else GSRegistry.get_service(GSGameStatsFeed.SERVICE)
 
 
+## The achievement tracker beside that stats tracker (a game's progress node holds both as `stats` and `achievements`, and most do not
+## register it), else the registered one. Null when there is none.
+static func achievements_of(module: GSModule, apply: Callable = Callable()) -> Object:
+	var stats := tracker_of(module, apply)
+	var beside := _held_by((stats as Node).get_parent() if stats is Node else null, &"achievements")
+	return beside if beside != null else GSRegistry.get_service(ACHIEVEMENTS_SERVICE)
+
+
+static func _held_by(holder: Object, field: StringName) -> Object:
+	var held: Variant = holder.get(field) if holder != null and field in holder else null
+	return held as Object if held is Object and is_instance_valid(held) else null
+
+
 ## Turns the backbone report on the module's tracker on or off. The reporter signs with the registered
 ## backbone client's own ticket, so nothing is configured here.
 static func apply_default(module: GSModule, on: bool) -> GSResult:
-	_apply_achievements(on)
 	var tracker := tracker_of(module)
 	if tracker == null or not tracker.has_method("flush") or tracker.get("reporter") == null:
 		return GSResult.fail(GSError.CODE_STATE, "There is no stats tracker.")
@@ -115,9 +132,8 @@ static func apply_default(module: GSModule, on: bool) -> GSResult:
 	return GSResult.success(true)
 
 
-## The registered achievement tracker follows the same switch, and only with a client to report through.
-static func _apply_achievements(on: bool) -> void:
-	var tracker: Object = GSRegistry.get_service(ACHIEVEMENTS_SERVICE)
+## The achievement tracker follows the same switch, and only with a client to report through.
+static func _apply_achievements(tracker: Object, on: bool) -> void:
 	if tracker == null or not ("report_to_backbone" in tracker):
 		return
 	var reporter: Variant = tracker.get("reporter")
