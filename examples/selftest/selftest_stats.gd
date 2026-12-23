@@ -83,6 +83,61 @@ func _test_stats_report() -> void:
 	_done()
 
 
+class _SlowTracker extends Node:
+	signal answered
+	var flushed := 0
+	func flush() -> GSResult:
+		flushed += 1
+		await answered
+		return GSResult.success(null)
+
+
+func _test_stats_drain() -> void:
+	_section("a quit waits for unfiled numbers, but not for ever, and a late backbone client turns the report on")
+	var applied: Array[bool] = []
+	var tracker := _SlowTracker.new()
+	add_child(tracker)
+	var host := Node.new()
+	add_child(host)
+	var script: GDScript = load("res://addons/gs_game/runtime/gs_game_stats_drain.gd")
+	var node: Node = script.attach(host, _server, func() -> void: applied.append(true), func() -> Object: return tracker)
+	_check(script.attach(host, _server, node.get(&"reapply"), node.get(&"find_tracker")) == node, "a second bind keeps one drain")
+	var fn := Callable(node, &"drain")
+	if "drain_fns" in _server:
+		_check((_server.get(&"drain_fns") as Array).count(fn) == 1, "the server's quit waits for it")
+	else:
+		_check(true, "this GameSpice Server has no drain to join")
+
+	var ended: Array[bool] = []
+	var wait := func() -> void:
+		await fn.call()
+		ended.append(true)
+	wait.call()
+	await get_tree().process_frame
+	_check(tracker.flushed == 1 and ended.is_empty(), "the quit is held while the tracker files")
+	tracker.answered.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(ended.size() == 1, "and goes on once it has")
+	node.set(&"deadline", 0.05)
+	await fn.call()
+	_check(tracker.flushed == 2, "a site that never answers holds it only to the deadline")
+
+	var client := Node.new()
+	add_child(client)
+	GSRegistry.register(&"gs_backbone_client", client)
+	await get_tree().process_frame
+	_check(applied.size() == 1, "a client registered after the module loaded applies the switch again", str(applied))
+	host.free()
+	if "drain_fns" in _server:
+		_check((_server.get(&"drain_fns") as Array).find(fn) == -1, "an unloaded module leaves nothing behind")
+	else:
+		_check(true, "nothing to leave behind")
+	client.free()
+	tracker.free()
+	_done()
+
+
 ## GameSpice Save's GSSaveCloud and its slots, as the cloud save calls them.
 class _FakeCloud extends Node:
 	signal answered

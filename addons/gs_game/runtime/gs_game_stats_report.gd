@@ -8,6 +8,7 @@ const CVAR := "stats_report"
 const TIMER_NAME := "StatsReportTimer"
 const ACHIEVEMENTS_SERVICE := &"gs_achievements"
 const _HANDLER := &"gs_stats_report_handler"
+const _DRAIN := preload("res://addons/gs_game/runtime/gs_game_stats_drain.gd")
 
 
 ## Registers `stats_report` (default 1; `stats_report 0` in a cfg opts out) on [param module], plus each name in [param legacy] as an alias that
@@ -62,18 +63,30 @@ static func bind(module: GSModule, apply: Callable = Callable(), legacy: PackedS
 	for cv: GSConVar in all:
 		on_at_boot = on_at_boot and cv.get_int() != 0
 	follow.call(null, "1" if on_at_boot else "0")
+
+	var primary_ref := refs[0]
+	var reapply := func() -> void:
+		var cv := primary_ref.get_ref() as GSConVar
+		if cv != null and cv.get_int() != 0:
+			run.call(true)
+	var find := func() -> Object: return tracker_of(module_ref.get_ref() as GSModule)
+	var _drain := _DRAIN.attach(module, module.server, reapply, find)
 	return primary
+
+
+## The stats tracker [param module] feeds: its feed's, else the registered one. Null when there is none.
+static func tracker_of(module: GSModule) -> Object:
+	var tracker: Object = null
+	if module is GSGameModule and (module as GSGameModule).stats_feed != null:
+		tracker = (module as GSGameModule).stats_feed.active_tracker()
+	return tracker if tracker != null else GSRegistry.get_service(GSGameStatsFeed.SERVICE)
 
 
 ## Turns the backbone report on the module's tracker on or off. The reporter signs with the registered
 ## backbone client's own ticket, so nothing is configured here.
 static func apply_default(module: GSModule, on: bool) -> GSResult:
 	_apply_achievements(on)
-	var tracker: Object = null
-	if module is GSGameModule and (module as GSGameModule).stats_feed != null:
-		tracker = (module as GSGameModule).stats_feed.active_tracker()
-	if tracker == null:
-		tracker = GSRegistry.get_service(GSGameStatsFeed.SERVICE)
+	var tracker := tracker_of(module)
 	if tracker == null or not tracker.has_method("flush") or tracker.get("reporter") == null:
 		return GSResult.fail(GSError.CODE_STATE, "There is no stats tracker.")
 
