@@ -43,8 +43,8 @@ Two real-match defects passed every LLM judge because a capture held one weapon 
 | Measure | Fails when | Limit (env, 0 = off) |
 | --- | --- | --- |
 | coverage | the view model and arms cover more of the view than the limit. On a GPU this is measured in pixels (the frame with the layer, without it, and with it again to mask flicker, with the tree paused); headless it is a 64x36 ray grid against the meshes and the skinned bones | 35% (`GS_ARMS_MAX_COVERAGE`), 50% aiming (`GS_ARMS_MAX_COVERAGE_ADS`) |
-| near plane | too much of the view is drawn within `GS_ARMS_NEAR_M` (0.08 m) of the eye | 5% (`GS_ARMS_MAX_NEAR`) |
-| drift | the layer's mesh scale, bone scale or bone reach moved from this weapon's first draw in the run, after dividing out the pull of any ancestor with `world_pull_share()` (a view model pulled out of a wall is scaled about the eye and keeps its pixels) | 15% (`GS_ARMS_MAX_DRIFT`) |
+| near plane | too much of the view is drawn within `GS_ARMS_NEAR_M` (0.08 m) of the eye. A rigid mesh counts here by its triangles, not its box (a gun's box can hold the eye while no part of it comes close) | 5% (`GS_ARMS_MAX_NEAR`) |
+| drift | the layer's mesh scale, bone scale or bone reach moved from this weapon's first draw in the run, after dividing out the hands' own lens (the X and Y scale `GSViewLens` gives a view model with `hands_fov` under the camera, which follows an aiming zoom) and the pull of any ancestor with `world_pull_share()` (a view model pulled out of a wall is scaled about the eye and keeps its pixels) | 15% (`GS_ARMS_MAX_DRIFT`) |
 | visible | the held weapon has no mesh on screen (not checked while aiming) | always on |
 
 Every measured frame prints `REALMATCH_ARMS {item, clip, frame, slot, weapon, how, stance, ads, coverage, geo_coverage, pixel_coverage, near, min_depth, drift, drift_key, visible, ok, why}`. A failing frame counts as a capture error, and its `why` names the slot, the weapon and the value, for example `slot 5 lmg: view model covers 52% of the view (max 35%)`. `GS_ARMS_PIXELS=0` skips the pixel pass.

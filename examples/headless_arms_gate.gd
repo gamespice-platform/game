@@ -35,6 +35,8 @@ func _ready() -> void:
 	_limits()
 	_coverage()
 	_drift()
+	_hollow()
+	_lensed()
 	_skinned()
 	_pixels()
 	_wording()
@@ -163,6 +165,89 @@ func _pulled() -> void:
 	dr = g.drift("revolver", ArmsGate.signature(_nodes()))
 	_check(float(dr[0]) > 0.25, "real growth on an unpulled model still drifts (%.2f)" % float(dr[0]))
 	_clear()
+
+
+# The scope bug: a gun whose box holds the eye while no triangle of it comes near read as 100% of the view at the near plane.
+func _hollow() -> void:
+	var g := ArmsGate.new()
+	_clear()
+	var around := _tris(PackedVector3Array([
+		Vector3(-0.3, -0.3, -0.5), Vector3(-0.1, -0.3, -0.5), Vector3(-0.3, -0.1, -0.5),
+		Vector3(0.3, 0.3, 0.2), Vector3(0.1, 0.3, 0.2), Vector3(0.3, 0.1, 0.2)]))
+	_check(around.get_aabb().has_point(Vector3.ZERO), "the hollow mesh's box holds the eye")
+	var geo := g.geometry(_cam, _nodes())
+	_check(float(geo.near) == 0.0 and float(geo.min_depth) >= 0.08, "a box holding the eye with no triangle near is clear of the near plane (%.3f, %.3f m)" % [float(geo.near), float(geo.min_depth)])
+	_clear()
+	# The same box, now with a face 6 cm in front of the eye.
+	_tris(PackedVector3Array([
+		Vector3(-0.2, -0.2, -0.06), Vector3(0.0, 0.2, -0.06), Vector3(0.2, -0.2, -0.06),
+		Vector3(0.3, 0.3, 0.2), Vector3(0.1, 0.3, 0.2), Vector3(0.3, 0.1, 0.2)]))
+	geo = g.geometry(_cam, _nodes())
+	_check(float(geo.near) > 0.05 and is_equal_approx(float(geo.min_depth), 0.06), "a triangle 6 cm from the eye still fails (%.3f, %.3f m)" % [float(geo.near), float(geo.min_depth)])
+	_clear()
+	# A face running from behind the eye to beyond it, just under the view: no projection, still measured.
+	_tris(PackedVector3Array([Vector3(-0.5, -0.03, 0.2), Vector3(0.0, -0.03, -0.4), Vector3(0.5, -0.03, 0.2)]))
+	geo = g.geometry(_cam, _nodes())
+	_check(float(geo.near) > 0.05, "a triangle reaching behind the eye is measured too (%.3f)" % float(geo.near))
+	_clear()
+
+
+func _tris(vertices: PackedVector3Array) -> MeshInstance3D:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	_hands.add_child(mi)
+	return mi
+
+
+# The aiming bug: the camera zooms and the view model's lens (X and Y only) follows it to keep the picture the same, which read as -21%.
+func _lensed() -> void:
+	var g := ArmsGate.new()
+	var script := GDScript.new()
+	script.source_code = "extends Node3D\nvar hands_fov := 51.0\n"
+	script.reload()
+	var model := Node3D.new()
+	model.set_script(script)
+	_cam.add_child(model)
+	model.rotation = Vector3(0.1, 0.3, 0.2)
+	var gun := _box(Vector3(0.08, 0.06, 0.2), Vector3(0.2, -0.2, -0.4), model)
+	gun.rotation = Vector3(0.4, -0.5, 0.0)
+	var sk := Skeleton3D.new()
+	model.add_child(sk)
+	sk.add_bone("forearm")
+	sk.add_bone("hand")
+	sk.set_bone_parent(1, 0)
+	sk.set_bone_rest(1, Transform3D(Basis(), Vector3(0.15, -0.1, -0.2)))
+	sk.reset_bone_poses()
+	var skinned := MeshInstance3D.new()
+	skinned.mesh = BoxMesh.new()
+	sk.add_child(skinned)
+	skinned.skin = Skin.new()
+	skinned.skeleton = NodePath("..")
+	var nodes: Array[Node3D] = [model]
+	var hip := _cam.fov
+	GSViewLens.apply(model, _cam, 51.0)
+	var first := ArmsGate.signature(nodes)
+	g.drift("carbine", first)
+	_cam.fov = 40.0
+	GSViewLens.apply(model, _cam, 51.0)
+	var aimed := ArmsGate.signature(nodes)
+	var dr: Array = g.drift("carbine", aimed)
+	_check(absf(float(dr[0])) < 0.01, "a zoomed camera and the lens following it: no drift (%.2f %s)" % [float(dr[0]), dr[1]])
+	_check(is_equal_approx(float(aimed.reach), float(first.reach)), "nor in the arm's reach (%.3f, %.3f)" % [float(first.reach), float(aimed.reach)])
+	model.scale *= 1.3
+	dr = g.drift("carbine", ArmsGate.signature(nodes))
+	_check(float(dr[0]) > 0.25, "a lensed model that grows still drifts (%.2f)" % float(dr[0]))
+	model.scale = Vector3(1.3, 1.3, 1.0)
+	dr = g.drift("carbine", ArmsGate.signature(nodes))
+	_check(float(dr[0]) > 0.15, "an X and Y scale that is not this camera's lens is not divided out (%.2f)" % float(dr[0]))
+	_cam.fov = hip
+	_cam.remove_child(model)
+	model.free()
 
 
 func _skinned() -> void:

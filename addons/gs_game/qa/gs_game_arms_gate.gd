@@ -11,6 +11,8 @@ const BONE_RADIUS := 0.035
 ## Size the two pixel frames are compared at, and the per-channel difference that counts a pixel as drawn by the layer.
 const PIXEL_GRID := Vector2i(192, 108)
 const PIXEL_DIFF := 0.1
+## How far a view model's X and Y scale may sit from the camera's own lens factor and still be that lens (a zoom a frame ahead of it).
+const LENS_MATCH := 0.02
 
 var max_coverage := 0.35
 ## Aiming down the sights brings the gun up the middle: its own, looser coverage limit.
@@ -20,6 +22,8 @@ var near_m := 0.08
 var max_drift := 0.15
 ## First settled signature per weapon id: what later draws of that weapon are held to.
 var _first: Dictionary = {}
+## Each mesh's triangles (three vertices each), read once.
+var _faces: Dictionary[Mesh, PackedVector3Array] = {}
 
 
 func _init() -> void:
@@ -73,7 +77,8 @@ static func _skeleton_of(mi: MeshInstance3D) -> Skeleton3D:
 
 ## The geometry measure: {coverage, near, min_depth, on_screen} of [param nodes] seen by [param cam]. Rays from a GRID over the view hit
 ## each rigid mesh's box (in its own space, so a rotated gun is not its world box) and each skinned figure's bones (capsules from parent to
-## child, radius BONE_RADIUS times the bone's world scale). on_screen: some box corner or bone sits in front of the eye inside the view.
+## child, radius BONE_RADIUS times the bone's world scale). Within near_m a box is not trusted (a gun's box can hold the eye while no part of
+## it comes close): there the depth is that of the mesh's triangles ([method _near_depths]). on_screen: some box corner or bone sits in front of the eye inside the view.
 func geometry(cam: Camera3D, nodes: Array[Node3D]) -> Dictionary:
 	var size := cam.get_viewport().get_visible_rect().size
 	var rigid: Array[MeshInstance3D] = []
@@ -107,19 +112,28 @@ func geometry(cam: Camera3D, nodes: Array[Node3D]) -> Dictionary:
 	var near := 0
 	var min_depth := INF
 	var forward := -eye.basis.z
+	# Rigid meshes whose box comes within near_m of the eye's plane, and per ray the nearest triangle of any of them there.
+	var close: Array[bool] = []
+	for mi in rigid:
+		close.append(_box_depth(eye, mi) < near_m)
+	var tris := _near_depths(cam, size, rigid, close)
 	for gy in GRID.y:
 		for gx in GRID.x:
 			var px := Vector2((gx + 0.5) * size.x / GRID.x, (gy + 0.5) * size.y / GRID.y)
 			var o := cam.project_ray_origin(px)
 			var d := cam.project_ray_normal(px)
 			var best := INF
-			for mi in rigid:
+			for i in rigid.size():
+				var mi := rigid[i]
 				var inv := mi.global_transform.affine_inverse()
 				var lo := inv * o
 				var ld := inv.basis * d
 				var hit: Variant = mi.get_aabb().intersects_ray(lo, ld)
 				if hit is Vector3:
-					best = minf(best, (mi.global_transform * (hit as Vector3) - o).dot(forward))
+					var depth := (mi.global_transform * (hit as Vector3) - o).dot(forward)
+					if close[i]:
+						depth = minf(maxf(depth, near_m), tris[gy * GRID.x + gx])
+					best = minf(best, depth)
 			for seg in bones:
 				var t := _ray_capsule(o, d, seg[0], seg[1], seg[2].x)
 				if t < INF:
@@ -131,6 +145,63 @@ func geometry(cam: Camera3D, nodes: Array[Node3D]) -> Dictionary:
 					near += 1
 	var n := float(GRID.x * GRID.y)
 	return {"coverage": hits / n, "near": near / n, "min_depth": min_depth if min_depth < INF else -1.0, "on_screen": on_screen}
+
+
+## The least depth of a box corner of [param mi] along the eye's forward axis (negative behind the eye).
+static func _box_depth(eye: Transform3D, mi: MeshInstance3D) -> float:
+	var box := mi.get_aabb()
+	var least := INF
+	for c in 8:
+		least = minf(least, (mi.global_transform * box.get_endpoint(c) - eye.origin).dot(-eye.basis.z))
+	return least
+
+
+## Per GRID ray (row by row), the depth of the nearest triangle closer than near_m among the [param rigid] meshes flagged [param close];
+## INF where there is none. Both faces count.
+func _near_depths(cam: Camera3D, size: Vector2, rigid: Array[MeshInstance3D], close: Array[bool]) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(GRID.x * GRID.y)
+	out.fill(INF)
+	var eye := cam.global_transform
+	var to_eye := eye.affine_inverse()
+	var rays := PackedVector3Array()
+	rays.resize(out.size())
+	for i in out.size():
+		var px := Vector2((i % GRID.x + 0.5) * size.x / GRID.x, (floori(i / float(GRID.x)) + 0.5) * size.y / GRID.y)
+		rays[i] = to_eye.basis * cam.project_ray_normal(px)
+	var cell := size / Vector2(GRID)
+	for m in rigid.size():
+		if not close[m]:
+			continue
+		var mesh := rigid[m].mesh
+		if not _faces.has(mesh):
+			_faces[mesh] = mesh.get_faces()
+		var faces := _faces[mesh]
+		var at := to_eye * rigid[m].global_transform
+		for t in range(0, faces.size() - 2, 3):
+			var a := at * faces[t]
+			var b := at * faces[t + 1]
+			var c := at * faces[t + 2]
+			# The camera looks down -Z: depth is -z.
+			var least := -maxf(a.z, maxf(b.z, c.z))
+			if least >= near_m or minf(a.z, minf(b.z, c.z)) >= 0.0:
+				continue
+			# The cells the triangle can cover; all of them when it reaches behind the eye and has no projection.
+			var from := Vector2i.ZERO
+			var to := GRID - Vector2i.ONE
+			if least > 0.001:
+				var pa := cam.unproject_position(eye * a)
+				var pb := cam.unproject_position(eye * b)
+				var pc := cam.unproject_position(eye * c)
+				from = Vector2i((pa.min(pb).min(pc) / cell - Vector2(0.5, 0.5)).ceil()).max(from)
+				to = Vector2i((pa.max(pb).max(pc) / cell - Vector2(0.5, 0.5)).floor()).min(to)
+			for gy in range(from.y, to.y + 1):
+				for gx in range(from.x, to.x + 1):
+					var i := gy * GRID.x + gx
+					var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3.ZERO, rays[i], a, b, c)
+					if hit is Vector3 and -(hit as Vector3).z < near_m:
+						out[i] = minf(out[i], -(hit as Vector3).z)
+	return out
 
 
 ## Whether any of [param list] has a box corner in front of the eye inside the view (the held weapon is drawn).
@@ -201,22 +272,24 @@ static func _differ(p: Color, q: Color) -> bool:
 ## The layer's size: the largest world scale of any mesh, the largest world scale of any bone, and the summed bone length (a figure whose
 ## bones grow without a scale reads as longer). Each is divided by the world pull of the nearest ancestor that reports one
 ## ([method pull_share]): a view model pulled out of a wall is scaled about the eye, which keeps every pixel where it was, so it is not drift.
+## Nor is the hands' own lens ([method unlens]), which follows a zooming camera for the same reason and is taken out first.
 static func signature(nodes: Array[Node3D]) -> Dictionary:
 	var mesh_scale := 0.0
 	for mi in meshes(nodes):
-		var s := mi.global_transform.basis.get_scale() / pull_share(mi)
+		var s := (unlens(mi) * mi.global_transform.basis).get_scale() / pull_share(mi)
 		mesh_scale = maxf(mesh_scale, (absf(s.x) + absf(s.y) + absf(s.z)) / 3.0)
 	var bone_scale := 0.0
 	var reach := 0.0
 	for sk in skeletons(nodes):
 		var share := pull_share(sk)
+		var flat := unlens(sk)
 		for b in sk.get_bone_count():
 			var pose := sk.get_bone_global_pose(b)
-			var s := (sk.global_transform.basis * pose.basis).get_scale() / share
+			var s := (flat * sk.global_transform.basis * pose.basis).get_scale() / share
 			bone_scale = maxf(bone_scale, (absf(s.x) + absf(s.y) + absf(s.z)) / 3.0)
 			var parent := sk.get_bone_parent(b)
 			if parent >= 0:
-				reach += (sk.global_transform * pose.origin).distance_to(sk.global_transform * sk.get_bone_global_pose(parent).origin) / share
+				reach += (flat * (sk.global_transform * pose.origin - sk.global_transform * sk.get_bone_global_pose(parent).origin)).length() / share
 	var out := {"mesh_scale": mesh_scale}
 	if bone_scale > 0.0:
 		out["bone_scale"] = bone_scale
@@ -234,6 +307,25 @@ static func pull_share(n: Node) -> float:
 			return share if share > 0.001 else 1.0
 		at = at.get_parent()
 	return 1.0
+
+
+## The basis that takes the hands' lens back out of [param n]'s world basis: the nearest ancestor (itself included) that hangs under a
+## Camera3D with a [code]hands_fov[/code] (duck-typed) and is scaled (k, k, 1) as [GSViewLens] scales it for that camera now. Identity
+## with none, and for any other scale: only the lens's own factor is divided out, so growth beside it still shows.
+static func unlens(n: Node) -> Basis:
+	var at := n
+	while at != null:
+		var cam := at.get_parent() as Camera3D
+		var model := at as Node3D
+		if cam != null and model != null and &"hands_fov" in model:
+			var k := GSViewLens.lens_scale(cam.fov, float(model.get(&"hands_fov")))
+			var s := model.scale
+			if not is_equal_approx(s.x, s.y) or absf(s.x / maxf(absf(s.z), 0.001) / k - 1.0) > LENS_MATCH:
+				break
+			var q := model.global_transform.basis
+			return q * Basis.from_scale(Vector3(s.z / s.x, s.z / s.y, 1.0)) * q.inverse()
+		at = at.get_parent()
+	return Basis.IDENTITY
 
 
 ## Relative drift of [param sig] from the first signature recorded under [param key] (recording it when new): the largest relative change
