@@ -332,6 +332,11 @@ func _test_map_content() -> void:
 	_check(GSGameContent.mount_of("me/course_a@1.0.0") == "res://gs_cloud/me/course_a/1.0.0",
 		"a key mounts where gs-cloud mounts it")
 
+	var old_root := "res://dot_cloud/me/course_old/1.0.0"
+	DirAccess.make_dir_recursive_absolute(old_root)
+	_check(GSGameContent.mount_of("me/course_old@1.0.0") == old_root, "a pack signed before the rename is found where it mounted")
+	GSPaths.remove_tree("res://dot_cloud")
+
 	# One pack "already mounted" on the disk; the others are not and there is no client.
 	var root := "res://gs_cloud/me/course_a/1.0.0/courses"
 	DirAccess.make_dir_recursive_absolute(root)

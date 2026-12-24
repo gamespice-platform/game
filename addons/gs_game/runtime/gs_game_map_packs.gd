@@ -360,7 +360,7 @@ func _add(id: String, version: String) -> void:
 		return
 	map_keys.append(key)
 	var cloud := _cloud()
-	map_roots.append(str(cloud.call(&"mount_prefix_for", StringName(id), version)))
+	map_roots.append(GSGameContent.mounted_root(str(cloud.call(&"mount_prefix_for", StringName(id), version))))
 	var cfg := _prefs()
 	var kept: PackedStringArray = cfg.get_value("kept", _game(), PackedStringArray())
 	for old in kept.duplicate():

@@ -5,6 +5,7 @@ extends Node
 ## --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot.
 ## --along NODE: and the same ring along that node's `points` (a road, a course), for games that start away from the map.
 ## `*` matches anything and `{map}` is the map's id: `--along "Route_*{map}"`.
+## --member NAME: the game is on the map when a node's NAME holds it, for a game that has the map before it draws it.
 ## Without --map: every map in game/start.json, each in a process of its own.
 ##   <scene> -- --packs [--maps ID,ID] [--jobs N] [--size 480x270]
 ## --packs: every published map the game has no picture of, downloaded and started the way the menu does. `--list` only names them.
@@ -171,8 +172,9 @@ func _run() -> void:
 	var _changed := get_tree().change_scene_to_file(str(ProjectSettings.get_setting("application/run/main_scene")))
 	var until := Time.get_ticks_msec() + int(LIMIT * 1000.0)
 	var settle := float(_argument(args, "--settle", "12"))
+	var member := _argument(args, "--member", "")
 	# A game may open on its default map and change to this one once it has it, so the camera alone says nothing.
-	while (get_viewport().get_camera_3d() == null or not _on_map(map)) and Time.get_ticks_msec() < until:
+	while (get_viewport().get_camera_3d() == null or not _on_map(map, member)) and Time.get_ticks_msec() < until:
 		await get_tree().create_timer(0.25, true, false, true).timeout
 	await get_tree().create_timer(settle, true, false, true).timeout
 	var main := get_viewport().get_camera_3d()
@@ -180,7 +182,7 @@ func _run() -> void:
 		print("not ok %s: no camera in %d s" % [map, int(LIMIT)])
 		get_tree().quit(1)
 		return
-	if not _on_map(map):
+	if not _on_map(map, member):
 		print("not ok %s: the game is on another map, nothing saved" % map)
 		get_tree().quit(1)
 		return
@@ -188,10 +190,11 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-## A picture of another map under this one's name is worse than none.
-func _on_map(map: String) -> bool:
+## A picture of another map under this one's name is worse than none. With [param member], only that member of a node counts.
+func _on_map(map: String, member: String) -> bool:
 	for node: Node in get_tree().root.find_children("*", "", true, false):
-		if node != self and not PROBE.places(node, map).is_empty():
+		var held := PROBE.places(node, map) if node != self else PackedStringArray()
+		if held.has(member) if member != "" else not held.is_empty():
 			return true
 	return false
 

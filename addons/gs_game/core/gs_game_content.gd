@@ -37,13 +37,25 @@ static func map_keys(server: Object, with_server_dependencies := true) -> Packed
 	return out
 
 
-## Where a pack key mounts: `res://gs_cloud/<id>/<version>`. gs-cloud's mount_prefix_for,
-## spelled out so this file does not need GameSpice Cloud to parse.
+## Where packs signed before the dot -> gs rename mount: the root is in the signed manifest, so it never changes.
+const LEGACY_MOUNT_ROOT := "res://dot_cloud/"  # pack-paths: host
+
+
+## Where a pack key mounts: `res://gs_cloud/<id>/<version>`, or the same path under [constant LEGACY_MOUNT_ROOT] when that is
+## where it is. gs-cloud's mount_prefix_for, spelled out so this file does not need GameSpice Cloud to parse.
 static func mount_of(key: String) -> String:
 	var at := key.rfind("@")
 	var id := key.substr(0, at) if at > 0 else key
 	var version := key.substr(at + 1) if at > 0 else ""
-	return "res://gs_cloud/%s/%s" % [id, version if version != "" else "0.0.0"]
+	return mounted_root("res://gs_cloud/%s/%s" % [id, version if version != "" else "0.0.0"])
+
+
+## [param prefix] (`res://gs_cloud/<id>/<version>`), or its twin under [constant LEGACY_MOUNT_ROOT] when only that one is mounted.
+static func mounted_root(prefix: String) -> String:
+	if DirAccess.dir_exists_absolute(prefix):
+		return prefix
+	var legacy := prefix.replace("res://gs_cloud/", LEGACY_MOUNT_ROOT)
+	return legacy if DirAccess.dir_exists_absolute(legacy) else prefix
 
 
 ## Fetches and mounts one pack by key. Succeeds at once when it is already mounted, and
@@ -88,6 +100,7 @@ static func map_dirs(server: Object, subdir: String, with_server_dependencies :=
 					"pack": key, "why": str(got.error),
 				})
 				continue
+			root = mount_of(key)
 
 		var dir := root.path_join(subdir) if subdir != "" else root
 

@@ -310,7 +310,21 @@ static func _number(v: Variant) -> float:
 	return str(v).to_float() if str(v).is_valid_float() else INF
 
 
+## The game's own scripts that do not compile: a game runs on without them, and may still show every option it was given.
+static func broken_scripts(folder: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	for file in ResourceLoader.list_directory(folder):
+		var path := folder.path_join(file)
+		if file.ends_with("/"):
+			out.append_array(broken_scripts(path.trim_suffix("/")))
+		elif file.ends_with(".gd") and ResourceLoader.load(path) == null:
+			var _added := out.append(path)
+	return out
+
+
 func _report() -> void:
+	for path in broken_scripts("res://game"):
+		_pending[path] = "does not compile"
 	for wanted: Array in [["map", _map], ["mode", _mode]]:
 		if str(wanted[1]) == "" or (wanted[0] == "mode" and not _mode_held):
 			continue
