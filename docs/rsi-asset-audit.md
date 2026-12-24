@@ -27,3 +27,9 @@ Each model is classified by the source's kind rules, then the kinds' `match` reg
 `--tier` judges texture size against that video setting; non-high tiers write `audit-<tier>.json`.
 
 A source may name an adapter in its config (`{"adapter": "fc-art", "addon": "..."}`) to load extra checks from `tools/rsi_adapters/<name>.py` (`context(source)` and `check(source, rec, glb, ctx, audit)`). The bundled `fc_art` adapter reads a pack's weapon art table to catch static magazines and primitive reload props.
+
+## Model budgets
+
+`tools/asset_budget.py` checks the avatars, character models, weapon world and view models that FC and ZZ ship: triangles, largest texture, bytes and LOD generation, against `tools/asset_budgets.json`. It needs no Nightly and reads the sibling checkouts (also from a worktree); `--godot DIR` or `--repo NAME=DIR` reads other trees, `--report` prints one row per file.
+
+A file over its kind's limit fails unless it has a ceiling, the size it had when the check was added. Do not add or raise a ceiling to pass; after shrinking a file run `--lower`. `fc-player-classes` is a fetched pack, so it is skipped when absent. Not covered: `game-zombie-zone/assets/props` and map packs.

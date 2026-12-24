@@ -1,0 +1,172 @@
+{
+ "repos": {
+  "game-fatal-contact": [
+   "assets",
+   "avatars"
+  ],
+  "game-zombie-zone": [
+   "assets/ammo",
+   "assets/arms",
+   "assets/attachments",
+   "assets/defib",
+   "assets/hq",
+   "assets/kenney",
+   "assets/low-poly-guns",
+   "assets/melee",
+   "assets/turret",
+   "assets/zombies"
+  ],
+  "fc-weapons": [
+   "addons/fc_weapons/assets"
+  ],
+  "gs-player-char": [
+   "addons/gs_player_char/people",
+   "library/avatars"
+  ],
+  "gs-user-avatar": [
+   "assets/blocky"
+  ],
+  "zz-mutants": [
+   "addons/zz_mutants"
+  ],
+  "zee-gs-weapons": [
+   "assets"
+  ],
+  "fc-player-classes": [
+   "assets/models"
+  ]
+ },
+ "optional": [
+  "fc-player-classes"
+ ],
+ "kinds": [
+  {
+   "name": "icon",
+   "match": "(^|/)(icons|hud_icons|weapon_icons|medals)/",
+   "max_tex": 512,
+   "max_bytes": 100000
+  },
+  {
+   "name": "weapon-texture",
+   "match": "^fc-weapons/.*\\.(png|jpe?g|webp)$",
+   "max_tex": 2048,
+   "max_bytes": 2000000
+  },
+  {
+   "name": "texture",
+   "match": "\\.(png|jpe?g|webp)$",
+   "max_tex": 1024,
+   "max_bytes": 2000000
+  },
+  {
+   "name": "attachment",
+   "match": "^fc-weapons/.*/attachments/",
+   "max_tris": 8000,
+   "max_tex": 1024,
+   "max_bytes": 1500000,
+   "require_lod": true
+  },
+  {
+   "name": "weapon-viewmodel",
+   "match": "^fc-weapons/.*/models/",
+   "max_tris": 25000,
+   "max_tex": 2048,
+   "max_bytes": 6000000,
+   "require_lod": true
+  },
+  {
+   "name": "first-person-glove",
+   "match": "/view_glove\\.glb$",
+   "max_tris": 8000,
+   "max_tex": 1024,
+   "max_bytes": 500000
+  },
+  {
+   "name": "zombie",
+   "match": "^(zz-mutants|game-zombie-zone/assets/zombies)/",
+   "max_tris": 15000,
+   "max_tex": 1024,
+   "max_bytes": 5000000,
+   "require_lod": true
+  },
+  {
+   "name": "character",
+   "match": "^(fc-player-classes|gs-player-char|gs-user-avatar)/|^game-fatal-contact/avatars/",
+   "max_tris": 10000,
+   "max_tex": 1024,
+   "max_bytes": 1500000,
+   "require_lod": true
+  },
+  {
+   "name": "world-fixture",
+   "match": "^game-zombie-zone/assets/(hq|turret)/",
+   "max_tris": 15000,
+   "max_tex": 1024,
+   "max_bytes": 2000000,
+   "require_lod": true
+  },
+  {
+   "name": "game-model",
+   "match": "^(game-fatal-contact|game-zombie-zone|zee-gs-weapons)/.*\\.(glb|gltf)$",
+   "max_tris": 8000,
+   "max_tex": 1024,
+   "max_bytes": 3000000,
+   "require_lod": true
+  }
+ ],
+ "ceilings": {
+  "fc-weapons/addons/fc_weapons/assets/attachments/prism_3x.glb": {
+   "tex": 2048,
+   "bytes": 3265164
+  },
+  "fc-weapons/addons/fc_weapons/assets/attachments/scope_6x.glb": {
+   "tris": 27332,
+   "tex": 2048,
+   "bytes": 4458032
+  },
+  "fc-weapons/addons/fc_weapons/assets/attachments/suppressor.glb": {
+   "tris": 11776
+  },
+  "fc-weapons/addons/fc_weapons/assets/attachments/vertical_grip.glb": {
+   "tris": 10812
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/battle_rifle.glb": {
+   "tris": 28389
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/burst_rifle.glb": {
+   "tris": 44365,
+   "bytes": 6322712
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/combat_knife.glb": {
+   "bytes": 7502680
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/combat_knife_2.png": {
+   "bytes": 5146382
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/drum_shotgun.glb": {
+   "tris": 52012
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/energy_rifle.glb": {
+   "tris": 31893
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/grenade_launcher.glb": {
+   "tris": 25860
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/lmg.glb": {
+   "tris": 55902,
+   "bytes": 8661248
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/marksman.glb": {
+   "tris": 42734
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/plasma_rifle.glb": {
+   "tris": 34874
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/rifle.glb": {
+   "tris": 40020
+  },
+  "fc-weapons/addons/fc_weapons/assets/models/rocket_launcher.glb": {
+   "tris": 59488
+  }
+ }
+}
