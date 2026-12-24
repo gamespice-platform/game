@@ -150,10 +150,11 @@ static func held_picture(dir: String, id: String) -> Texture2D:
 		return null
 	for type in PREVIEW_TYPES:
 		var path := "%s/%s.%s" % [dir, id, type]
-		if ResourceLoader.exists(path):
-			return load(path) as Texture2D
+		# The file first: ResourceLoader.exists() is also true for a "keep" file, which then does not load.
 		if FileAccess.file_exists(path):
 			return decode(FileAccess.get_file_as_bytes(path), type)
+		if ResourceLoader.exists(path):
+			return load(path) as Texture2D
 	return null
 
 

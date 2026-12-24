@@ -58,6 +58,9 @@ func _run() -> void:
 
 	const START_CONTENT := preload("../addons/gs_game/runtime/gs_game_start_content.gd")
 	_check(Image.create(4, 2, false, Image.FORMAT_RGB8).save_jpg(ROOT.path_join("dust.jpg")) == OK, "a raw picture is written")
+	var marker := FileAccess.open(ROOT.path_join("dust.jpg.import"), FileAccess.WRITE)
+	marker.store_string("[remap]\n\nimporter=\"keep\"\n")  # As the games' own pack map pictures have.
+	marker.close()
 	var picture: Texture2D = START_CONTENT.held_picture(ROOT, "dust")
 	_check(picture != null and picture.get_width() == 4, "a pack map's picture held by the build is read")
 	_check(START_CONTENT.held_picture(ROOT, "nuke") == null, "a map without one has none")
