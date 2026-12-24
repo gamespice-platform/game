@@ -264,7 +264,8 @@ func _look_places(node: Node) -> void:
 				_found[wanted[0]] = ("%s %s.%s" % [_found.get(wanted[0], ""), node.name, name_]).strip_edges()
 
 
-## The members in which a game's node holds `id` as its map or mode, other than the wish to start on it.
+## The members in which a game's node holds `id` as its map or mode, other than the wish to start on it. A map a host has announced is
+## still loading, so it is not held yet.
 static func places(node: Node, id: String) -> PackedStringArray:
 	var found := PackedStringArray()
 	if node.get_script() == null or id == "":
@@ -273,7 +274,7 @@ static func places(node: Node, id: String) -> PackedStringArray:
 		if not int(property["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
 			continue
 		var name_ := str(property["name"])
-		if name_.contains("start") or name_.contains("next"):
+		if name_.contains("start") or name_.contains("next") or name_ == "announced":
 			continue
 		var held: Variant = node.get(name_)
 		if typeof(held) == TYPE_OBJECT:

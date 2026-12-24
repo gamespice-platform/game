@@ -21,8 +21,8 @@ const TURNS := 4
 const ALONG: Array[float] = [0.05, 0.3, 0.55, 0.8]
 const SOURCE_FOLDERS: PackedStringArray = ["res://maps", "res://maps/imported", "res://maps/imported_dm", "res://maps/custom",
 	"res://world", "res://worlds", "res://worlds_dm", "res://courses"]
-## Seconds a game gets to put a camera up.
-const LIMIT := 100.0
+## Seconds a game gets to be on the map, its download included.
+const LIMIT := 240.0
 
 var _size := Vector2i(960, 540)
 
