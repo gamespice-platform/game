@@ -103,9 +103,12 @@ func _run() -> void:
 	var again := GSGameMapPacks.install(self)
 	again.latest_fn = func(_id: String) -> String: return "1.0.0"
 	again.set_answer(GSGameMapPacks.ANSWER_NO)
+	var mounted_when_listed: Array = []
+	var _linked := again.maps_changed.connect(func() -> void: mounted_when_listed.append(again.map_roots.size() if again.listed else -1))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(again.map_roots.size() == 2, "what was downloaded mounts again on the next start: %d" % again.map_roots.size())
+	_check(mounted_when_listed == [0, 2], "and the list does not wait for that: %s" % [mounted_when_listed])
 	_finish()
 
 

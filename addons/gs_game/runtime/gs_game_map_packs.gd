@@ -391,20 +391,24 @@ func set_answer(value: String) -> void:
 	cfg.save(prefs_path)
 
 
-## Mounts what an earlier run downloaded, lists every map, then downloads them all if the player said so.
+## Lists every map, mounts what an earlier run downloaded, then downloads them all if the player said so.
+## Listed first: remounting many packs takes a minute, and the map picker waits for the list.
 func _begin() -> void:
-	for key: String in _prefs().get_value("kept", _game(), PackedStringArray()):
+	var kept: PackedStringArray = _prefs().get_value("kept", _game(), PackedStringArray())
+	for key in kept:
 		var id := key.get_slice("@", 0)
 		# The newest version when the origin answers; what is on disk when it does not.
 		if await latest_version(id) == "":
 			_latest[id] = key.get_slice("@", 1)
+	await _list()
+	for key in kept:
+		var id := key.get_slice("@", 0)
 		var groups := _groups(String(start_map))
 		var got: GSResult = await _ensure(id, groups)
 		if not got.ok:
 			GSLog.warn(CHANNEL, "a downloaded map pack could not be mounted", {"pack": key, "why": str(got.error)})
 	if not map_keys.is_empty():
 		maps_changed.emit()
-	await _list()
 	if start_map != &"" and not _has_map(String(start_map)):
 		var _got: GSResult = await fetch_map(start_map)
 	if answer() == ANSWER_NO or available.is_empty():
