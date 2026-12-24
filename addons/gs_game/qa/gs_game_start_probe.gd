@@ -1,0 +1,234 @@
+extends Node
+## Whether a game takes what its start menu offers. Reads `game/start.json`, moves every option off its default, starts
+## the game the way a native build does, and reads each value back out of the running game. Exits 1 when one was ignored.
+##   <scene> [-- --host] [--map ID] [--mode ID] [--seconds N]
+## Solo by default; `--host` boots the self-hosted server instead. Tool only: no game loads it.
+
+const OPTIONS := preload("../runtime/gs_game_start_options.gd")
+const START := "res://game/start.json"
+const HOST := "res://addons/gs_menu/launch/gs_native_host.gd"
+const BOT_SETTINGS := "res://addons/gs_bot/core/gs_bot_settings.gd"
+const DIR := "user://start_probe"
+
+var _hosting := false
+var _map := ""
+var _mode := ""
+var _wait := 60.0
+var _data := {}
+var _values := {}
+var _bots := -1
+var _pending := {}
+var _found := {}
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	_hosting = args.has("--host")
+	_map = _argument(args, "--map")
+	_mode = _argument(args, "--mode")
+	_wait = float(_argument(args, "--seconds", "60"))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(START))
+	if not parsed is Dictionary:
+		print("not ok start.json does not parse")
+		get_tree().quit(2)
+		return
+	_data = parsed
+	_choose()
+	# The game becomes the current scene; this node stays beside it.
+	get_tree().current_scene = null
+	_run.call_deferred()
+
+
+func _choose() -> void:
+	var maps: Array = _data.get("maps", [])
+	if _map == "" and not maps.is_empty():
+		_map = str(maps[-1]["id"])
+	var modes: Array = _data.get("modes", [])
+	if _mode == "" and not modes.is_empty():
+		_mode = str(modes[-1]["id"])
+	for option: Dictionary in _data.get("options", []):
+		var only := str(option.get("only", ""))
+		var in_modes: Array = option.get("modes", [])
+		if only == ("solo" if _hosting else "host") or (not in_modes.is_empty() and not in_modes.has(_mode)):
+			continue
+		_values[str(option["key"])] = _moved(option)
+	if _data.has("bots"):
+		_bots = int(_data["bots"]) + 1
+		_values["bot_quota"] = _bots
+
+
+static func _moved(option: Dictionary) -> Variant:
+	var now: Variant = option.get("default")
+	match str(option.get("type", "")):
+		"bool":
+			return not bool(now)
+		"choice":
+			for choice: Dictionary in option["choices"]:
+				if str(choice["value"]) != str(now):
+					return choice["value"]
+		"int", "float":
+			var step := float(option.get("step", 1))
+			var up := float(now) + step
+			return up if up <= float(option.get("max", INF)) else float(now) - step
+	return now
+
+
+func _run() -> void:
+	OPTIONS.publish(_map, _mode, _values, _values.keys())
+	print("probe %s %s map=%s mode=%s values=%s" % [_data.get("id"), "host" if _hosting else "solo", _map, _mode, _values])
+	for key: String in _values:
+		_pending[key] = "never seen"
+	if _hosting:
+		_boot_host()
+	else:
+		var _hooked := get_tree().node_added.connect(_apply_bots)
+		var _changed := get_tree().change_scene_to_file(str(ProjectSettings.get_setting("application/run/main_scene")))
+	var until := Time.get_ticks_msec() + int(_wait * 1000.0)
+	while Time.get_ticks_msec() < until:
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		_look()
+		if _pending.is_empty() and (_map == "" or _found.has("map")) and (_mode == "" or _found.has("mode")):
+			break
+	_report()
+
+
+func _boot_host() -> void:
+	if not ResourceLoader.exists(HOST):
+		_pending["host"] = "gs_menu is not linked"
+		return
+	var _made := DirAccess.make_dir_recursive_absolute(DIR)
+	var path := DIR.path_join("host.json")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	var _stored := file.store_string(JSON.stringify({"ready": DIR.path_join("ready"), "port": 26000 + absi(hash(_data.get("id"))) % 4000,
+			"server_scene": _data.get("server_scene", ""), "module": _data.get("module", ""), "map": _map,
+			"max_players": _data.get("max_players", 0), "map_command": _data.get("map_command", ""), "values": _values}))
+	file.close()
+	var host := (load(HOST) as GDScript).new() as Node
+	host.name = "Host"
+	host.call(&"setup", path)
+	get_tree().root.add_child(host)
+
+
+func _apply_bots(node: Node) -> void:
+	if _bots >= 0 and &"offline_bots" in node:
+		node.set(&"offline_bots", _bots)
+
+
+## Ticks off every value some part of the running game now holds.
+func _look() -> void:
+	var server := get_node_or_null("/root/Host/Server")
+	var console := server.get(&"console") as Object if server != null else null
+	for node: Node in get_tree().root.find_children("*", "", true, false):
+		if is_ancestor_of(node) or node == self:
+			continue
+		for member: StringName in [&"config_binder", &"_solo_binder", &"binder"]:
+			if member in node and is_instance_valid(node.get(member)):
+				_look_in(node.get(member), str(node.name))
+		if _pending.has("bot_quota") and not _hosting and &"offline_bots" in node and int(node.get(&"offline_bots")) == _bots:
+			_take("bot_quota", "%s.offline_bots" % node.name)
+		if _pending.has("bot_difficulty") and ResourceLoader.exists(BOT_SETTINGS):
+			_look_difficulty(node)
+		_look_places(node)
+	for script: String in ["res://game/hungry_tuning.gd"]:
+		if ResourceLoader.exists(script) and (load(script) as GDScript).get(&"binder") is Object:
+			_look_in((load(script) as GDScript).get(&"binder"), "HungryTuning")
+	if console == null:
+		return
+	for key: String in _pending.keys():
+		var cvar := console.call(&"find_cvar", key) as Object
+		if cvar != null and key in ["bot_quota", "bot_difficulty"] and _same(cvar.call(&"get_string"), _values[key]):
+			_take(key, "cvar")
+		elif cvar == null and key != "host":
+			_pending[key] = "no such cvar on the server"
+
+
+func _look_in(binder: Object, where: String) -> void:
+	var config := binder.get(&"config") as Object
+	if config == null:
+		return
+	var prefix := str(binder.get(&"cvar_prefix"))
+	for key: String in _pending.keys():
+		var field := key.trim_prefix(prefix + "_") if prefix != "" else key
+		if field == key and prefix != "" or not StringName(field) in config:
+			continue
+		var has: Variant = config.get(StringName(field))
+		if _same(has, _values[key]):
+			_take(key, "%s.config.%s = %s" % [where, field, has])
+		else:
+			_pending[key] = "%s.config.%s is %s" % [where, field, has]
+
+
+func _look_difficulty(node: Node) -> void:
+	for meta in node.get_meta_list():
+		var held: Variant = node.get_meta(meta)
+		if not is_instance_valid(held) or not (held as Object).has_method(&"difficulty"):
+			continue
+		var level := str((held as Object).call(&"difficulty"))
+		if level == str(_values["bot_difficulty"]):
+			_take("bot_difficulty", "%s %s" % [node.name, meta])
+		else:
+			_pending["bot_difficulty"] = "%s has %s" % [node.name, level]
+
+
+## Where the game itself holds the chosen map and mode, other than the wish to start on it.
+func _look_places(node: Node) -> void:
+	if node.get_script() == null:
+		return
+	for property in node.get_property_list():
+		if not int(property["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			continue
+		var name_ := str(property["name"])
+		if name_.contains("start") or name_.contains("next"):
+			continue
+		var held: Variant = node.get(name_)
+		if typeof(held) == TYPE_OBJECT:
+			if not is_instance_valid(held):
+				continue
+			if &"current" in held and typeof((held as Object).get(&"current")) == TYPE_OBJECT:
+				held = (held as Object).get(&"current")
+			if not is_instance_valid(held) or not &"id" in held:
+				continue
+			held = (held as Object).get(&"id")
+		elif held is Dictionary:
+			held = (held as Dictionary).get("id")
+		if not (held is String or held is StringName) or str(held) == "":
+			continue
+		for wanted: Array in [["map", _map], ["mode", _mode]]:
+			if str(held) == str(wanted[1]) and not str(_found.get(wanted[0], "")).contains("%s.%s" % [node.name, name_]):
+				_found[wanted[0]] = ("%s %s.%s" % [_found.get(wanted[0], ""), node.name, name_]).strip_edges()
+
+
+func _take(key: String, where: String) -> void:
+	var _was := _pending.erase(key)
+	print("ok %s = %s (%s)" % [key, _values[key], where])
+
+
+static func _same(a: Variant, b: Variant) -> bool:
+	return str(a) == str(b) or (_number(a) != INF and is_equal_approx(_number(a), _number(b)))
+
+
+static func _number(v: Variant) -> float:
+	if v is bool:
+		return 1.0 if v else 0.0
+	if v is int or v is float:
+		return float(v)
+	return str(v).to_float() if str(v).is_valid_float() else INF
+
+
+func _report() -> void:
+	for wanted: Array in [["map", _map], ["mode", _mode]]:
+		if str(wanted[1]) == "":
+			continue
+		if _found.has(wanted[0]):
+			print("ok %s = %s (%s)" % [wanted[0], wanted[1], _found[wanted[0]]])
+		else:
+			_pending[wanted[0]] = "%s is held nowhere" % wanted[1]
+	for key: String in _pending:
+		print("not ok %s wanted %s, %s" % [key, _values.get(key, ""), _pending[key]])
+	print("PROBE %s %s: %d failed" % [_data.get("id"), "host" if _hosting else "solo", _pending.size()])
+	get_tree().quit(1 if not _pending.is_empty() else 0)
+
+
+static func _argument(args: PackedStringArray, key: String, fallback := "") -> String:
+	var at := args.find(key)
+	return args[at + 1] if at >= 0 and at + 1 < args.size() else fallback

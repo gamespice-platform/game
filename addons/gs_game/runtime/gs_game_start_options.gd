@@ -32,7 +32,7 @@ static func value(cvar: String, fallback: Variant = null) -> Variant:
 
 ## The cvars the player moved off the menu's default, as a set. A map's own pace (`round_seconds` in its document) gives
 ## way to these and only these: the rest are sent too, but nobody asked for them.
-static func changed() -> Dictionary:
+static func changed_keys() -> Dictionary:
 	var out := {}
 	var keys: Variant = read().get("changed", [])
 	for key: Variant in (keys if keys is Array else []):
