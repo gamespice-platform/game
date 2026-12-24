@@ -12,6 +12,8 @@ const COLLECTIONS_SETTING := "gamespice/maps/collections"
 const KIND_PREFIXES: PackedStringArray = ["surf", "bhop", "kz"]
 const COLLECTION_FORMAT := 1
 const PREVIEW_DIR := "previews"
+## Pictures the game itself carries, by map id: its own maps, and pack maps whose pack holds none.
+const OWN_PREVIEWS := "res://game/map_previews"
 const PREVIEW_TYPES: PackedStringArray = ["webp", "jpg", "png"]
 
 ## The list or a map's state changed.
@@ -117,13 +119,15 @@ func prepare(id: String) -> GSResult:
 	return GSResult.success(id)
 
 
-## The preview a published pack carries for [param row] as a texture, or null. Only the picture is downloaded.
+## The picture for [param row]: the game's own copy, else the one its published pack carries, else null. Only the picture is downloaded.
 func picture(row: Dictionary) -> Texture2D:
 	var id := str(row.get("id", ""))
 	if _pictures.has(id):
 		return _pictures[id]
-	var got: Texture2D = null
+	var got := held_picture(OWN_PREVIEWS, id)
 	for pack: String in [str(row.get("pack", "")), str(row.get("key", ""))]:
+		if got != null:
+			break
 		if pack == "" or packs == null and row.get("delivery") != "game":
 			continue
 		var manifest: Object = await _manifest(pack)
@@ -136,10 +140,21 @@ func picture(row: Dictionary) -> Texture2D:
 			var bytes: GSResult = await cloud.call(&"read_pack_file", manifest, path)
 			if bytes.ok and bytes.value is PackedByteArray:
 				got = decode(bytes.value, type)
-		if got != null:
-			break
 	_pictures[id] = got
 	return got
+
+
+## The picture of map [param id] in a folder of this build, or null: an imported one, or a raw file (import type "keep").
+static func held_picture(dir: String, id: String) -> Texture2D:
+	if id == "" or id.contains("/") or id.contains(".."):
+		return null
+	for type in PREVIEW_TYPES:
+		var path := "%s/%s.%s" % [dir, id, type]
+		if ResourceLoader.exists(path):
+			return load(path) as Texture2D
+		if FileAccess.file_exists(path):
+			return decode(FileAccess.get_file_as_bytes(path), type)
+	return null
 
 
 static func _holds(manifest: Object, path: String) -> bool:

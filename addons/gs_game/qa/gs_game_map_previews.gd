@@ -3,23 +3,36 @@ extends Node
 ## until it has a camera, then photographs the spot from around and above it, without the HUD.
 ##   <scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS] [--ahead METRES,METRES]
 ## --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot.
-## Without --map: every map in game/start.json, each in a process of its own. On a GPU box, from gs-bootstrap:
+## Without --map: every map in game/start.json, each in a process of its own.
+##   <scene> -- --packs [--maps ID,ID] [--jobs N] [--size 480x270]
+## --packs: every published map the game has no picture of, downloaded and started the way the menu does. `--list` only names them.
+## On a GPU box, from gs-bootstrap:
 ##   gpu.sh shot <game> xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 <scene>
-## A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270). Tool only: no game loads it.
+## A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270), or for a pack map a 320x180 `<id>.jpg` with
+## an import marker of type "keep". Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
 const PROBE := preload("gs_game_start_probe.gd")
-const SIZE := Vector2i(960, 540)
+const CONTENT := preload("../runtime/gs_game_start_content.gd")
 const HEIGHTS: Array[float] = [2.5, 8.0, 20.0, 45.0]
 const TURNS := 4
+const SOURCE_FOLDERS: PackedStringArray = ["res://maps", "res://maps/imported", "res://maps/imported_dm", "res://maps/custom",
+	"res://world", "res://worlds", "res://worlds_dm", "res://courses"]
 ## Seconds a game gets to put a camera up.
 const LIMIT := 100.0
+
+var _size := Vector2i(960, 540)
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	var size := _argument(args, "--size", "960x540").split("x")
+	_size = Vector2i(int(size[0]), int(size[1]))
 	if not args.has("--map"):
-		_every_map(args)
+		if args.has("--packs"):
+			_every_pack_map.call_deferred(args)
+		else:
+			_every_map(args)
 		return
 	get_tree().current_scene = null
 	_run.call_deferred()
@@ -39,14 +52,107 @@ func _every_map(args: PackedStringArray) -> void:
 	get_tree().quit(1 if failed > 0 else 0)
 
 
+## The published maps, as the start menu lists them.
+func _pack_rows() -> Array:
+	var content := CONTENT.install(get_tree())
+	if content == null:
+		print("not ok this build has no content client")
+		return []
+	await content.call(&"wait_listed")
+	return content.call(&"rows")
+
+
+func _every_pack_map(args: PackedStringArray) -> void:
+	var wanted := _argument(args, "--maps", "").split(",", false)
+	var ids := PackedStringArray()
+	for row: Dictionary in await _pack_rows():
+		var id := str(row["id"])
+		if not ids.has(id) and (wanted.has(id) if not wanted.is_empty() else CONTENT.held_picture(CONTENT.OWN_PREVIEWS, id) == null):
+			var _added := ids.append(id)
+	print("PACK MAPS %d without a picture: %s" % [ids.size(), ",".join(ids)])
+	if args.has("--list"):
+		get_tree().quit(0)
+		return
+	var running := {}
+	var failed := 0
+	var at := 0
+	while at < ids.size() or not running.is_empty():
+		while at < ids.size() and running.size() < maxi(1, int(_argument(args, "--jobs", "1"))):
+			var line := PackedStringArray(["--path", ProjectSettings.globalize_path("res://"), "--resolution", "960x540", scene_file_path, "--"])
+			line.append_array(args)
+			line.append_array(["--map", ids[at]])
+			running[OS.create_process(OS.get_executable_path(), line)] = ids[at]
+			at += 1
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		for pid: int in running.keys():
+			if OS.is_process_running(pid):
+				continue
+			if OS.get_process_exit_code(pid) != 0:
+				failed += 1
+				print("not ok %s: exit %d" % [running[pid], OS.get_process_exit_code(pid)])
+			var _was := running.erase(pid)
+	print("PACK MAPS done, %d failed" % failed)
+	get_tree().quit(1 if failed > 0 else 0)
+
+
+## Downloads the published map [param id]. The mode to start it in, or null when it could not be had.
+func _fetch(id: String) -> Variant:
+	for row: Dictionary in await _pack_rows():
+		if str(row["id"]) != id:
+			continue
+		var content := get_tree().root.get_node(NodePath(CONTENT.NODE_NAME))
+		# Only what was published may be photographed, never map files linked into a checkout.
+		for folder: String in SOURCE_FOLDERS:
+			if _holds_map(folder, id):
+				print("not ok %s: this checkout holds the map itself, in %s" % [id, folder])
+				return null
+		var pack := str(row.get("key", ""))
+		var version := str(await content.call(&"_latest", pack)) if pack != "" else ""
+		if version == "":
+			pack = str(row.get("pack", ""))
+			version = str(await content.call(&"_latest", pack))
+		print("from %s: pack %s version %s" % [id, pack, version])
+		if version == "":
+			print("not ok %s: no published version" % id)
+			return null
+		var got: GSResult = await content.call(&"prepare", id)
+		if not got.ok:
+			print("not ok %s: %s" % [id, got.error])
+			return null
+		var modes: Array = row.get("modes", [])
+		if not modes.is_empty():
+			return str(modes[0])
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://game/start.json"))
+		for mode: Dictionary in ((data as Dictionary).get("modes", []) if data is Dictionary else []):
+			if str(mode["id"]) == str(row.get("map_kind", "")):
+				return str(mode["id"])
+		return ""
+	print("not ok %s: not a published map" % id)
+	return null
+
+
+static func _holds_map(folder: String, id: String) -> bool:
+	if DirAccess.dir_exists_absolute(folder.path_join(id)):
+		return true
+	return Array(ResourceLoader.list_directory(folder)).any(func(file: String) -> bool: return file.get_file().get_basename() == id)
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var map := _argument(args, "--map", "")
+	var mode := _argument(args, "--mode", "")
+	if args.has("--packs"):
+		var found: Variant = await _fetch(map)
+		if found == null:
+			get_tree().quit(1)
+			return
+		if mode == "":
+			mode = found
 	var out := _argument(args, "--out", "screenshots/map_previews").path_join(map)
 	if not out.is_absolute_path():
 		out = ProjectSettings.globalize_path("res://" + out)
 	var _made := DirAccess.make_dir_recursive_absolute(out)
-	OPTIONS.publish(map, _argument(args, "--mode", ""), {}, [])
+	OPTIONS.publish(map, mode, {}, [])
 	var _hooked := get_tree().node_added.connect(_no_bots)
 	var _changed := get_tree().change_scene_to_file(str(ProjectSettings.get_setting("application/run/main_scene")))
 	var until := Time.get_ticks_msec() + int(LIMIT * 1000.0)
@@ -82,7 +188,7 @@ func _no_bots(node: Node) -> void:
 
 func _shoot(main: Camera3D, out: String) -> int:
 	var view := SubViewport.new()
-	view.size = SIZE
+	view.size = _size
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.world_3d = main.get_world_3d()
 	view.msaa_3d = Viewport.MSAA_4X
@@ -98,6 +204,10 @@ func _shoot(main: Camera3D, out: String) -> int:
 	camera.global_transform = main.global_transform
 	var saved := await _save(view, out.path_join("0_view.png"))
 	var facing := main.global_rotation.y
+	# What a player sees on turning around: the only good views where a ceiling is close.
+	for turn: int in range(1, TURNS):
+		camera.global_rotation = Vector3(0.0, facing + TAU * turn / TURNS, 0.0)
+		saved += await _save(view, out.path_join("0_%d.png" % turn))
 	saved += await _ring(view, camera, main.global_position, facing, out, "")
 	var forward := Vector3.FORWARD.rotated(Vector3.UP, facing)
 	for metres: String in _argument(OS.get_cmdline_user_args(), "--ahead", "").split(",", false):

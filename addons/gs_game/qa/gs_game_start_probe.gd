@@ -17,6 +17,8 @@ var _hosting := false
 var _map := ""
 var _mode := ""
 var _mode_held := false
+## What the other modes' own options must read while a mode without any is on.
+var _left_off := {}
 var _wait := 60.0
 var _data := {}
 var _values := {}
@@ -64,7 +66,14 @@ func _choose() -> void:
 			if _hosts(row, _mode):
 				_map = str(row["id"])
 	# A mode that is only a set of options, or that the map decides, is proved by those: no node holds its id.
-	_mode_held = modes.size() > 1 and not chosen.has("set") and not bool(chosen.get("needs_map", false))
+	var here_modes := modes.filter(func(mode: Dictionary) -> bool: return str(mode.get("only", "")) != ("solo" if _hosting else "host"))
+	_mode_held = here_modes.size() > 1 and not chosen.has("set") and not bool(chosen.get("needs_map", false))
+	if _mode_held:
+		for mode: Dictionary in here_modes:
+			for key: String in mode.get("set", {}):
+				if mode["set"][key] is bool:
+					_left_off[key] = not bool(mode["set"][key])
+		_mode_held = _left_off.is_empty()
 	for option: Dictionary in _data.get("options", []):
 		var only := str(option.get("only", ""))
 		var in_modes: Array = option.get("modes", [])
@@ -133,6 +142,7 @@ func _run() -> void:
 		return
 	OPTIONS.publish(_map, _mode, _values, _values.keys())
 	print("probe %s %s map=%s mode=%s values=%s" % [_data.get("id"), "host" if _hosting else "solo", _map, _mode, _values])
+	_values.merge(_left_off)
 	for key: String in _values:
 		_pending[key] = "never seen"
 	if _hosting:

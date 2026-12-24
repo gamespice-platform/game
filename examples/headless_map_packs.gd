@@ -56,6 +56,13 @@ func _run() -> void:
 	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "dust") == "gamemann/dust", "a map's own pack id")
 	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "../x") == "", "a bad map id has none")
 
+	const START_CONTENT := preload("../addons/gs_game/runtime/gs_game_start_content.gd")
+	_check(Image.create(4, 2, false, Image.FORMAT_RGB8).save_jpg(ROOT.path_join("dust.jpg")) == OK, "a raw picture is written")
+	var picture: Texture2D = START_CONTENT.held_picture(ROOT, "dust")
+	_check(picture != null and picture.get_width() == 4, "a pack map's picture held by the build is read")
+	_check(START_CONTENT.held_picture(ROOT, "nuke") == null, "a map without one has none")
+	_check(START_CONTENT.held_picture(ROOT + "/maps", "../dust") == null, "a map id cannot leave the folder")
+
 	ProjectSettings.set_setting(GSGameMapPacks.PACKS_SETTING, PackedStringArray(["gamemann/demo-maps"]))
 	_check(GSGameMapPacks.install(self) == null, "and none without a content client")
 	var cloud := Cloud.new()
