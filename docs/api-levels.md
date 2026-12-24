@@ -100,3 +100,4 @@ What each `GSGameApi.LEVEL` added. The bump rule is on `GSAddonApi`.
 - 98: store items reach games that keep loadouts under their own key. `GSGameStoreEntitlements.attach(manager, site_key_fn)` / `attach_tree(root, site_key_fn, seated_key)`, `site_key_among`, `issued_key` and `read_ahead`; the module passes the resolver itself, so the site is asked for the key the backbone issued the player.
 - 99: `GSGameNativeCvars` gains `objective_native` (gs-objective `native_enabled`, gs-objective API 3): the script fallback for the objectives' tick in GameSpice Sim.
 - 100: `GSGameMapPacks` ([map packs](map-packs.md)): a game no shell runs downloads its map packs itself. `GSGameClient.map_packs`, `GSGameStandaloneContent.script_of`.
+- 101: `runtime/gs_game_map_edit_vehicle_pads.gd`, the map editor's Vehicles tab for vehicle spawn pads ([map editor](map-edit.md#the-editor-window-and-its-providers)).
