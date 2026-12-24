@@ -123,6 +123,9 @@ func _menu(cloud: Cloud, host: GSGameMapPacks) -> void:
 	_check(not got.ok and changed.size() == 2, "a failed download changes nothing")
 	var two := GSGameMapPacks.menu_change(rows, func(_id: StringName, _mode: StringName) -> GSResult: return GSResult.success(null))
 	_check(two.get_argument_count() == 2, "a change that takes a mode still does")
+	for file in ["gs_game_client_menu", "gs_game_client"]:
+		var script := load("res://addons/gs_game/runtime/%s.gd" % file) as GDScript
+		_check(script != null and script.can_instantiate(), "%s.gd parses" % file)
 	_check(host.on_demand, "listing for the menu means nobody is asked to download all")
 
 
