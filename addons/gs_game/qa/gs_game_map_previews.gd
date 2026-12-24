@@ -1,7 +1,8 @@
 extends Node
 ## Candidate stills for a map's start-menu picture. Starts the game on one map through the start menu's own options, waits
 ## until it has a camera, then photographs the spot from around and above it, without the HUD.
-##   <scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS]
+##   <scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS] [--ahead METRES,METRES]
+## --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot.
 ## Without --map: every map in game/start.json, each in a process of its own. On a GPU box, from gs-bootstrap:
 ##   gpu.sh shot <game> xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 <scene>
 ## A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270). Tool only: no game loads it.
@@ -94,20 +95,34 @@ func _shoot(main: Camera3D, out: String) -> int:
 	view.add_child(camera)
 	add_child(view)
 	camera.make_current()
-	var at := main.global_position
 	camera.global_transform = main.global_transform
 	var saved := await _save(view, out.path_join("0_view.png"))
-	var space := main.get_world_3d().direct_space_state
+	var facing := main.global_rotation.y
+	saved += await _ring(view, camera, main.global_position, facing, out, "")
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, facing)
+	for metres: String in _argument(OS.get_cmdline_user_args(), "--ahead", "").split(",", false):
+		var spot := main.global_position + forward * float(metres)
+		var down := PhysicsRayQueryParameters3D.create(spot + Vector3.UP * 1000.0, spot + Vector3.DOWN * 1000.0)
+		var ground := view.world_3d.direct_space_state.intersect_ray(down)
+		if not ground.is_empty():
+			spot = (ground["position"] as Vector3) + Vector3.UP * 2.0
+		saved += await _ring(view, camera, spot, facing, out, metres + "m_")
+	return saved
+
+
+func _ring(view: SubViewport, camera: Camera3D, at: Vector3, facing: float, out: String, prefix: String) -> int:
+	var saved := 0
+	var space := view.world_3d.direct_space_state
 	for height: float in HEIGHTS:
 		for turn: int in TURNS:
-			var way := Vector3(0.0, height, height * 1.4).rotated(Vector3.UP, main.global_rotation.y + TAU * turn / TURNS)
+			var way := Vector3(0.0, height, height * 1.4).rotated(Vector3.UP, facing + TAU * turn / TURNS)
 			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + way.normalized(), at + way))
 			var spot: Vector3 = at + way if hit.is_empty() else (hit["position"] as Vector3) - way.normalized() * 0.5
 			if spot.distance_to(at) < 1.5:
 				continue
 			# From high up the picture is of the map, so look past the spot rather than at it.
 			camera.look_at_from_position(spot, at - Vector3(way.x, 0.0, way.z) * 0.5)
-			saved += await _save(view, out.path_join("%d_%d.png" % [int(height), turn]))
+			saved += await _save(view, out.path_join("%s%d_%d.png" % [prefix, int(height), turn]))
 	return saved
 
 

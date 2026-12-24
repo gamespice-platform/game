@@ -1,13 +1,16 @@
 extends Node
 ## Whether a game takes what its start menu offers. Reads `game/start.json`, moves every option off its default, starts
 ## the game the way a native build does, and reads each value back out of the running game. Exits 1 when one was ignored.
-##   <scene> [-- --host] [--map ID] [--mode ID] [--patience N]
+##   <scene> [-- --host] [--map ID] [--mode ID] [--patience N] [--look KEY=member.member,...]
+## --pack-map ID: start on a published map the way the menu does, downloading it; `any` for the first not here yet.
+## --look: where a node of the game holds an option that no console binder owns, such as a rules object.
 ## Solo by default; `--host` boots the self-hosted server instead. Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
 const START := "res://game/start.json"
 const HOST := "res://addons/gs_menu/launch/gs_native_host.gd"
 const BOT_SETTINGS := "res://addons/gs_bot/core/gs_bot_settings.gd"
+const CONTENT := preload("../runtime/gs_game_start_content.gd")
 const DIR := "user://start_probe"
 
 var _hosting := false
@@ -19,6 +22,8 @@ var _values := {}
 var _bots := -1
 var _pending := {}
 var _found := {}
+var _looks := {}
+var _pack_map := ""
 
 
 func _ready() -> void:
@@ -27,6 +32,9 @@ func _ready() -> void:
 	_map = _argument(args, "--map")
 	_mode = _argument(args, "--mode")
 	_wait = float(_argument(args, "--patience", "60"))
+	_pack_map = _argument(args, "--pack-map")
+	for look: String in _argument(args, "--look").split(",", false):
+		_looks[look.get_slice("=", 0)] = look.get_slice("=", 1)
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(START))
 	if not parsed is Dictionary:
 		print("not ok start.json does not parse")
@@ -73,7 +81,31 @@ static func _moved(option: Dictionary) -> Variant:
 	return now
 
 
+## Lists the published maps, picks one and has it downloaded (a host downloads it itself). False when that failed.
+func _get_pack_map() -> bool:
+	var content := CONTENT.install(get_tree())
+	if content == null:
+		print("not ok this build has no content client")
+		return false
+	await content.call(&"wait_listed")
+	var rows: Array = (content.call(&"rows") as Array).filter(func(row: Dictionary) -> bool:
+		return row.get("delivery") == "pack" and (str(row["id"]) == _pack_map or (_pack_map == "any" and not row["downloaded"])))
+	if rows.is_empty():
+		print("not ok no published map answers to %s" % _pack_map)
+		return false
+	_map = str(rows[0]["id"])
+	print("pack map %s, downloaded before: %s" % [_map, rows[0]["downloaded"]])
+	if _hosting:
+		return true
+	var got: GSResult = await content.call(&"prepare", _map)
+	print("%s download %s" % ["ok" if got.ok else "not ok", "done" if got.ok else str(got.error)])
+	return got.ok
+
+
 func _run() -> void:
+	if _pack_map != "" and not await _get_pack_map():
+		get_tree().quit(1)
+		return
 	OPTIONS.publish(_map, _mode, _values, _values.keys())
 	print("probe %s %s map=%s mode=%s values=%s" % [_data.get("id"), "host" if _hosting else "solo", _map, _mode, _values])
 	for key: String in _values:
@@ -100,7 +132,7 @@ func _boot_host() -> void:
 	var path := DIR.path_join("host.json")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	var _stored := file.store_string(JSON.stringify({"ready": DIR.path_join("ready"), "port": 26000 + absi(hash(_data.get("id"))) % 4000,
-			"server_scene": _data.get("server_scene", ""), "module": _data.get("module", ""), "map": _map,
+			"server_scene": _data.get("server_scene", ""), "module": _data.get("module", ""), "map": _map, "pack_map": _pack_map != "",
 			"max_players": _data.get("max_players", 0), "map_command": _data.get("map_command", ""), "values": _values}))
 	file.close()
 	var host := (load(HOST) as GDScript).new() as Node
@@ -129,6 +161,9 @@ func _look() -> void:
 		if _pending.has("bot_difficulty") and ResourceLoader.exists(BOT_SETTINGS):
 			_look_difficulty(node)
 		_look_places(node)
+		for key: String in _looks:
+			if _pending.has(key):
+				_look_member(node, key, str(_looks[key]))
 	for script: String in ["res://game/hungry_tuning.gd"]:
 		if ResourceLoader.exists(script) and (load(script) as GDScript).get(&"binder") is Object:
 			_look_in((load(script) as GDScript).get(&"binder"), "HungryTuning")
@@ -156,6 +191,18 @@ func _look_in(binder: Object, where: String) -> void:
 			_take(key, "%s.config.%s = %s" % [where, field, has])
 		else:
 			_pending[key] = "%s.config.%s is %s" % [where, field, has]
+
+
+func _look_member(node: Node, key: String, path: String) -> void:
+	var held: Variant = node
+	for member: String in path.split("."):
+		if typeof(held) != TYPE_OBJECT or not is_instance_valid(held) or not StringName(member) in held:
+			return
+		held = (held as Object).get(StringName(member))
+	if _same(held, _values[key]):
+		_take(key, "%s.%s = %s" % [node.name, path, held])
+	else:
+		_pending[key] = "%s.%s is %s" % [node.name, path, held]
 
 
 func _look_difficulty(node: Node) -> void:
