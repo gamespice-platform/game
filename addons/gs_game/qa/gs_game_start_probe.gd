@@ -89,7 +89,9 @@ func _get_pack_map() -> bool:
 		return false
 	await content.call(&"wait_listed")
 	var rows: Array = (content.call(&"rows") as Array).filter(func(row: Dictionary) -> bool:
-		return row.get("delivery") == "pack" and (str(row["id"]) == _pack_map or (_pack_map == "any" and not row["downloaded"])))
+		return row.get("delivery") == "pack" and (str(row["id"]) == _pack_map or _pack_map == "any"))
+	# One that has to be downloaded shows more, but a pack an earlier run left on this machine still has to start.
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return not a["downloaded"] and b["downloaded"])
 	if rows.is_empty():
 		print("not ok no published map answers to %s" % _pack_map)
 		return false
