@@ -59,7 +59,16 @@ func _pack_rows() -> Array:
 		print("not ok this build has no content client")
 		return []
 	await content.call(&"wait_listed")
-	return content.call(&"rows")
+	var rows: Array = content.call(&"rows")
+	# A game that lists its own published maps (`maps_script`) names the pack and version it plays.
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://game/start.json"))
+	var listing := str((data as Dictionary).get("maps_script", "")) if data is Dictionary else ""
+	if listing != "":
+		var script := load(listing) as GDScript
+		for row: Dictionary in (Array(script.call(&"start_menu_maps")) if script != null else []):
+			if row.get("delivery") == "game" and str(row.get("pack", "")) != "":
+				rows.append(row)
+	return rows
 
 
 func _every_pack_map(args: PackedStringArray) -> void:
@@ -107,7 +116,9 @@ func _fetch(id: String) -> Variant:
 				print("not ok %s: this checkout holds the map itself, in %s" % [id, folder])
 				return null
 		var pack := str(row.get("key", ""))
-		var version := str(await content.call(&"_latest", pack)) if pack != "" else ""
+		var version := str(await content.call(&"_latest", pack)) if pack != "" else str(row.get("version", ""))
+		if pack == "":
+			pack = str(row.get("pack", ""))
 		if version == "":
 			pack = str(row.get("pack", ""))
 			version = str(await content.call(&"_latest", pack))
