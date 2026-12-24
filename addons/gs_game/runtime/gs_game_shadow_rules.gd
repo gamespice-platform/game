@@ -87,9 +87,17 @@ static func apply_splits(sun: DirectionalLight3D) -> void:
 ## For a sun just added to the tree (GSGameClient's node_added): its cascades, then the render quality cap, deferred.
 static func sun_added(sun: DirectionalLight3D) -> void:
 	if splits() > 0:
-		apply_splits.call_deferred(sun)
+		_for_live_sun.call_deferred(sun.get_instance_id(), apply_splits)
 	if float(_RenderQuality.values[&"r_shadow_distance"]) > 0.0 or float(_RenderQuality.values[&"r_sun_shadow_splits"]) > 0.0:
-		_RenderQuality.cap_sun.call_deferred(sun)
+		_for_live_sun.call_deferred(sun.get_instance_id(), _RenderQuality.cap_sun)
+
+
+## Calls [param change] with the sun of instance [param id], unless it is gone: a map swapped in the same frame frees its
+## sun first, and a deferred call holding the freed object itself is an engine error.
+static func _for_live_sun(id: int, change: Callable) -> void:
+	var sun := instance_from_id(id) as DirectionalLight3D
+	if sun != null:
+		change.call(sun)
 
 
 ## Re-applies the cascades, then the render quality cap, to every sun under [param root] (after a cvar change).

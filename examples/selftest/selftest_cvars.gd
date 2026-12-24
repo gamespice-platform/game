@@ -709,7 +709,13 @@ func _test_shadow_rules() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	GSGameShadowRules.apply_splits(sun)
 	_check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "0: the sun keeps its own mode")
+	var asked: Array[int] = []
+	var ask := func(live: DirectionalLight3D) -> void: asked.append(live.get_instance_id())
+	var sun_id := sun.get_instance_id()
+	GSGameShadowRules._for_live_sun(sun_id, ask)
 	sun.free()
+	GSGameShadowRules._for_live_sun(sun_id, ask)
+	_check(asked == [sun_id], "a late sun change reaches a live sun, and is dropped once the sun is freed")
 	props.queue_free()
 	GSGameShadowRules.game_prop_min = saved[0]
 	GSGameShadowRules.game_splits = saved[1]
