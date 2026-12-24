@@ -317,7 +317,8 @@ static func broken_scripts(folder: String) -> PackedStringArray:
 		var path := folder.path_join(file)
 		if file.ends_with("/"):
 			out.append_array(broken_scripts(path.trim_suffix("/")))
-		elif file.ends_with(".gd") and ResourceLoader.load(path) == null:
+		# A `.gd.uid` left behind by a deleted script is listed as that script.
+		elif file.ends_with(".gd") and ResourceLoader.exists(path) and ResourceLoader.load(path) == null:
 			var _added := out.append(path)
 	return out
 
