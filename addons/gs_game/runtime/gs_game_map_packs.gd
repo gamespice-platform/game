@@ -30,6 +30,8 @@ var map_roots: PackedStringArray = PackedStringArray()
 var map_keys: PackedStringArray = PackedStringArray()
 ## Every map the packs list, mounted or not: `{id, name, map_kind, pack, key}`.
 var available: Array = []
+## True once every declared pack has answered or failed.
+var listed := false
 ## Set by [method available_maps]: the game downloads each map when it is picked, so nobody is asked.
 var on_demand := false
 var start_map: StringName = &""
@@ -194,6 +196,19 @@ func map_dirs(subdir: String) -> PackedStringArray:
 func available_maps() -> Array:
 	on_demand = true
 	return available.duplicate(true)
+
+
+## Whether [param id] is on disk and mounted: its own pack, or on desktop the whole pack that lists it.
+func has_map(id: String) -> bool:
+	if _has_map(id):
+		return true
+	for row: Dictionary in available:
+		if str(row.get("id", "")) == id:
+			for key in map_keys:
+				var pack := key.get_slice("@", 0)
+				if pack == str(row["key"]) or (pack == str(row["pack"]) and not GSPlatform.is_web()):
+					return true
+	return false
 
 
 ## Downloads and mounts one map: its own pack when one is published, else the pack that lists it.
@@ -424,6 +439,7 @@ func _list() -> void:
 			continue
 		rows.append_array(provided_maps(resolved.value.get(&"provides"), pack))
 	available = rows
+	listed = true
 	GSLog.info(CHANNEL, "maps listed", {"maps": rows.size(), "packs": ", ".join(packs)})
 	maps_changed.emit()
 

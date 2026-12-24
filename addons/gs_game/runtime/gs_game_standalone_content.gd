@@ -9,6 +9,8 @@ const CONTENT_CONFIG := "res://client/content.json"
 const FALLBACK_CONFIG := "res://addons/gs_game/data/content.json"
 const DEFAULT_URL := "https://content.gamespice.net/content"
 const REASON := &"content"
+## Set by `gs_game_start_content.gd` on the content client it keeps across scenes.
+const META_ADOPT := &"gs_start_content"
 ## What GameSpice Map's `GSMapStore` sets on the gate: bytes the chosen map's slices still need.
 const META_DOWNLOAD_BYTES := &"download_bytes"
 ## Signed manifests kept for the next offline start, laid out as `{id}/{version}/manifest.json` so GameSpice Cloud reads them as a local source.
@@ -57,6 +59,9 @@ static func settings() -> Dictionary:
 
 ## Makes and registers a content client under [param parent] when none is registered. Returns it, or null when one exists, GameSpice Cloud is absent or this was switched off.
 static func install(parent: Node, gate: GSLoadGate = null) -> Node:
+	var held := adopt(GSRegistry.get_service(CLOUD_SERVICE), gate)
+	if held != null:
+		return held
 	if disabled_by_cmdline() or GSRegistry.get_service(CLOUD_SERVICE) != null:
 		return null
 	var script := client_script_override if client_script_override != null else script_of("GSCloudClient")
@@ -86,6 +91,26 @@ static func install(parent: Node, gate: GSLoadGate = null) -> Node:
 	parent.add_child(cloud)
 	GSLog.info(CHANNEL, "standalone play fetches art slices itself", {"from": ", ".join(s["urls"]), "cache": "user://gs_cloud"})
 	return cloud
+
+
+## The start menu's content client ([constant META_ADOPT]), its progress now also shown on [param gate]; null for any other.
+## The gate is held weakly: that client outlives every game started from the menu.
+static func adopt(cloud: Object, gate: GSLoadGate) -> Node:
+	if cloud == null or not cloud.has_meta(META_ADOPT) or gate == null:
+		return null
+	var held: WeakRef = weakref(gate)
+	var saved := {}
+	var state := {"done": 0, "last": 0}
+	var client := cloud as Node
+	client.connect(&"phase_changed", func(phase: int, text: String) -> void:
+		var now := held.get_ref() as GSLoadGate
+		if now != null:
+			_on_phase(phase, text, now, client, saved))
+	client.connect(&"progress_changed", func(p: Dictionary) -> void:
+		var now := held.get_ref() as GSLoadGate
+		if now != null:
+			_on_progress(p, now, state))
+	return client
 
 
 ## The script of the global class [param class_id], or null: an addon this project may not link.

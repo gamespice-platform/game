@@ -3,11 +3,12 @@ extends RefCounted
 
 ## Makes a game's [GSConfig] operator-reachable: one layered load with the layer each value came
 ## from, a cvar per field, a `config` profile kind the workbench edits, and the yml diff.
-## Layers, weakest first: code defaults, [member json_path], the `config` profile, env and argv, then cvars.
+## Layers, weakest first: code defaults, [member json_path], the `config` profile, env, argv, the start menu's options, then cvars.
 
 const CHANNEL := "game.config"
 const PROFILE_KIND := "config"
 const DEFAULT_ID := "game"
+const _StartOptions := preload("gs_game_start_options.gd")
 
 ## Emitted when a field changes after load: [param source] is `cvar` or `workbench`.
 signal field_changed(key: String, value: Variant, source: String)
@@ -170,6 +171,7 @@ func load_layers() -> GSResult:
 				problems.append(p.error.message)
 	_note("env", config.apply_env(), "")
 	_note("argv", config.apply_cli(), "")
+	_note("start", _apply_start_options(), "")
 	for k in config.unknown_keys:
 		problems.append("unknown config key '%s'" % k)
 	var valid := config.validate()
@@ -184,6 +186,17 @@ func load_layers() -> GSResult:
 	if strict:
 		return GSResult.fail(GSError.CODE_INVALID, "; ".join(problems))
 	return GSResult.success(self)
+
+
+## The start menu's options for this config: those named `<cvar_prefix>_<field>`. Nothing when it was not started from a menu.
+func _apply_start_options() -> PackedStringArray:
+	var chosen: Dictionary = _StartOptions.values()
+	if chosen.is_empty():
+		return PackedStringArray()
+	var fields := PackedStringArray()
+	for e: Dictionary in schema():
+		fields.append(e["key"])
+	return config.apply_dictionary(_StartOptions.fields_for(cvar_prefix, fields, chosen), "start")
 
 
 func _file_present(set: GSProfileSet) -> bool:
@@ -248,7 +261,7 @@ func report_lines() -> PackedStringArray:
 	return out
 
 
-## The layer that last set [param key]: `default`, `json`, `yml`, `profile-override`, `env`, `argv`, `cvar`, `workbench`.
+## The layer that last set [param key]: `default`, `json`, `yml`, `profile-override`, `env`, `argv`, `start`, `cvar`, `workbench`.
 func source_of(key: String) -> String:
 	return String(_sources.get(key, "default")).split(" ")[0]
 
