@@ -35,6 +35,8 @@ const Route := preload("gs_game_real_match_route.gd")
 const Placement := preload("gs_game_real_match_camera.gd")
 const Arms := preload("gs_game_real_match_arms.gd")
 const Burst := preload("gs_game_real_match_burst.gd")
+const Background := preload("gs_game_real_match_background.gd")
+const Poi := preload("gs_game_real_match_poi.gd")
 ## The weapon-swap soak's clip name.
 const SOAK_CLIP := Arms.SOAK_CLIP
 ## The client properties the default view-model hooks read (the family's names).
@@ -54,6 +56,8 @@ var local_packs := ""
 var poi := Vector3.INF
 var poi_name := ""
 var errors := 0
+## --background* options (gs_game_real_match_background.gd): start-menu stills per item instead of clips when --background N > 0.
+var background := {}
 var client: Node = null
 var behind_camera: Camera3D = null
 var opponent_camera: Camera3D = null
@@ -386,6 +390,7 @@ func _initialize() -> void:
 			"--fps": capture_fps = next.to_float()
 			"--soak": soak = next.to_int()
 			"--soak-seed": soak_seed = next.to_int()
+			"--background", "--background-interval", "--background-limit", "--background-warmup", "--background-distance": background[args[i]] = next.to_float()
 			"--poi":
 				var xyz := next.split(",")
 				if xyz.size() == 3 and xyz[0].is_valid_float() and xyz[1].is_valid_float() and xyz[2].is_valid_float():
@@ -420,9 +425,15 @@ func _run() -> void:
 					printerr("%s: change to %s failed: %s" % [_tag(), map_id, str(changed.error)])
 					continue
 				await _seconds(2.0)
+				var stills := float(background.get("--background", 0.0)) > 0.0
+				# Stills are judged by eye, so a match that never reports live is still shot.
 				if not await _live(LIVE_WAIT):
-					errors += 1
 					printerr("%s: %s did not reach a live match" % [_tag(), item])
+					if not stills:
+						errors += 1
+						continue
+				if stills:
+					done += await Background.new(self, background).shoot(item)
 					continue
 				for clip in clips:
 					await _clip(item, clip)
@@ -755,46 +766,9 @@ func _aim(cam: Camera3D, at: Vector3, target: Vector3, close := Vector3(0.0, 0.3
 	cam.look_at(target)
 
 
-## The world position of the prop named [param spec] ("lib/dm_carsedan", "dm_carsedan#2"): the centre of the Nth visible node in the
-## loaded world whose name matches, or INF (with an error naming the candidates) when none does.
+## The world position of the prop named [param spec] (--poi), or INF with an error counted (gs_game_real_match_poi.gd).
 func _poi_of(spec: String) -> Vector3:
-	var want := spec
-	var nth := 0
-	if "#" in spec:
-		want = spec.get_slice("#", 0)
-		nth = spec.get_slice("#", 1).to_int()
-	want = want.get_file().get_basename().to_lower()
-	var found: Array[Vector3] = []
-	var seen: PackedStringArray = []
-	for node: Node in root.find_children("*", "Node3D", true, false):
-		var n3 := node as Node3D
-		var key := String(n3.name).to_lower()
-		if key.contains(want) and n3.is_visible_in_tree():
-			# The outermost match only: a model's own child nodes carry its name too.
-			if n3.get_parent() != null and String(n3.get_parent().name).to_lower().contains(want):
-				continue
-			var bounds := _node_bounds(n3)
-			found.append(n3.global_transform * bounds.get_center() if bounds.size != Vector3.ZERO else n3.global_position)
-		elif n3.get_parent() != null and String(n3.get_parent().name).to_lower() == "props" and seen.size() < 12:
-			seen.append(String(n3.name))
-	if nth < found.size():
-		print("%s: poi %s -> %d matches, using #%d at %s" % [_tag(), spec, found.size(), nth, found[nth]])
-		return found[nth]
-	errors += 1
-	printerr("%s: poi '%s' matched %d nodes (wanted #%d); props nodes seen: %s" % [_tag(), spec, found.size(), nth, seen])
-	return Vector3.INF
-
-
-## [param n]'s meshes' bounds in its own space.
-func _node_bounds(n: Node3D) -> AABB:
-	var box := AABB()
-	var first := true
-	for m: Node in n.find_children("*", "MeshInstance3D", true, false):
-		var mi := m as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var b := (n.global_transform.affine_inverse() * mi.global_transform) * mi.get_aabb()
-		box = b if first else box.merge(b)
-		first = false
-	return box
+	var at := Poi.find(root, spec, _tag())
+	errors += 1 if at == Vector3.INF else 0
+	return at
 

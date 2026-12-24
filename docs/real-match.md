@@ -59,3 +59,27 @@ Wiring: `gs_game_real_match.sh` runs `tools/gs_game_arms_gate.py` on the capture
 **Headless soak suite**: `qa/gs_game_arms_soak_suite.gd` runs the game's own `tools/real_match.gd` headless in a child process with only the `swap_soak` clip and `REAL_MATCH_SOAK` swaps (at least 20), so every pre-push gate soaks the game's real loadout and real `_swap_to` path. It checks geometry only (coverage, near plane, drift, visible); pixels stay with the GPU capture. A game wires it with `examples/headless_arms_soak.tscn` (root node, this script) and `headless_arms_soak` in `game.sh` SUITES; `-- --soak-seed=N` replays an order.
 
 FC is the first user (`game-fatal-contact/tools/real_match.gd`; its docs/real-match-review.md covers the HUD-name check).
+
+## Menu background stills
+
+The start menu's background is a still of each game's own live match. `tools/menu_background_shot.sh` in a game (a two-line preset of
+`gs_game_menu_background_shot.sh`) boots the same client the real match does, offline with bots, and runs the harness with
+`--background`: a spectator camera, no HUD, no name tags, no view model. It runs on a GPU box:
+
+```bash
+SHOT_DIR=$PWD gs-bootstrap/tools/gpu.sh shot <game> xvfb-run -a bash tools/menu_background_shot.sh [--maps=<id>,<id>]
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--background=N` | 30 | Stills saved per map; 0 turns the mode off |
+| `--background-warmup=S` | 15 | Seconds of play before the first try |
+| `--background-interval=S` | 1.5 | Seconds of play between tries |
+| `--background-limit=S` | 180 | Most seconds spent per map; 0 = unlimited |
+| `--background-distance=X` | 1 | Stretches the camera spots, for subjects far bigger than a player |
+
+Frames land in `screenshots/menu_background/<item>/bg_<score>_<n>.png`. The score (players in view and open room) only sorts them:
+a person picks the frame, scales it to 1920x1080 JPG and puts it in gs-server-deploy `client/backgrounds/<slug>.jpg`.
+
+`--maps` needs a map picker, or a `_change_map()` override in the game's `real_match.gd`. A game without the harness writes its own `tools/menu_background.gd`, which the preset prefers. Hooks: `_background_actors()` (who
+may be framed) and `_background_hide()` (what is not drawn).
