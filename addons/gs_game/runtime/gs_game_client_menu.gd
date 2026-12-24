@@ -22,7 +22,15 @@ static func wire_maps(c: Node) -> void:
 	if not (c.maps_rows_fn.is_valid() and c.maps_change_fn.is_valid() and owner != null \
 			and owner.has_method(&"use_maps")):
 		return
-	var made: Variant = owner.call(&"use_maps", c.maps_rows_fn, c.maps_change_fn)
+	var rows: Callable = c.maps_rows_fn
+	var change: Callable = c.maps_change_fn
+	# Solo, the list also has the pack maps not downloaded yet; connected, the server owns the list.
+	if c.offline:
+		rows = GSGameMapPacks.menu_rows(c.maps_rows_fn)
+		change = GSGameMapPacks.menu_change(c.maps_rows_fn, c.maps_change_fn, func(text: String) -> void:
+			if c.menu != null and is_instance_valid(c.menu) and c.menu.has_method(&"toast"):
+				c.menu.call(&"toast", text))
+	var made: Variant = owner.call(&"use_maps", rows, change)
 	c.maps = made if made is Object else null
 	if c.maps == null:
 		return

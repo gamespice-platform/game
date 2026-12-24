@@ -110,6 +110,47 @@ static func follow(add: Callable, subdir: String, on_more: Callable = Callable()
 		host.connect(&"maps_changed", offer.bind(true))
 
 
+## The map menu's solo list: [param rows]'s maps, then each map a pack lists that is not on disk. Looked up on each
+## opening, so it serves the shell's session too, and asking it for its list means the download question is never put.
+static func menu_rows(rows: Callable) -> Callable:
+	return func() -> Array:
+		var out: Array = (rows.call() as Array).duplicate()
+		var host: Object = GSRegistry.get_service(SERVICE)
+		if host == null or not host.has_method(&"available_maps") or not host.has_method(&"fetch_map"):
+			return out
+		var have := {}
+		for row: Dictionary in out:
+			have[str(row.get("id", ""))] = true
+		for row: Dictionary in host.call(&"available_maps"):
+			var id := str(row.get("id", ""))
+			if id != "" and not have.has(id):
+				have[id] = true
+				out.append({"id": id, "name": str(row.get("name", id)), "detail": "Download"})
+		return out
+
+
+## The map menu's solo change: a map [param rows] does not have yet is downloaded first, then [param change] runs as
+## for any other. [param say] is told what is being downloaded.
+static func menu_change(rows: Callable, change: Callable, say: Callable = Callable()) -> Callable:
+	var two := change.get_argument_count() >= 2
+	var fetch := func(id: StringName) -> GSResult:
+		if (rows.call() as Array).any(func(row: Dictionary) -> bool: return str(row.get("id", "")) == String(id)):
+			return GSResult.success(id)
+		var host: Object = GSRegistry.get_service(SERVICE)
+		if host == null or not host.has_method(&"fetch_map"):
+			return GSResult.success(id)  # Not ours to fetch: the game's own change says why it cannot.
+		if say.is_valid():
+			say.call("Downloading %s…" % id)
+		return await host.call(&"fetch_map", id)
+	if two:
+		return func(id: StringName, mode: StringName = &"") -> GSResult:
+			var got: GSResult = await fetch.call(id)
+			return await change.call(id, mode) if got.ok else got
+	return func(id: StringName) -> GSResult:
+		var got: GSResult = await fetch.call(id)
+		return await change.call(id) if got.ok else got
+
+
 ## `<owner>/<map>`, the one-map pack that stands in for [param bulk] ("" when that is no pack id).
 static func per_map_key(bulk: String, map: String) -> String:
 	if not valid_id(map) or not bulk.contains("/"):

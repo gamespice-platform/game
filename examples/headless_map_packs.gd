@@ -89,6 +89,8 @@ func _run() -> void:
 	var added: int = await host.download_all()
 	_check(added == 0 and given.size() == 2, "nothing is mounted or given twice")
 
+	await _menu(cloud, host)
+
 	host.free()
 	_check(GSRegistry.get_service(&"gs_solo") == null, "leaving unregisters")
 	var again := GSGameMapPacks.install(self)
@@ -98,6 +100,30 @@ func _run() -> void:
 	await get_tree().process_frame
 	_check(again.map_roots.size() == 2, "what was downloaded mounts again on the next start: %d" % again.map_roots.size())
 	_finish()
+
+
+## The M menu's list and pick: dust is in the game's own list, nuke is only the pack's.
+func _menu(cloud: Cloud, host: GSGameMapPacks) -> void:
+	var own: Array = [{"id": "dust", "name": "Dust"}]
+	var changed: Array = []
+	var said: Array = []
+	var rows := func() -> Array: return own
+	var listed: Array = GSGameMapPacks.menu_rows(rows).call()
+	_check(listed.size() == 2 and str(listed[1]["id"]) == "nuke" and own.size() == 1, "the menu adds the maps not on disk: %s" % str(listed))
+	var change := GSGameMapPacks.menu_change(rows, func(id: StringName) -> GSResult:
+		changed.append(id)
+		return GSResult.success(id), func(text: String) -> void: said.append(text))
+	var before := cloud.ensured.size()
+	var got: GSResult = await change.call(&"dust")
+	_check(got.ok and cloud.ensured.size() == before and said.is_empty(), "a map on disk changes with no download")
+	got = await change.call(&"nuke")
+	_check(got.ok and cloud.ensured.size() == before + 1 and said.size() == 1, "one that is not downloads first")
+	_check(changed == [&"dust", &"nuke"], "and then changes: %s" % str(changed))
+	got = await change.call(&"nope")
+	_check(not got.ok and changed.size() == 2, "a failed download changes nothing")
+	var two := GSGameMapPacks.menu_change(rows, func(_id: StringName, _mode: StringName) -> GSResult: return GSResult.success(null))
+	_check(two.get_argument_count() == 2, "a change that takes a mode still does")
+	_check(host.on_demand, "listing for the menu means nobody is asked to download all")
 
 
 func _finish() -> void:
