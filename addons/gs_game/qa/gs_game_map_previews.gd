@@ -7,6 +7,7 @@ extends Node
 ## A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270). Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
+const PROBE := preload("gs_game_start_probe.gd")
 const SIZE := Vector2i(960, 540)
 const HEIGHTS: Array[float] = [2.5, 8.0, 20.0, 45.0]
 const TURNS := 4
@@ -57,8 +58,20 @@ func _run() -> void:
 		print("not ok %s: no camera in %d s" % [map, int(LIMIT)])
 		get_tree().quit(1)
 		return
+	if not _on_map(map):
+		print("not ok %s: the game is on another map, nothing saved" % map)
+		get_tree().quit(1)
+		return
 	print("ok %s: %d stills in %s" % [map, await _shoot(main, out), out])
 	get_tree().quit(0)
+
+
+## A picture of another map under this one's name is worse than none.
+func _on_map(map: String) -> bool:
+	for node: Node in get_tree().root.find_children("*", "", true, false):
+		if node != self and not PROBE.places(node, map).is_empty():
+			return true
+	return false
 
 
 func _no_bots(node: Node) -> void:

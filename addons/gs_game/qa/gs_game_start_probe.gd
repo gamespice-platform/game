@@ -1,7 +1,7 @@
 extends Node
 ## Whether a game takes what its start menu offers. Reads `game/start.json`, moves every option off its default, starts
 ## the game the way a native build does, and reads each value back out of the running game. Exits 1 when one was ignored.
-##   <scene> [-- --host] [--map ID] [--mode ID] [--seconds N]
+##   <scene> [-- --host] [--map ID] [--mode ID] [--patience N]
 ## Solo by default; `--host` boots the self-hosted server instead. Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
@@ -26,7 +26,7 @@ func _ready() -> void:
 	_hosting = args.has("--host")
 	_map = _argument(args, "--map")
 	_mode = _argument(args, "--mode")
-	_wait = float(_argument(args, "--seconds", "60"))
+	_wait = float(_argument(args, "--patience", "60"))
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(START))
 	if not parsed is Dictionary:
 		print("not ok start.json does not parse")
@@ -170,10 +170,18 @@ func _look_difficulty(node: Node) -> void:
 			_pending["bot_difficulty"] = "%s has %s" % [node.name, level]
 
 
-## Where the game itself holds the chosen map and mode, other than the wish to start on it.
 func _look_places(node: Node) -> void:
-	if node.get_script() == null:
-		return
+	for wanted: Array in [["map", _map], ["mode", _mode]]:
+		for name_: String in places(node, str(wanted[1])):
+			if not str(_found.get(wanted[0], "")).contains("%s.%s" % [node.name, name_]):
+				_found[wanted[0]] = ("%s %s.%s" % [_found.get(wanted[0], ""), node.name, name_]).strip_edges()
+
+
+## The members in which a game's node holds `id` as its map or mode, other than the wish to start on it.
+static func places(node: Node, id: String) -> PackedStringArray:
+	var found := PackedStringArray()
+	if node.get_script() == null or id == "":
+		return found
 	for property in node.get_property_list():
 		if not int(property["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
 			continue
@@ -190,12 +198,11 @@ func _look_places(node: Node) -> void:
 				continue
 			held = (held as Object).get(&"id")
 		elif held is Dictionary:
-			held = (held as Dictionary).get("id")
-		if not (held is String or held is StringName) or str(held) == "":
-			continue
-		for wanted: Array in [["map", _map], ["mode", _mode]]:
-			if str(held) == str(wanted[1]) and not str(_found.get(wanted[0], "")).contains("%s.%s" % [node.name, name_]):
-				_found[wanted[0]] = ("%s %s.%s" % [_found.get(wanted[0], ""), node.name, name_]).strip_edges()
+			var of_ids := (held as Dictionary).is_typed_key() and (held as Dictionary).get_typed_key_builtin() != TYPE_STRING
+			held = null if of_ids else (held as Dictionary).get("id")
+		if (held is String or held is StringName) and str(held) == id:
+			var _added := found.append(name_)
+	return found
 
 
 func _take(key: String, where: String) -> void:
