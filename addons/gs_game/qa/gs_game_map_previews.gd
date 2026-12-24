@@ -3,6 +3,8 @@ extends Node
 ## until it has a camera, then photographs the spot from around and above it, without the HUD.
 ##   <scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS] [--ahead METRES,METRES]
 ## --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot.
+## --along NODE: and the same ring along that node's `points` (a road, a course), for games that start away from the map.
+## `*` matches anything and `{map}` is the map's id: `--along "Route_*{map}"`.
 ## Without --map: every map in game/start.json, each in a process of its own.
 ##   <scene> -- --packs [--maps ID,ID] [--jobs N] [--size 480x270]
 ## --packs: every published map the game has no picture of, downloaded and started the way the menu does. `--list` only names them.
@@ -16,6 +18,7 @@ const PROBE := preload("gs_game_start_probe.gd")
 const CONTENT := preload("../runtime/gs_game_start_content.gd")
 const HEIGHTS: Array[float] = [2.5, 8.0, 20.0, 45.0]
 const TURNS := 4
+const ALONG: Array[float] = [0.05, 0.3, 0.55, 0.8]
 const SOURCE_FOLDERS: PackedStringArray = ["res://maps", "res://maps/imported", "res://maps/imported_dm", "res://maps/custom",
 	"res://world", "res://worlds", "res://worlds_dm", "res://courses"]
 ## Seconds a game gets to put a camera up.
@@ -229,6 +232,25 @@ func _shoot(main: Camera3D, out: String) -> int:
 		if not ground.is_empty():
 			spot = (ground["position"] as Vector3) + Vector3.UP * 2.0
 		saved += await _ring(view, camera, spot, facing, out, metres + "m_")
+	return saved + await _along(view, camera, out)
+
+
+func _along(view: SubViewport, camera: Camera3D, out: String) -> int:
+	var args := OS.get_cmdline_user_args()
+	var wanted := _argument(args, "--along", "").replace("{map}", _argument(args, "--map", ""))
+	if wanted == "":
+		return 0
+	var road := get_tree().root.find_child(wanted, true, false) as Node3D
+	if road == null or not &"points" in road or (road.get(&"points") as PackedVector3Array).size() < 2:
+		print("not ok no node %s with points to follow" % wanted)
+		return 0
+	var points: PackedVector3Array = road.get(&"points")
+	var saved := 0
+	for part: float in ALONG:
+		var index := mini(int(part * points.size()), points.size() - 2)
+		var way := road.global_basis * (points[index + 1] - points[index])
+		var at := road.global_transform * points[index] + Vector3.UP * 2.0
+		saved += await _ring(view, camera, at, atan2(-way.x, -way.z), out, "along%d_" % int(part * 100.0))
 	return saved
 
 
