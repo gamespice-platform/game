@@ -25,6 +25,7 @@ var _collection_rows: Array = []
 var _pictures := {}
 var _manifests := {}
 var _listing := true
+var _failed := false
 
 
 ## The one under [param tree]'s root, made if missing. Null where nothing can be downloaded (no gs-cloud in the build).
@@ -58,6 +59,15 @@ func _ready() -> void:
 ## True until every collection and pack has answered or failed.
 func is_listing() -> bool:
 	return _listing or (packs != null and not bool(packs.get(&"listed")))
+
+
+## What the menu says under its maps: still looking, or that some could not be listed. "" when all are there.
+func note() -> String:
+	if is_listing():
+		return "Looking for more maps to download..."
+	if _failed or (packs != null and not (packs.get(&"unlisted") as PackedStringArray).is_empty()):
+		return "Could not load the full map list. Maps to download may be missing."
+	return ""
 
 
 ## Waits until the published maps are known, at most [param seconds].
@@ -192,6 +202,7 @@ func _list_collections() -> void:
 		var ids := collection_ids(await _get_json("%s/collection.json" % collection), collection)
 		if ids.is_empty():
 			GSLog.warn(CHANNEL, "a map collection could not be read", {"collection": collection})
+			_failed = true
 		for id in ids:
 			_collection_rows.append(collection_row(collection, id))
 	_listing = false

@@ -16,6 +16,7 @@ const DIR := "user://start_probe"
 var _hosting := false
 var _map := ""
 var _mode := ""
+var _mode_held := false
 var _wait := 60.0
 var _data := {}
 var _values := {}
@@ -49,20 +50,36 @@ func _ready() -> void:
 
 func _choose() -> void:
 	var maps: Array = _data.get("maps", [])
-	if _map == "" and not maps.is_empty():
-		_map = str(maps[-1]["id"])
 	var modes: Array = _data.get("modes", [])
-	if _mode == "" and not modes.is_empty():
-		_mode = str(modes[-1]["id"])
+	var chosen := {}
+	for mode: Dictionary in modes:
+		var id := str(mode.get("id", ""))
+		var here := maps.any(func(row: Dictionary) -> bool: return _hosts(row, id))
+		if _mode == id or (_mode == "" and str(mode.get("only", "")) != ("solo" if _hosting else "host") \
+				and (not mode.get("needs_map", false) or _pack_map != "" or here)):
+			chosen = mode
+	_mode = str(chosen.get("id", _mode))
+	if _map == "":
+		for row: Dictionary in maps:
+			if _hosts(row, _mode):
+				_map = str(row["id"])
+	# A mode that is only a set of options, or that the map decides, is proved by those: no node holds its id.
+	_mode_held = modes.size() > 1 and not chosen.has("set") and not bool(chosen.get("needs_map", false))
 	for option: Dictionary in _data.get("options", []):
 		var only := str(option.get("only", ""))
 		var in_modes: Array = option.get("modes", [])
 		if only == ("solo" if _hosting else "host") or (not in_modes.is_empty() and not in_modes.has(_mode)):
 			continue
 		_values[str(option["key"])] = _moved(option)
+	_values.merge(chosen.get("set", {}), true)
 	if _data.has("bots"):
 		_bots = int(_data["bots"]) + 1
 		_values["bot_quota"] = _bots
+
+
+static func _hosts(row: Dictionary, mode: String) -> bool:
+	var modes: Array = row.get("modes", [])
+	return modes.is_empty() or mode == "" or modes.has(mode)
 
 
 static func _moved(option: Dictionary) -> Variant:
@@ -89,7 +106,7 @@ func _get_pack_map() -> bool:
 		return false
 	await content.call(&"wait_listed")
 	var rows: Array = (content.call(&"rows") as Array).filter(func(row: Dictionary) -> bool:
-		return row.get("delivery") == "pack" and (str(row["id"]) == _pack_map or _pack_map == "any"))
+		return row.get("delivery") == "pack" and (str(row["id"]) == _pack_map or (_pack_map == "any" and _of_mode(row))))
 	# One that has to be downloaded shows more, but a pack an earlier run left on this machine still has to start.
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return not a["downloaded"] and b["downloaded"])
 	if rows.is_empty():
@@ -104,6 +121,12 @@ func _get_pack_map() -> bool:
 	return got.ok
 
 
+## Whether a published map's kind is the chosen mode, or no mode of this game's at all.
+func _of_mode(row: Dictionary) -> bool:
+	var kind := str(row.get("map_kind", ""))
+	return kind == _mode or not (_data.get("modes", []) as Array).any(func(mode: Dictionary) -> bool: return str(mode.get("id", "")) == kind)
+
+
 func _run() -> void:
 	if _pack_map != "" and not await _get_pack_map():
 		get_tree().quit(1)
@@ -113,6 +136,8 @@ func _run() -> void:
 	for key: String in _values:
 		_pending[key] = "never seen"
 	if _hosting:
+		_pending["max_players"] = "never seen"
+		_values["max_players"] = int(_data.get("max_players", 0)) + 1
 		_boot_host()
 	else:
 		var _hooked := get_tree().node_added.connect(_apply_bots)
@@ -121,7 +146,7 @@ func _run() -> void:
 	while Time.get_ticks_msec() < until:
 		await get_tree().create_timer(0.5, true, false, true).timeout
 		_look()
-		if _pending.is_empty() and (_map == "" or _found.has("map")) and (_mode == "" or _found.has("mode")):
+		if _pending.is_empty() and (_map == "" or _found.has("map")) and (not _mode_held or _found.has("mode")):
 			break
 	_report()
 
@@ -135,7 +160,7 @@ func _boot_host() -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	var _stored := file.store_string(JSON.stringify({"ready": DIR.path_join("ready"), "port": 26000 + absi(hash(_data.get("id"))) % 4000,
 			"server_scene": _data.get("server_scene", ""), "module": _data.get("module", ""), "map": _map, "pack_map": _pack_map != "",
-			"max_players": _data.get("max_players", 0), "map_command": _data.get("map_command", ""), "values": _values}))
+			"max_players": _values["max_players"], "map_command": _data.get("map_command", ""), "values": _values}))
 	file.close()
 	var host := (load(HOST) as GDScript).new() as Node
 	host.name = "Host"
@@ -171,11 +196,14 @@ func _look() -> void:
 			_look_in((load(script) as GDScript).get(&"binder"), "HungryTuning")
 	if console == null:
 		return
+	var room := console.call(&"find_cvar", "sv_maxplayers") as Object
+	if _pending.has("max_players") and room != null and _same(room.call(&"get_string"), _values["max_players"]):
+		_take("max_players", "sv_maxplayers")
 	for key: String in _pending.keys():
 		var cvar := console.call(&"find_cvar", key) as Object
 		if cvar != null and key in ["bot_quota", "bot_difficulty"] and _same(cvar.call(&"get_string"), _values[key]):
 			_take(key, "cvar")
-		elif cvar == null and key != "host":
+		elif cvar == null and key not in ["host", "max_players"]:
 			_pending[key] = "no such cvar on the server"
 
 
@@ -273,7 +301,7 @@ static func _number(v: Variant) -> float:
 
 func _report() -> void:
 	for wanted: Array in [["map", _map], ["mode", _mode]]:
-		if str(wanted[1]) == "":
+		if str(wanted[1]) == "" or (wanted[0] == "mode" and not _mode_held):
 			continue
 		if _found.has(wanted[0]):
 			print("ok %s = %s (%s)" % [wanted[0], wanted[1], _found[wanted[0]]])

@@ -32,6 +32,8 @@ var map_keys: PackedStringArray = PackedStringArray()
 var available: Array = []
 ## True once every declared pack has answered or failed.
 var listed := false
+## The packs whose maps could not be read the last time they were listed.
+var unlisted := PackedStringArray()
 ## Set by [method available_maps]: the game downloads each map when it is picked, so nobody is asked.
 var on_demand := false
 var start_map: StringName = &""
@@ -428,14 +430,17 @@ func _has_map(id: String) -> bool:
 
 func _list() -> void:
 	var rows: Array = []
+	unlisted.clear()
 	for pack in packs:
 		var version := await latest_version(pack)
 		if version == "":
 			GSLog.warn(CHANNEL, "a map pack's newest version could not be read", {"pack": pack})
+			unlisted.append(pack)
 			continue
 		var resolved: GSResult = await _manifest(pack, version)
 		if not resolved.ok:
 			GSLog.warn(CHANNEL, "a map pack's manifest could not be read", {"pack": pack, "why": str(resolved.error)})
+			unlisted.append(pack)
 			continue
 		rows.append_array(provided_maps(resolved.value.get(&"provides"), pack))
 	available = rows
