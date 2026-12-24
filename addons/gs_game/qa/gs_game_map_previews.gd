@@ -277,7 +277,19 @@ func _save(view: SubViewport, path: String) -> int:
 	for i: int in 4:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	return 1 if view.get_texture().get_image().save_png(path) == OK else 0
+	var still := view.get_texture().get_image()
+	# A camera inside a wall sees one colour. That is no candidate, and a GPU box takes it for a render that failed.
+	var small := still.duplicate() as Image
+	small.resize(16, 9, Image.INTERPOLATE_BILINEAR)
+	var darkest := 1.0
+	var brightest := 0.0
+	for at in 144:
+		var light := small.get_pixel(at % 16, floori(at / 16.0)).get_luminance()
+		darkest = minf(darkest, light)
+		brightest = maxf(brightest, light)
+	if brightest - darkest < 0.02:
+		return 0
+	return 1 if still.save_png(path) == OK else 0
 
 
 static func _argument(args: PackedStringArray, name_: String, fallback: String) -> String:
