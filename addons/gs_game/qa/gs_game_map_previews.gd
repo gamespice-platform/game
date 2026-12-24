@@ -168,8 +168,9 @@ func _run() -> void:
 	var _changed := get_tree().change_scene_to_file(str(ProjectSettings.get_setting("application/run/main_scene")))
 	var until := Time.get_ticks_msec() + int(LIMIT * 1000.0)
 	var settle := float(_argument(args, "--settle", "12"))
-	while get_viewport().get_camera_3d() == null and Time.get_ticks_msec() < until:
-		await get_tree().process_frame
+	# A game may open on its default map and change to this one once it has it, so the camera alone says nothing.
+	while (get_viewport().get_camera_3d() == null or not _on_map(map)) and Time.get_ticks_msec() < until:
+		await get_tree().create_timer(0.25, true, false, true).timeout
 	await get_tree().create_timer(settle, true, false, true).timeout
 	var main := get_viewport().get_camera_3d()
 	if main == null:
