@@ -6,7 +6,7 @@ A walk through a whole map the way a player could, captured for the fresh judge 
 
 | File | What |
 | --- | --- |
-| `tools/map_roam.gd` | `extends GSGameMapRoam`; overrides `_load_map(id, holder)` (builds scene, lighting and collision under `holder`; returns `{scene, body, spawns, nav_source}`) `_load_original(id, holder)` (the same map unconverted, from its `<id>_orig` pack; same return; empty skips the original) and, as needed, `_scratch`, `_mount_pack` (`--local-packs`), `_default_maps` |
+| `tools/map_roam.gd` | `extends GSGameMapRoam`; overrides `_load_map(id, holder)` (builds scene, lighting and collision under `holder`; returns `{scene, body, spawns, nav_source}`, plus `ladders`: the ladder volumes as `Array[AABB]`) `_load_original(id, holder)` (the same map unconverted, from its `<id>_orig` pack; same return; empty skips the original) and, as needed, `_scratch`, `_mount_pack` (`--local-packs`), `_default_maps` |
 | `tools/map_roam.sh` | `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_map_roam.sh" "$@"` |
 | `tools/map_roam_shot.sh` | `exec bash addons/gs_game/tools/gs_game_visual_qa_shot.sh --script tools/map_roam.gd --out screenshots/map_roam --fps 5 --keep '^ROAM\|map_roam:' -- "$@"` (after `cd` to the repo; gpu.sh runs only a game's `tools/*.sh`) |
 | `tools/map_roam.conf` | `MAP_ROAM_NAME`, `MAP_ROAM_REPOS` (judge `--repos`), `MAP_ROAM_ASSET_PACK` (the verdict's asset is `pack/map`), `MAP_ROAM_ASSET_PACKS` (`glob=pack ...` for maps that ship in another pack, e.g. `surf_*=fc-surf-dm-maps`) |
@@ -34,7 +34,7 @@ After each converted map the roam writes `<out>/<map>/plan.json` (every camera p
 
 | Step | How |
 | --- | --- |
-| Walkable set | `GSBotNav` baked from the map's brushes (the game's `nav_source`, the same slab filter as its bots); triangle centres and edge midpoints thinned to 1.5 m. A raycast grid (2 m, 1.9 m headroom) when nothing bakes |
+| Walkable set | `GSBotNav` baked from the map's brushes (the game's `nav_source`, the same slab filter as its bots); triangle centres and edge midpoints thinned to 1.5 m. Only what a path from a spawn reaches, over the nav mesh plus its drop, hop (1.2 m jump) and ladder edges, so no roof or brush top a player cannot get to. A raycast grid (2 m, 1.9 m headroom) when nothing bakes |
 | Stops | every spawn and every chokepoint (a narrow-across, open-along spot, at most 12) gets a spin; then a nearest-first tour of the samples every `--step` metres |
 | Frames | `<out>/<map>/_frames/roam/f_NNN.jpg`; gs-game's shot tool turns them into `roam_fp_sheet.png` and `roam.mp4` |
 | Coverage | the share of walkable samples seen from some stop: in range (40 m), in the camera's frustum, with a clear ray. `coverage.png` is the top-down map, green seen, red missed, yellow spawns |

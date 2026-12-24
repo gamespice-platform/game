@@ -19,6 +19,7 @@ const VEHICLE := "(?i)(car|truck|van|vehicle|bus|jeep|taxi|sedan)"
 
 const ORIG_SUFFIX := "_orig"
 const VIEWS := preload("res://addons/gs_game/qa/gs_game_map_roam_views.gd")
+const REACH := preload("res://addons/gs_game/qa/gs_game_map_roam_reach.gd")
 
 var _out := "screenshots/map_roam"
 var _maps: PackedStringArray = []
@@ -72,7 +73,8 @@ func _default_maps() -> PackedStringArray:
 
 
 ## Builds the map under holder (scene, lighting, collision) and returns {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
-## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake)}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
+## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake),
+## "ladders": optional Array[AABB] (ladder volumes; floor only a ladder leads to is left out without them)}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
 func _load_map(_id: String, _holder: Node3D) -> Dictionary:
 	return {}
 
@@ -192,7 +194,7 @@ func _roam(id: String, plan_of: String = "") -> bool:
 	var stops: Array[Dictionary] = []
 	var shots: Array[Dictionary] = []
 	if replay.is_empty():
-		var pts := await _walkable(loaded.get("nav_source"), body, spawns)
+		var pts := await _walkable(loaded.get("nav_source"), body, spawns, loaded.get("ladders", []))
 		source = pts.source
 		samples = pts.points
 		stops = _plan(samples, spawns, pts.nav)
@@ -293,7 +295,7 @@ func _read_plan(id: String) -> Dictionary:
 # walkable points
 
 ## The nav mesh's triangle centres thinned to one per metre-and-a-half cell, or a raycast grid when nothing bakes.
-func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
+func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], ladders: Array = []) -> Dictionary:
 	var nav = load(BOT_NAV).new()  # by path: gs-bot is not part of this addon's own CI
 	var res: GSResult = nav.bake(src if src != null else body, AGENT, 0, [])
 	if src != null and src != body:
@@ -315,49 +317,13 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3]) -> Dictionary:
 				if not cells.has(key):
 					cells[key] = m
 		if cells.size() > 0:
-			var kept := _connected(cells, spawns, nav)
+			REACH.link(nav, ladders)
+			# Links are not in the paths until the navigation server has synced them.
+			while nav.has_method("settled") and not nav.settled():
+				await physics_frame
+			var kept := REACH.connected(cells, spawns, nav)
 			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav}
 	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
-
-
-## Only the walkable cells joined to a spawn (or, with no spawn on the mesh, the largest island): a stray nav island far
-## from the map sent the tour, and so the camera, out into the void past it.
-func _connected(cells: Dictionary, spawns: Array[Vector3], nav: Variant) -> Array:
-	var comp := {}
-	var sizes: Array[int] = []
-	for start: Vector3i in cells:
-		if comp.has(start):
-			continue
-		var id := sizes.size()
-		var count := 0
-		var todo: Array[Vector3i] = [start]
-		comp[start] = id
-		while todo.size() > 0:
-			var c: Vector3i = todo.pop_back()
-			count += 1
-			for dx in range(-1, 2):
-				for dz in range(-1, 2):
-					for dy in range(-2, 3):
-						var n := c + Vector3i(dx, dy, dz)
-						if cells.has(n) and not comp.has(n):
-							comp[n] = id
-							todo.append(n)
-		sizes.append(count)
-	var keep := {}
-	for s in spawns:
-		var q: Vector3 = nav.closest(s)
-		var key := Vector3i(floori(q.x / 1.5), floori(q.y / 1.5), floori(q.z / 1.5))
-		for dy in range(-2, 3):
-			var k := key + Vector3i(0, dy, 0)
-			if comp.has(k):
-				keep[comp[k]] = true
-	if keep.is_empty():
-		keep[sizes.find(sizes.max())] = true
-	var out := []
-	for key: Vector3i in cells:
-		if keep.has(comp[key]):
-			out.append(cells[key])
-	return out
 
 
 func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
