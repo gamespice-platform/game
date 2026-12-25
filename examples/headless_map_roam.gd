@@ -13,12 +13,14 @@ class FakeNav:
 	## Points at this height or above the stairs have no way up to them.
 	var roof_y: float = 2.5
 	var stairs_x: float = 20.0
+	## False: no drop off the roof either.
+	var two_way := true
 
 	func closest(at: Vector3) -> Vector3:
 		return at
 
 	func path_length(from: Vector3, to: Vector3) -> float:
-		if to.y >= roof_y and to.x < stairs_x:
+		if to.y >= roof_y and to.x < stairs_x or not two_way and from.y >= roof_y and from.x < stairs_x:
 			return INF
 		return from.distance_to(to)
 
@@ -74,6 +76,13 @@ func _ready() -> void:
 	_check(kept.size() == 9, "every floor cell is kept (%d of 9)" % kept.size())
 	kept = Reach.connected(cells, spawns, LargeNav.new())
 	_check(kept.size() == 9 and not kept.has(roof), "a nav with islands is asked those, not the path search (%d of 9)" % kept.size())
+	var left: Dictionary = Reach.left_out(cells, kept, spawns, FakeNav.new())
+	_check(left.floor_samples == 10 and left.reached_pct == 90.0 and left.spawn_groups == 1, "the report says how much floor a spawn leads to (%s)" % left)
+	_check(left.cut_off.size() == 1 and left.cut_off[0].samples == 1, "and names what was left out")
+	var apart: Array[Vector3] = [spawns[0], roof]
+	var shut := FakeNav.new()
+	shut.two_way = false
+	_check(Reach.left_out(cells, kept, apart, shut).spawn_groups == 2, "two spawns no way joins are two groups")
 	var none: Array[Vector3] = []
 	kept = Reach.connected(cells, none, FakeNav.new())
 	_check(kept.has(cells[Vector3i(0, 0, 0)]) and not kept.has(roof), "with no spawn, the largest island's floor")

@@ -7,7 +7,7 @@
 # Run as gamedev from the checkout or a ~/wt worktree (staging01/02 through gpu.sh, never Chrome here):
 #   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
 #        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]] [--require-gpu]
-#        [--min-coverage 80]
+#        [--min-coverage 80] [--min-reached 25]
 # --orig-packs DIR stages the unconverted `<id>_orig` pack folders (gs-map-convert `regen --orig-textures`) the game's `_load_original` builds for the roam of the original.
 # `<id>_orig` folders are references: swept and published, never judged and never counted in the exit code.
 # --publish puts every roam under screenshots/map_roam (the converted map and its `<id>_orig` original, same camera coordinates) on the Nightly
@@ -15,12 +15,16 @@
 # --require-gpu never renders on this machine when no GPU box takes the capture (gs_game_visual_qa.sh waits GPU_SHOT_WAIT x GPU_TRIES): exit 76, nothing published.
 # --min-coverage P: a map whose roam saw less than P % of its walkable samples fails the run (0 = no floor): its flags and its verdict speak
 # for the seen part only. The printed `unseen` line says why the rest was missed.
+# --min-reached P: the walkable samples are the floor a way from a spawn leads to; when that is less than P % of all floor on the nav mesh and
+# one island left out is bigger than all of it, the roam saw a corner of the map (a door baked shut, a missing ladder) and its coverage says nothing: the run
+# fails (0 = off; surf_* maps only print it, nobody walks their ramps).
 # Exit: 0 clean sweep, enough coverage and production-ready verdicts, 1 sweep flags, low coverage or a judge defect, 2 usage, 76 no GPU box (--require-gpu).
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/map_roam.conf ]] && source tools/map_roam.conf
 out=screenshots/map_roam
 min_cov=${MAP_ROAM_MIN_COVERAGE:-80}
+min_reach=${MAP_ROAM_MIN_REACHED:-25}
 cap=() vqa=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams pack_rules=${MAP_ROAM_ASSET_PACKS:-}
 while (($#)); do
   case $1 in
@@ -37,6 +41,9 @@ while (($#)); do
     --min-coverage)
       [[ ${2:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "map_roam.sh: --min-coverage takes a percentage" >&2; exit 2; }
       min_cov=$2; shift 2 ;;
+    --min-reached)
+      [[ ${2:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "map_roam.sh: --min-reached takes a percentage" >&2; exit 2; }
+      min_reach=$2; shift 2 ;;
     --asset-pack) pack=$2 pack_rules=; shift 2 ;;
     --publish)
       publish=1; shift
@@ -71,7 +78,7 @@ for dir in "$out"/*/; do
   # `<id>_orig` is the unconverted original, a reference for the judge, not an asset: its sweep is printed but never fails the run
   orig_ok=1
   [[ $item == *_orig ]] && orig_ok=0
-  python3 - "$dir/report.json" "$item" "$orig_ok" "$min_cov" << 'PY' || { ((orig_ok)) && rc=1; }
+  python3 - "$dir/report.json" "$item" "$orig_ok" "$min_cov" "$min_reach" << 'PY' || { ((orig_ok)) && rc=1; }
 import json, sys
 r = json.load(open(sys.argv[1]))
 print("map_roam.sh: %s coverage %.1f%% (%d/%d samples), %d frames, flags %s" % (sys.argv[2], r["coverage_pct"], r["seen_samples"], r["walkable_samples"], r["frames"], r["flag_counts"] or "none"))
@@ -83,7 +90,16 @@ if u:
 low = sys.argv[3] == "1" and r["coverage_pct"] < float(sys.argv[4])
 if low:
     print("map_roam.sh: %s LOW COVERAGE: %.1f%% is under the %s%% floor (docs/map-roam.md, Coverage)" % (sys.argv[2], r["coverage_pct"], sys.argv[4]))
-sys.exit(1 if low or (r["flags"] and sys.argv[3] == "1") else 0)
+reached = r.get("reached_pct")
+hollow = False
+if reached is not None:
+    print("  reached: %.1f%% of %d floor samples, %d spawn group(s); left out: %s" % (reached, r["floor_samples"], r["spawn_groups"],
+          ", ".join("%d at %s" % (c["samples"], c["at"]) for c in r["cut_off"]) or "nothing"))
+    hollow = (sys.argv[3] == "1" and not sys.argv[2].startswith("surf_") and reached < float(sys.argv[5])
+              and max((c["samples"] for c in r["cut_off"]), default=0) > r["walkable_samples"])
+if hollow:
+    print("map_roam.sh: %s HOLLOW ROAM: a way from a spawn leads to %.1f%% of its floor, under %s%% (docs/map-roam.md, Hollow roam)" % (sys.argv[2], reached, sys.argv[5]))
+sys.exit(1 if low or hollow or (r["flags"] and sys.argv[3] == "1") else 0)
 PY
 done
 publish_roams() {

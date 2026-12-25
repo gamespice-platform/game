@@ -39,6 +39,8 @@ var _tex_cache := {}
 var _surf_cache := {}
 var _flags := {}
 var _meshes: Array[MeshInstance3D] = []
+## [method REACH.left_out] of the map being roamed; empty on a replay or a raycast grid.
+var _reach: Dictionary = {}
 var _swept := {}
 
 
@@ -73,7 +75,9 @@ func _default_maps() -> PackedStringArray:
 
 ## Builds the map under holder (scene, lighting, collision) and returns {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
 ## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake),
-## "ladders": optional Array[AABB] (ladder volumes; floor only a ladder leads to is left out without them)}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
+## "ladders": optional Array[AABB] (ladder volumes; floor only a ladder leads to is left out without them),
+## "teleports": optional Array of {"box": AABB, "to": Vector3}, "doors": optional Array[CollisionShape3D], shut for the camera
+## and off for the bake: a door that opens in play is no wall, and baked shut it cuts off every room behind it}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
 func _load_map(_id: String, _holder: Node3D) -> Dictionary:
 	return {}
 
@@ -160,6 +164,7 @@ func _roam(id: String, plan_of: String = "") -> bool:
 	_flags.clear()
 	_swept.clear()
 	_meshes.clear()
+	_reach = {}
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var replay: Dictionary = _read_plan(plan_of) if plan_of != "" else {}
@@ -192,7 +197,8 @@ func _roam(id: String, plan_of: String = "") -> bool:
 	var samples := PackedVector3Array()
 	var shots: Array[Dictionary] = []
 	if replay.is_empty():
-		var pts := await _walkable(loaded.get("nav_source"), body, spawns, loaded.get("ladders", []))
+		var pts := await _walkable(loaded.get("nav_source"), body, spawns, loaded)
+		_reach = pts.get("reach", {})
 		source = pts.source
 		samples = pts.points
 		shots = COVER.plan(self, samples, _spins(samples, spawns, pts.nav))
@@ -243,6 +249,7 @@ func _finish_report(id: String, plan_of: String, source: String, samples: Packed
 	var cov := 100.0 * _seen_pts.size() / maxf(1.0, samples.size())
 	var report := _report(id, source, samples.size(), cov, stop_count, n, spawns.size())
 	report["views_dropped"] = _dropped
+	report.merge(_reach)
 	report["unseen"] = COVER.unseen(self, samples, _seen_pts)
 	if plan_of != "":
 		report["replays"] = plan_of
@@ -252,7 +259,8 @@ func _finish_report(id: String, plan_of: String, source: String, samples: Packed
 	f.close()
 	_coverage_png(id, samples, spawns)
 	print("ROAMREPORT %s" % JSON.stringify(report))
-	print("ROAM %s" % JSON.stringify({"map": id, "coverage_pct": snappedf(cov, 0.1), "frames": n, "flags": report.flag_counts, "source": source}))
+	print("ROAM %s" % JSON.stringify({"map": id, "coverage_pct": snappedf(cov, 0.1), "reached_pct": report.get("reached_pct"), "spawn_groups": report.get("spawn_groups"),
+		"frames": n, "flags": report.flag_counts, "source": source}))
 
 
 ## Records the camera shots of the converted map's roam so `<id>_orig` replays them.
@@ -291,9 +299,14 @@ func _read_plan(id: String) -> Dictionary:
 # walkable points
 
 ## The nav mesh's triangle centres thinned to one per metre-and-a-half cell, or a raycast grid when nothing bakes.
-func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], ladders: Array = []) -> Dictionary:
+func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], loaded: Dictionary = {}) -> Dictionary:
 	var nav = load(BOT_NAV).new()  # by path: gs-bot is not part of this addon's own CI
+	var doors: Array = loaded.get("doors", [])
+	for d: CollisionShape3D in doors:
+		d.disabled = true
 	var res: GSResult = nav.bake(src if src != null else body, AGENT, 0, [])
+	for d: CollisionShape3D in doors:
+		d.disabled = false
 	if src != null and src != body:
 		src.queue_free()
 	var cells := {}
@@ -313,12 +326,12 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], ladders: Array
 				if not cells.has(key):
 					cells[key] = m
 		if cells.size() > 0:
-			REACH.link(nav, ladders)
+			REACH.link(nav, loaded.get("ladders", []), loaded.get("teleports", []))
 			# Links are not in the paths until the navigation server has synced them.
 			while nav.has_method("settled") and not nav.settled():
 				await physics_frame
 			var kept := REACH.connected(cells, spawns, nav)
-			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav}
+			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav, "reach": REACH.left_out(cells, kept, spawns, nav)}
 	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
 
 

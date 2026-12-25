@@ -42,6 +42,20 @@ After each converted map the roam writes `<out>/<map>/plan.json` (every camera p
 | Unseen | `unseen` in the report says why the rest was missed, with up to five places each (table below) |
 | Sweep | at each stop, every mesh in view is checked once (surface by surface) |
 
+## Hollow roam
+
+Coverage is a share of the floor a way from a spawn leads to. If the nav is cut there (a door baked shut, no ladder, no teleport), the share is of a corner of the map and reads high: ctf-bank-job once had 100 % of its four spawn rooms. The report therefore also says:
+
+| Field | Meaning |
+|---|---|
+| `reached_pct`, `floor_samples` | the part of all floor on the nav mesh a spawn leads to; under `--min-reached` (25; `MAP_ROAM_MIN_REACHED`) with one `cut_off` island bigger than all that was reached, the run fails, and so does `map_queue.py done` |
+| `spawn_groups` | sets of spawns no way joins; more than one on a map whose teams meet is a cut |
+| `cut_off` | the largest islands left out, with a point on each: roofs and hill tops belong there (a town reaches 23 % and is fine), rooms and streets do not |
+
+`surf_*` maps only print the line: nobody walks a ramp, so their roam covers the start and the platforms it leads to.
+
+The game's `_load_map` gives the nav what players use: `doors` (shapes shut for the camera, off for the bake), `ladders`, `teleports`.
+
 ## Low coverage
 
 Flags and verdict speak only for the floor a frame showed, so a map under `--min-coverage` is not checked, however clean its sweep. gs-map-convert's `map_queue.py done` refuses it too.
