@@ -2,7 +2,7 @@ extends Node
 
 ## The map editor's Vehicles tab: place, move, inspect, delete, undo, save and live apply.
 
-const CHECKS := 14
+const CHECKS := 20
 const Pads := preload("res://addons/gs_game/runtime/gs_game_map_edit_vehicle_pads.gd")
 
 var _passed := 0
@@ -53,6 +53,38 @@ func _ready() -> void:
 	_check(live[0].size() == 1, "closing with edits it discards puts the saved pads back")
 	pads.attach({})
 	_check(pads.import_text("[]") != "" and pads.import_text(pads.export_text()) == "", "import takes its own export only")
+
+	pads.detach()
+
+	var map: Array = [doc]
+	var asked: Array = [0]
+	var two := Pads.new(func() -> String: return map[0], func() -> Array:
+		asked[0] += 1
+		return ["tank"])
+	two.teams_fn = func() -> Array: return ["1", {"id": "2", "label": "Blue"}]
+	two.applied.connect(func(list: Array) -> void: live[0] = list)
+	two.attach({})
+	var red := two.create("tank", Vector3.ZERO, Vector3.FORWARD)
+	two.set_property(red, "team", "2")
+	two.rows()
+	two.kinds()
+	_check(asked[0] == 1, "the vehicles are asked for once while the editor is open")
+	var team: Dictionary = two.properties(red)[1]
+	_check(team["type"] == Pads.TYPE_CHOICE and team["options"].size() == 3 and team["options"][2] == {"value": "2", "label": "Blue"},
+		"a game's teams are a choice")
+	two.set_property(red, "team", "9")
+	_check(two.properties(red)[1]["options"].any(func(o: Dictionary) -> bool: return o["value"] == "9"), "a team it does not have is still shown")
+	live[0] = ["untouched"]
+	map[0] = "user://pads_other.json"
+	two.detach()
+	_check(live[0] == ["untouched"], "closing after a map change puts nothing in force")
+	map[0] = doc
+	two.attach({})
+	var odd := '{"vehicle_pads":[{"id":"a","vehicle":"tank","pos":[0,0,0],"team":2,"yaw":null,"enabled":"yes"}]}'
+	_check(two.import_text(odd) == "" and two.list()[0]["team"] == "2" and two.list()[0]["yaw"] == 0.0 and two.list()[0]["enabled"] == true,
+		"a field of the wrong type is its default")
+	_check(two.import_text('{"vehicle_pads":[{"id":"a","vehicle":"tank","pos":[0,"x",0]}]}') != "", "a position that is no position is refused")
+	two.detach()
 
 	DirAccess.remove_absolute(doc)
 	DirAccess.remove_absolute(beside)

@@ -13,7 +13,7 @@ extends "res://addons/gs_game/runtime/gs_game_map_edit_provider.gd"
 ## [/codeblock]
 
 ## The pads as they now are, after every edit, and the saved ones when the editor closes
-## with edits it discards: what a running game puts in force.
+## with edits it discards (not when the map has changed under it): what a running game puts in force.
 signal applied(pads: Array)
 
 const PADS := "vehicle_pads"
@@ -26,8 +26,10 @@ const BOX := AABB(Vector3(-1.5, 0.0, -2.5), Vector3(3.0, 2.0, 5.0))
 var world_doc_fn: Callable = Callable()
 ## func() -> Array: the vehicles a pad may hold, ids or {id, label}.
 var vehicles_fn: Callable = Callable()
-## func() -> Array: team ids for the team choice; unset leaves a text field.
+## func() -> Array: teams for the team choice, ids or {id, label}; unset leaves a text field.
 var teams_fn: Callable = Callable()
+## How many edits undo goes back; 0 keeps them all.
+var undo_steps: int = 200
 ## func() -> bool: whether this player may edit the map now.
 var may_fn: Callable = Callable()
 
@@ -36,6 +38,8 @@ var _undo: Array[String] = []
 var _redo: Array[String] = []
 var _saved := "[]"
 var _doc := ""
+# Vehicle id -> label while attached: asking the game may read every provider's catalogue.
+var _labels: Dictionary = {}
 
 
 func _init(world_doc: Callable = Callable(), vehicles: Callable = Callable(), may: Callable = Callable()) -> void:
@@ -65,6 +69,7 @@ func refuse_reason() -> String:
 func attach(with: Dictionary) -> void:
 	context = with
 	_doc = _world_doc()
+	_labels = _labelled(vehicles_fn)
 	_pads = _read(_doc)
 	_saved = JSON.stringify(_pads)
 	_undo.clear()
@@ -72,7 +77,7 @@ func attach(with: Dictionary) -> void:
 
 
 func detach() -> void:
-	if dirty():
+	if dirty() and _world_doc() == _doc:
 		var kept: Array = JSON.parse_string(_saved)
 		applied.emit(kept)
 	context = {}
@@ -81,6 +86,7 @@ func detach() -> void:
 	_redo.clear()
 	_saved = "[]"
 	_doc = ""
+	_labels = {}
 
 
 ## A copy of the pads being edited.
@@ -166,6 +172,7 @@ func properties(object_id: String) -> Array[Dictionary]:
 	var labels := _vehicles()
 	var vehicle := str(pad["vehicle"])
 	if not labels.has(vehicle):
+		labels = labels.duplicate()
 		labels[vehicle] = "%s (not installed)" % vehicle
 	var vehicles: Array[Dictionary] = []
 	for v: String in labels:
@@ -173,8 +180,12 @@ func properties(object_id: String) -> Array[Dictionary]:
 	var team := {"key": "team", "label": "Team", "type": TYPE_TEXT, "value": str(pad["team"])}
 	if teams_fn.is_valid():
 		var teams: Array[Dictionary] = [{"value": "", "label": "Anyone"}]
-		for t: Variant in teams_fn.call():
-			teams.append({"value": str(t), "label": str(t).capitalize()})
+		var known := _labelled(teams_fn)
+		var now := str(pad["team"])
+		if not now.is_empty() and not known.has(now):
+			known[now] = "%s (not in this game)" % now
+		for t: String in known:
+			teams.append({"value": t, "label": known[t]})
 		team["type"] = TYPE_CHOICE
 		team["options"] = teams
 	return [
@@ -282,6 +293,8 @@ func _replace(at: int, pad: Dictionary) -> bool:
 ## Keeps the pads as they are, before an edit.
 func _step() -> void:
 	_undo.append(JSON.stringify(_pads))
+	if undo_steps > 0 and _undo.size() > undo_steps:
+		_undo.pop_front()
 	_redo.clear()
 
 
@@ -312,10 +325,15 @@ func _world_doc() -> String:
 
 ## Vehicle id -> label.
 func _vehicles() -> Dictionary:
+	return _labels if not _labels.is_empty() else _labelled(vehicles_fn)
+
+
+## What [param fn] lists, ids or {id, label}, as id -> label.
+static func _labelled(fn: Callable) -> Dictionary:
 	var out: Dictionary = {}
-	if not vehicles_fn.is_valid():
+	if not fn.is_valid():
 		return out
-	for v: Variant in vehicles_fn.call():
+	for v: Variant in fn.call():
 		if v is Dictionary:
 			out[str(v["id"])] = str(v.get("label", v["id"]))
 		else:
@@ -353,20 +371,35 @@ static func _clean(list: Array) -> Array[Dictionary]:
 			continue
 		var pad: Dictionary = (raw as Dictionary).duplicate()
 		var at: Variant = pad.get("pos")
-		var object_id := str(pad.get("id", ""))
-		if object_id.is_empty() or seen.has(object_id) or str(pad.get("vehicle", "")).is_empty() or not (at is Array and (at as Array).size() == 3):
+		var object_id := _text(pad.get("id"))
+		var vehicle := _text(pad.get("vehicle"))
+		if object_id.is_empty() or seen.has(object_id) or vehicle.is_empty() or not (at is Array and (at as Array).size() == 3):
+			continue
+		if not (at as Array).all(func(n: Variant) -> bool: return n is float or n is int):
 			continue
 		seen[object_id] = true
 		pad["id"] = object_id
-		pad["vehicle"] = str(pad["vehicle"])
+		pad["vehicle"] = vehicle
 		pad["pos"] = [float(at[0]), float(at[1]), float(at[2])]
-		pad["yaw"] = float(pad.get("yaw", 0.0))
-		pad["team"] = str(pad.get("team", ""))
-		pad["respawn_sec"] = float(pad.get("respawn_sec", 30.0))
-		pad["abandon_sec"] = float(pad.get("abandon_sec", 60.0))
-		pad["enabled"] = bool(pad.get("enabled", true))
+		pad["yaw"] = _number(pad.get("yaw"), 0.0)
+		pad["team"] = _text(pad.get("team"))
+		pad["respawn_sec"] = _number(pad.get("respawn_sec"), 30.0)
+		pad["abandon_sec"] = _number(pad.get("abandon_sec"), 60.0)
+		var on: Variant = pad.get("enabled", true)
+		pad["enabled"] = not (on is bool or on is float or on is int) or bool(on)
 		out.append(pad)
 	return out
+
+
+## Text, or a number as a whole one (json reads a team 2 as 2.0); "" for anything else.
+static func _text(value: Variant) -> String:
+	if value is float or value is int:
+		return str(int(value))
+	return str(value) if value is String or value is StringName else ""
+
+
+static func _number(value: Variant, fallback: float) -> float:
+	return float(value) if value is float or value is int else fallback
 
 
 static func _pos(pad: Dictionary) -> Vector3:
