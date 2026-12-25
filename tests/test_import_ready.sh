@@ -35,6 +35,8 @@ done
 exit "${STUB_RC:-0}"
 G
 printf '#!/bin/sh\necho xvfb >> "$STUB_LOG"\n' > "$t/bin/xvfb-run"
+# gs_game_visual_qa.sh refuses to run without the fleet's heavy queue, which a CI runner does not have.
+printf '#!/bin/sh\nshift\nexec "$@"\n' > "$t/bin/heavy"
 chmod +x "$t/bin/"*
 export PATH=$t/bin:$PATH STUB_LOG=$t/calls
 ready() { : > "$STUB_LOG"; (cd "$1" && shift && python3 -I addons/gs_game/tools/gs_game_import_ready.py "$@") > "$t/out" 2>&1; rc=$?; }
