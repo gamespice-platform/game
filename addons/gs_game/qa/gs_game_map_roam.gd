@@ -651,9 +651,14 @@ func _matches(pattern: String, text: String) -> bool:
 
 ## Share of 64x64-downscaled pixels that are dark navy or slate (hue 190-265, saturation >= 0.12, value < 0.45).
 func _texture_info(tex: Texture2D) -> Dictionary:
-	var key := tex.resource_path
-	if _tex_cache.has(key):
-		return _tex_cache[key]
+	return navy_info(tex, _tex_cache)
+
+
+## [method _texture_info] over [param cache]. A mounted pack's texture has no resource path, so it is cached by instance, never by "".
+static func navy_info(tex: Texture2D, cache: Dictionary) -> Dictionary:
+	var key: Variant = tex.resource_path if tex.resource_path != "" else tex.get_instance_id()
+	if cache.has(key):
+		return cache[key]
 	var out := {}
 	var img := tex.get_image()
 	if img != null and not img.is_empty():
@@ -668,7 +673,7 @@ func _texture_info(tex: Texture2D) -> Dictionary:
 				if h >= 190.0 and h <= 265.0 and c.s >= 0.12 and c.v < 0.45:
 					navy += 1
 		out = {"navy": snappedf(navy / 4096.0, 0.01)}
-	_tex_cache[key] = out
+	cache[key] = out
 	return out
 
 

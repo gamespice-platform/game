@@ -4,6 +4,7 @@ extends Node
 ## a roof that only lies next to it is not. The nav is a stand-in (gs-bot is not part of this addon's CI).
 
 const Reach := preload("res://addons/gs_game/qa/gs_game_map_roam_reach.gd")
+const Roam := preload("res://addons/gs_game/qa/gs_game_map_roam.gd")
 
 
 class FakeNav:
@@ -42,8 +43,19 @@ func _ready() -> void:
 	var none: Array[Vector3] = []
 	kept = Reach.connected(cells, none, FakeNav.new())
 	_check(kept.has(cells[Vector3i(0, 0, 0)]) and not kept.has(roof), "with no spawn, the largest island's floor")
-	print("headless_map_roam: %d passed, %d failed" % [4 - _failed, _failed])
+	var cache := {}
+	var navy: Dictionary = Roam.navy_info(_plain(Color(0.1, 0.15, 0.35)), cache)
+	var grey: Dictionary = Roam.navy_info(_plain(Color(0.6, 0.6, 0.6)), cache)
+	_check(navy.get("navy", 0.0) > 0.9, "a navy texture with no resource path reads as navy")
+	_check(grey.get("navy", 1.0) < 0.01, "a second one does not reuse the first one's answer")
+	print("headless_map_roam: %d passed, %d failed" % [6 - _failed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+func _plain(colour: Color) -> ImageTexture:
+	var img := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	img.fill(colour)
+	return ImageTexture.create_from_image(img)
 
 
 func _check(ok: bool, what: String) -> void:
