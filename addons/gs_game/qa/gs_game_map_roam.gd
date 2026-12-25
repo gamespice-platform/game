@@ -305,8 +305,6 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], loaded: Dictio
 	for d: CollisionShape3D in doors:
 		d.disabled = true
 	var res: GSResult = nav.bake(src if src != null else body, AGENT, 0, [])
-	for d: CollisionShape3D in doors:
-		d.disabled = false
 	if src != null and src != body:
 		src.queue_free()
 	var cells := {}
@@ -326,13 +324,22 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], loaded: Dictio
 				if not cells.has(key):
 					cells[key] = m
 		if cells.size() > 0:
+			await physics_frame  # the space drops the doors' shapes
 			REACH.link(nav, loaded.get("ladders", []), loaded.get("teleports", []))
 			# Links are not in the paths until the navigation server has synced them.
 			while nav.has_method("settled") and not nav.settled():
 				await physics_frame
+			_shut(doors)
 			var kept := REACH.connected(cells, spawns, nav)
 			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav, "reach": REACH.left_out(cells, kept, spawns, nav)}
+	_shut(doors)
 	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
+
+
+## Puts the doors back for the camera. Not before the links are in: their searches cast rays, and a shut door stops them.
+func _shut(doors: Array) -> void:
+	for d: CollisionShape3D in doors:
+		d.disabled = false
 
 
 func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
