@@ -10,6 +10,8 @@ const NODE_NAME := "GSStartContent"
 const COLLECTIONS_SETTING := "gamespice/maps/collections"
 ## The map name prefixes that say what kind of course it is.
 const KIND_PREFIXES: PackedStringArray = ["surf", "bhop", "kz"]
+## Prefixes that say nothing to a player, dropped from a name nobody wrote: `gm_valley` reads "Valley".
+const PLAIN_PREFIXES: PackedStringArray = ["gm", "rp"]
 const COLLECTION_FORMAT := 1
 const PREVIEW_DIR := "previews"
 ## Pictures the game itself carries, by map id: its own maps, and pack maps whose pack holds none.
@@ -97,11 +99,20 @@ func rows() -> Array:
 	if packs != null:
 		for row: Dictionary in packs.call(&"available_maps"):
 			var one := row.duplicate()
+			one["name"] = shown_name(str(row["id"]), str(row.get("name", "")))
 			one["downloaded"] = bool(packs.call(&"has_map", str(row["id"])))
 			one["delivery"] = "pack"
 			out.append(one)
 	out.append_array(_collection_rows)
 	return out
+
+
+## The name a card shows for a pack's map: its own title, or a readable one where the title is only the id in capitals.
+static func shown_name(id: String, title: String) -> String:
+	var kind := id.get_slice("_", 0)
+	if title != id.capitalize() or kind not in PLAIN_PREFIXES or id.length() <= kind.length() + 1:
+		return title
+	return id.trim_prefix(kind + "_").capitalize()
 
 
 ## Makes [param id] ready to start on: downloads and mounts it when a pack holds it, and names it the solo start map.

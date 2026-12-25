@@ -68,6 +68,8 @@ func _run() -> void:
 	_check(picture != null and picture.get_width() == 4, "a pack map's picture held by the build is read")
 	_check(START_CONTENT.held_picture(ROOT, "nuke") == null, "a map without one has none")
 	_check(START_CONTENT.held_picture(ROOT + "/maps", "../dust") == null, "a map id cannot leave the folder")
+	_check(START_CONTENT.shown_name("gm_valley", "Gm Valley") == "Valley", "an untitled map drops its engine prefix")
+	_check(START_CONTENT.shown_name("gm_boreas", "Boreas") == "Boreas" and START_CONTENT.shown_name("gm", "Gm") == "Gm", "a written title stays")
 
 	ProjectSettings.set_setting(GSGameMapPacks.PACKS_SETTING, PackedStringArray(["gamemann/demo-maps"]))
 	_check(GSGameMapPacks.install(self) == null, "and none without a content client")
