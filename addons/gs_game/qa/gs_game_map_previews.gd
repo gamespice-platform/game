@@ -46,7 +46,8 @@ func _every_map(args: PackedStringArray) -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://game/start.json"))
 	var failed := 0
 	for map: Dictionary in ((data as Dictionary).get("maps", []) if data is Dictionary else []):
-		var line := PackedStringArray(["--path", ProjectSettings.globalize_path("res://"), "--resolution", "960x540", scene_file_path, "--"])
+		var line := _renderer()
+		line.append_array(["--path", ProjectSettings.globalize_path("res://"), "--resolution", "960x540", scene_file_path, "--"])
 		line.append_array(args)
 		line.append_array(["--map", str(map["id"])])
 		var said := []
@@ -54,6 +55,15 @@ func _every_map(args: PackedStringArray) -> void:
 			failed += 1
 		print("".join(said))
 	get_tree().quit(1 if failed > 0 else 0)
+
+
+## The renderer this process runs on, for a child: a child starts the engine itself, past any wrapper that
+## picked the card, and would draw in the project's compatibility renderer (Mesa software under Xvfb).
+func _renderer() -> PackedStringArray:
+	return PackedStringArray([
+		"--rendering-method", RenderingServer.get_current_rendering_method(),
+		"--rendering-driver", RenderingServer.get_current_rendering_driver_name(),
+	])
 
 
 ## The published maps, as the start menu lists them.
@@ -91,7 +101,8 @@ func _every_pack_map(args: PackedStringArray) -> void:
 	var at := 0
 	while at < ids.size() or not running.is_empty():
 		while at < ids.size() and running.size() < maxi(1, int(_argument(args, "--jobs", "1"))):
-			var line := PackedStringArray(["--path", ProjectSettings.globalize_path("res://"), "--resolution", "960x540", scene_file_path, "--"])
+			var line := _renderer()
+			line.append_array(["--path", ProjectSettings.globalize_path("res://"), "--resolution", "960x540", scene_file_path, "--"])
 			line.append_array(args)
 			line.append_array(["--map", ids[at]])
 			running[OS.create_process(OS.get_executable_path(), line)] = ids[at]
