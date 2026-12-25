@@ -236,6 +236,9 @@ func _look_in(binder: Object, where: String) -> void:
 func _look_member(node: Node, key: String, path: String) -> void:
 	var held: Variant = node
 	for member: String in path.split("."):
+		if held is Dictionary and (held as Dictionary).has(StringName(member)):
+			held = (held as Dictionary)[StringName(member)]
+			continue
 		if typeof(held) != TYPE_OBJECT or not is_instance_valid(held) or not StringName(member) in held:
 			return
 		held = (held as Object).get(StringName(member))
