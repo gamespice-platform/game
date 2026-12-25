@@ -2,8 +2,10 @@ extends Node
 
 ## The map roam's walkable set (addons/gs_game/qa/gs_game_map_roam_reach.gd): floor a path from a spawn reaches is kept,
 ## a roof that only lies next to it is not. The nav is a stand-in (gs-bot is not part of this addon's CI).
+## And its camera plan (gs_game_map_roam_cover.gd): many spawns do not use up the frames, and a pocket nothing sees is named.
 
 const Reach := preload("res://addons/gs_game/qa/gs_game_map_roam_reach.gd")
+const Cover := preload("res://addons/gs_game/qa/gs_game_map_roam_cover.gd")
 const Roam := preload("res://addons/gs_game/qa/gs_game_map_roam.gd")
 
 
@@ -33,6 +35,27 @@ class LargeNav extends FakeNav:
 		return super.path_length(from, to) < INF
 
 
+## What the camera plan reads of a roam, over this scene's own collision.
+class FakeRoam:
+	const VIEW_RANGE := 40.0
+	var _spin := 8
+	var _step := 4.0
+	var _max_frames := 150
+	var _dropped := 0
+	var _cam: Camera3D
+	var _space: PhysicsDirectSpaceState3D
+
+	func _eye_pos(at: Vector3) -> Vector3:
+		return at + Vector3(0, 1.7, 0)
+
+	func _off_ledges(samples: PackedVector3Array) -> PackedVector3Array:
+		return samples
+
+	func _clear(from: Vector3, to: Vector3) -> bool:
+		return _space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to)).is_empty()
+
+
+var _passed := 0
 var _failed := 0
 
 
@@ -59,8 +82,67 @@ func _ready() -> void:
 	var grey: Dictionary = Roam.navy_info(_plain(Color(0.6, 0.6, 0.6)), cache)
 	_check(navy.get("navy", 0.0) > 0.9, "a navy texture with no resource path reads as navy")
 	_check(grey.get("navy", 1.0) < 0.01, "a second one does not reuse the first one's answer")
-	print("headless_map_roam: %d passed, %d failed" % [7 - _failed, _failed])
+	await _check_cover()
+	print("headless_map_roam: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+## Twelve closed-off halls in a row, 32 spawns packed into the first: the old plan spun at every spawn (256 frames) and had none left to walk.
+func _check_cover() -> void:
+	_box(Vector3(120, -0.5, 10), Vector3(260, 1, 40))
+	for i in 13:
+		_box(Vector3(i * 20.0, 2, 10), Vector3(0.4, 4, 20))
+	for z in [0.0, 20.0]:
+		_box(Vector3(120, 2, z), Vector3(240, 4, 0.4))
+	var roam := FakeRoam.new()
+	roam._cam = Camera3D.new()
+	add_child(roam._cam)
+	for _i in 3:
+		await get_tree().physics_frame
+	roam._space = get_viewport().world_3d.direct_space_state
+	var samples := PackedVector3Array()
+	for x in range(1, 240, 2):
+		for z in range(1, 20, 2):
+			if x % 20 != 0:
+				samples.append(Vector3(x, 0, z))
+	var spins: Array[Dictionary] = []
+	for i in 32:
+		spins.append({"pos": Vector3(2 + (i % 8) * 2, 0, 2 + (i / 8) * 4), "kind": "spawn"})
+	var shots: Array[Dictionary] = Cover.plan(roam, samples, spins)
+	var seen := {}
+	for sh in shots:
+		roam._cam.global_transform = Transform3D(Basis.from_euler(Vector3(0, sh.yaw, 0)), sh.pos)
+		for i in samples.size():
+			var p := samples[i] + Vector3(0, 1, 0)
+			if roam._cam.is_position_in_frustum(p) and roam._clear(sh.pos, p):
+				seen[i] = true
+	var share := float(seen.size()) / samples.size()
+	_check(share >= Cover.TARGET, "every hall is seen though 32 spawns share the first (%d%%)" % roundi(share * 100.0))
+	_check(shots.size() <= 150, "within the frames (%d)" % shots.size())
+	_check(shots.filter(func(s: Dictionary) -> bool: return s.kind == "spawn").size() == 8 * _spots(shots, "spawn"), "a spawn is still looked around from")
+	_check(_spots(shots, "spawn") < 8, "spawns in sight of each other share a spin (%d of 32)" % _spots(shots, "spawn"))
+	_check(Cover.budget(150, 94662) == 450 and Cover.budget(150, 100) == 150, "a large map gets more frames, up to three times")
+	var odd := PackedVector3Array([Vector3(20, 0, 10), Vector3(50, 0, 10)])
+	var why: Dictionary = Cover.unseen(roam, odd, {})
+	_check(why.solid == 1 and why.view == 1, "a sample inside a wall is told from one merely not looked at")
+
+
+func _spots(shots: Array[Dictionary], kind: String) -> int:
+	var at := {}
+	for s in shots:
+		if s.kind == kind:
+			at[s.stop] = true
+	return at.size()
+
+
+func _box(at: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = size
+	body.add_child(shape)
+	body.position = at
+	add_child(body)
 
 
 func _plain(colour: Color) -> ImageTexture:
@@ -71,4 +153,5 @@ func _plain(colour: Color) -> ImageTexture:
 
 func _check(ok: bool, what: String) -> void:
 	print("  %s %s" % ["ok  " if ok else "FAIL", what])
+	_passed += int(ok)
 	_failed += int(not ok)

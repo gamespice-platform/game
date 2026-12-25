@@ -1,14 +1,13 @@
 class_name GSGameMapRoam
 extends SceneTree
 
-## The map roam every game shares (docs/map-roam.md): walks a map as a player could and captures what the judge needs. Follows a nav mesh baked from the map's brushes (a raycast grid when none bakes) through every spawn, room and open area: a frame every --step metres at eye height, a spin at each spawn and chokepoint.
+## The map roam every game shares (docs/map-roam.md): walks a map as a player could and captures what the judge needs. Follows a nav mesh baked from the map's brushes (a raycast grid when none bakes) through every spawn, room and open area: the shots that together see the most of the floor (gs_game_map_roam_cover.gd), a spin at spawns and chokepoints.
 ## At each stop it flags, with no judge, missing-texture fallbacks, untextured flat-colour props (blue ones as "blue-flat-prop"), navy-patch and known-bad wall textures and stretched UVs. Coverage is the share of walkable sample points seen from some stop. Tool-only: no API level.
 ## A game extends this in tools/map_roam.gd and overrides `_load_map` (and the other hooks); tools/map_roam.sh drives it: `godot --path . --script tools/map_roam.gd -- [--maps a,b] [--out DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7] [--local-packs DIR]` -> <out>/<map>/_frames/roam/f_NNN.jpg and report.json
 
 const BOT_NAV := "res://addons/gs_bot/runtime/gs_bot_nav.gd"
 const AGENT := {"radius": 0.4, "height": 1.8, "climb": 0.5}
 const VIEW_RANGE := 40.0
-const OPEN_VIEW := 3.0
 const LEDGE_REACH := 2.0
 const LEDGE_DROP := 3.0
 const NAVY_SHARE := 0.08
@@ -18,7 +17,7 @@ const BAD_PICK := "(?i)(facade\\d+|coral_fort_wall)"
 const VEHICLE := "(?i)(car|truck|van|vehicle|bus|jeep|taxi|sedan)"
 
 const ORIG_SUFFIX := "_orig"
-const VIEWS := preload("res://addons/gs_game/qa/gs_game_map_roam_views.gd")
+const COVER := preload("res://addons/gs_game/qa/gs_game_map_roam_cover.gd")
 const REACH := preload("res://addons/gs_game/qa/gs_game_map_roam_reach.gd")
 
 var _out := "screenshots/map_roam"
@@ -191,25 +190,21 @@ func _roam(id: String, plan_of: String = "") -> bool:
 
 	var source := "replay"
 	var samples := PackedVector3Array()
-	var stops: Array[Dictionary] = []
 	var shots: Array[Dictionary] = []
 	if replay.is_empty():
 		var pts := await _walkable(loaded.get("nav_source"), body, spawns, loaded.get("ladders", []))
 		source = pts.source
 		samples = pts.points
-		stops = _plan(samples, spawns, pts.nav)
+		shots = COVER.plan(self, samples, _spins(samples, spawns, pts.nav))
 	else:
 		samples = replay.samples
 		shots.assign(replay.shots)
-		var seen_stops := {}
-		for sh: Dictionary in shots:
-			seen_stops[sh.stop] = true
-		stops.resize(seen_stops.size())
+	var stops := {}
+	for sh in shots:
+		stops[sh.stop] = true
 	print("ROAM %s: %d spawns, %d walkable samples (%s), %d stops" % [id, spawns.size(), samples.size(), source, stops.size()])
 
 	var frames_dir := _fresh_frames_dir(id)
-	if replay.is_empty():
-		shots = VIEWS.stop_shots(self, stops)
 	var n := await _capture_shots(shots, samples, frames_dir)
 	if replay.is_empty():
 		_write_plan(id, samples, shots)
@@ -248,6 +243,7 @@ func _finish_report(id: String, plan_of: String, source: String, samples: Packed
 	var cov := 100.0 * _seen_pts.size() / maxf(1.0, samples.size())
 	var report := _report(id, source, samples.size(), cov, stop_count, n, spawns.size())
 	report["views_dropped"] = _dropped
+	report["unseen"] = COVER.unseen(self, samples, _seen_pts)
 	if plan_of != "":
 		report["replays"] = plan_of
 	DirAccess.make_dir_recursive_absolute("%s/%s" % [_out, id])
@@ -358,33 +354,14 @@ func _grid_points(body: Node3D, spawns: Array[Vector3]) -> PackedVector3Array:
 
 # route
 
-## Stops: every spawn (spun), chokepoints (spun), then a greedy nearest-first tour of the samples every _step metres.
-func _plan(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) -> Array[Dictionary]:
-	var stops: Array[Dictionary] = []
+## Where the camera looks all around: every spawn, then the chokepoints.
+func _spins(samples: PackedVector3Array, spawns: Array[Vector3], nav: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for s in spawns:
-		stops.append({"pos": _snap(s, nav), "yaw": 0.0, "spin": true, "kind": "spawn"})
-	samples = _off_ledges(samples)
-	var chokes := _chokepoints(samples)
-	for c in chokes:
-		stops.append({"pos": c, "yaw": 0.0, "spin": true, "kind": "choke"})
-	var spun := stops.size() * maxi(1, _spin)
-	var step := _step
-	var tour: Array[Vector3] = []
-	while true:
-		tour = _tour(samples, spawns, step)
-		if tour.size() + spun <= _max_frames or step > 60.0:
-			break
-		step *= 1.25
-	var heading := Vector3.FORWARD
-	for i in tour.size():
-		# Face the next stop; the last keeps the heading it arrived on (a fixed -Z looked out of the map).
-		if i + 1 < tour.size():
-			var d := tour[i + 1] - tour[i]
-			d.y = 0.0
-			if d.length() > 0.1:
-				heading = d.normalized()
-		stops.append({"pos": tour[i], "yaw": _open_yaw(tour[i], atan2(-heading.x, -heading.z)), "spin": false, "kind": "walk"})
-	return stops
+		out.append({"pos": _snap(s, nav), "kind": "spawn"})
+	for c in _chokepoints(_off_ledges(samples)):
+		out.append({"pos": c, "kind": "choke"})
+	return out
 
 
 ## The samples with no open drop within LEDGE_REACH metres: a camera on a roof edge looks out over the map's rim at sky and
@@ -407,20 +384,6 @@ func _off_ledges(samples: PackedVector3Array) -> PackedVector3Array:
 	return kept if kept.size() >= 10 else samples
 
 
-## The yaw nearest the wanted one with at least OPEN_VIEW metres of clear air at eye height ahead: the next stop of a
-## greedy tour can lie behind a wall, and a camera facing a wall (or the void past the map) shows the judge nothing.
-## When no direction is open the wanted yaw is kept.
-func _open_yaw(at: Vector3, want: float) -> float:
-	var eye := at + Vector3(0, _eye, 0)
-	for off in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, PI]:
-		var yaw: float = want + off
-		var dir := Vector3(-sin(yaw), 0, -cos(yaw))
-		var hit := _space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + dir * OPEN_VIEW))
-		if hit.is_empty():
-			return yaw
-	return want
-
-
 ## Eye height above a floor point, lowered under a low ceiling so the camera never sits inside the brush above.
 func _eye_pos(floor_at: Vector3) -> Vector3:
 	var inside := PhysicsPointQueryParameters3D.new()
@@ -440,27 +403,6 @@ func _eye_pos(floor_at: Vector3) -> Vector3:
 
 func _snap(p: Vector3, nav: Variant) -> Vector3:
 	return nav.closest(p) if nav != null else p
-
-
-func _tour(samples: PackedVector3Array, spawns: Array[Vector3], step: float) -> Array[Vector3]:
-	var cells := {}
-	for p in samples:
-		cells[Vector3i(floori(p.x / step), floori(p.y / step), floori(p.z / step))] = p
-	var left: Array = cells.values()
-	var out: Array[Vector3] = []
-	var at: Vector3 = spawns[0] if spawns.size() > 0 else (left[0] if left.size() > 0 else Vector3.ZERO)
-	while left.size() > 0:
-		var best := 0
-		var bd := INF
-		for i in left.size():
-			var d := at.distance_squared_to(left[i])
-			if d < bd:
-				bd = d
-				best = i
-		at = left[best]
-		out.append(at)
-		left.remove_at(best)
-	return out
 
 
 ## Doorways and corridors: narrow across, open along. Eight horizontal rays; the narrowest opposite pair under 2.4 m

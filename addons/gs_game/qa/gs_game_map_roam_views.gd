@@ -1,46 +1,10 @@
 extends RefCounted
 ## The map roam's view filter (gs_game_map_roam.gd, by path: no class_name, so no consumer needs a re-import): which stop
 ## views look past the map's rim or out of the sky, and are not worth a frame or a judge's look. Reads the roam's
-## `_spin`, `_space`, `_cam` and `_eye_pos`, and writes its `_dropped`.
+## `_space` and `_cam`.
 
 ## Share of the fan of rays that may find nothing or sky before a view counts as void.
 const VOID_SHARE := 0.34
-
-
-## One shot per yaw of every stop; a spin stop gets `_spin` evenly spaced yaws. A view looking past the map's rim or from
-## inside the sky ([method void_view]) is dropped (a walk stop first turns to a yaw that is not); the plan written holds
-## only what was kept, so `<id>_orig` replays the same coordinates. Every shot is kept when the filter would drop them all.
-static func stop_shots(roam: Object, stops: Array[Dictionary]) -> Array[Dictionary]:
-	var shots: Array[Dictionary] = []
-	var all: Array[Dictionary] = []
-	var si := 0
-	for stop: Dictionary in stops:
-		var yaws: Array[float] = [stop.yaw]
-		if stop.spin:
-			yaws = []
-			for k in int(roam._spin):
-				yaws.append(float(stop.yaw) + TAU * k / maxf(1.0, float(roam._spin)))
-		var eye: Vector3 = roam._eye_pos(stop.pos)
-		for yaw in yaws:
-			all.append({"pos": eye, "yaw": yaw, "kind": stop.kind, "stop": si})
-			var use := yaw
-			if void_view(roam, eye, yaw):
-				use = NAN
-				if not stop.spin:
-					for off in [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, PI]:
-						if not void_view(roam, eye, yaw + off):
-							use = yaw + off
-							break
-			if not is_nan(use):
-				shots.append({"pos": eye, "yaw": use, "kind": stop.kind, "stop": si})
-		si += 1
-	roam._dropped = 0
-	if shots.is_empty():
-		return all
-	roam._dropped = all.size() - shots.size()
-	if shots.size() < all.size():
-		print("ROAM: %d of %d views dropped as rim or sky" % [all.size() - shots.size(), all.size()])
-	return shots
 
 
 ## Whether the camera at [param eye] facing [param yaw] sits inside a sky hull, or sees mostly void: of a fan of rays below the horizon,

@@ -22,9 +22,10 @@ A walk through a whole map the way a player could, captured for the fresh judge 
 | `tools/map_roam.sh --no-capture` | re-read `screenshots/map_roam/*/report.json` and judge the clips already there |
 | `--publish [KEY]` | after the run, put every roam on the Nightly review item KEY (default `map-roams`), original as `before`, converted as `after` (gs-map-convert `tools/roam_publish.py`) |
 | `--require-gpu` | never render on this machine: with no GPU box free the run ends with exit 76 and publishes nothing (batch drivers use it) |
-| `--step 4 --spin 8 --max-frames 150 --eye 1.7` | metres between frames, frames per 360 spin, frame cap (the step grows to fit it), eye height |
+| `--step 4 --spin 8 --max-frames 150 --eye 1.7` | metres between the places a camera may stand, frames per 360 spin, frame cap (up to 3 times that on a map of over 2500 samples, in proportion), eye height |
+| `--min-coverage 80` | a map whose roam saw less of its floor than this fails the run (`MAP_ROAM_MIN_COVERAGE` in the conf sets a game's own; 0 = no floor) |
 
-Run as gamedev from the checkout or a `~/wt` worktree, through `hv <worktree> local bash tools/map_roam.sh` when a queue slot is wanted. Never from a Chrome; the capture is Godot under xvfb on the box. Exit 0 needs a clean sweep and a production-ready judge.
+Run as gamedev from the checkout or a `~/wt` worktree, through `hv <worktree> local bash tools/map_roam.sh` when a queue slot is wanted. Never from a Chrome; the capture is Godot under xvfb on the box. Exit 0 needs a clean sweep, coverage over the floor and a production-ready judge.
 
 ## Original and converted
 
@@ -35,10 +36,21 @@ After each converted map the roam writes `<out>/<map>/plan.json` (every camera p
 | Step | How |
 | --- | --- |
 | Walkable set | `GSBotNav` baked from the map's brushes (the game's `nav_source`, the same slab filter as its bots); triangle centres and edge midpoints thinned to 1.5 m. Only what a path from a spawn reaches, over the nav mesh plus its drop, hop (1.2 m jump) and ladder edges, so no roof or brush top a player cannot get to. A raycast grid (2 m, 1.9 m headroom) when nothing bakes |
-| Stops | every spawn and every chokepoint (a narrow-across, open-along spot, at most 12) gets a spin; then a nearest-first tour of the samples every `--step` metres |
+| Stops | the spawns and chokepoints (a narrow-across, open-along spot, at most 12) get a spin: one for those within 10 m and in sight of each other, at most a third of the frames in all, farthest apart first. Every other frame goes to the view (a stand every `--step` metres, 8 directions) that shows the most floor no shot has shown yet, until 97% is seen, nothing adds a frame's worth or the frames run out (`qa/gs_game_map_roam_cover.gd`). Views into the void are dropped; the shots are walked nearest first |
 | Frames | `<out>/<map>/_frames/roam/f_NNN.jpg`; gs-game's shot tool turns them into `roam_fp_sheet.png` and `roam.mp4` |
 | Coverage | the share of walkable samples seen from some stop: in range (40 m), in the camera's frustum, with a clear ray. `coverage.png` is the top-down map, green seen, red missed, yellow spawns |
+| Unseen | `unseen` in the report says why the rest was missed, with up to five places each (table below) |
 | Sweep | at each stop, every mesh in view is checked once (surface by surface) |
+
+## Low coverage
+
+Flags and verdict speak only for the floor a frame showed, so a map under `--min-coverage` is not checked, however clean its sweep. gs-map-convert's `map_queue.py done` refuses it too.
+
+| `unseen` | Meaning | Fix |
+| --- | --- | --- |
+| `solid` | the point a metre above the floor is inside collision | the map: a collision box over a floor, or a nav baked where nothing stands |
+| `alone` | open, but walls within 1.5 m nearly all around | the map: a sealed or cramped pocket the nav should not reach |
+| `view` | in the open and reachable: the plan left it out | the roam: more `--max-frames`, or the planner |
 
 ## Flags
 
