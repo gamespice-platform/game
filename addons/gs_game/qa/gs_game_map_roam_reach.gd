@@ -39,9 +39,12 @@ static func connected(cells: Dictionary, spawns: Array[Vector3], nav: Variant) -
 	return out
 
 
+## Asked of the islands ([method GSBotNav.joined]) where the nav has them: the path search stops after a few thousand polygons,
+## so on a large map it calls far floor unreachable, and it costs a search per cell.
 static func _reaches(nav: Variant, from: Array[Vector3], to: Vector3) -> bool:
+	var by_island: bool = nav.has_method("joined")
 	for a in from:
-		if a.distance_to(to) < 1.0 or nav.path_length(a, to) < INF:
+		if a.distance_to(to) < 1.0 or (nav.joined(a, to) if by_island else nav.path_length(a, to) < INF):
 			return true
 	return false
 
