@@ -243,7 +243,7 @@ static func collection_row(collection: String, id: String) -> Dictionary:
 	var kind := id.get_slice("_", 0)
 	if kind in KIND_PREFIXES and id.contains("_"):
 		row["name"] = id.trim_prefix(kind + "_").capitalize()
-		row["group"] = kind.capitalize()
+		row["group"] = "KZ" if kind == "kz" else kind.capitalize()
 	return row
 
 
