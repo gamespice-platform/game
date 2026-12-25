@@ -53,6 +53,9 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ROOT)
 
 	_check(GSGameMapPacks.install(self) == null, "a project that declares no packs gets no host")
+	var source: String = (GSGameMapPacks as GDScript).source_code
+	var typed := RegEx.create_from_string("(?m)^[^#\\n]*\\bGSGameClient\\b")
+	_check(source.length() > 0 and typed.search(source) == null, "the host names no GSGameClient: the type cycle costs 11 MB")
 	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "dust") == "gamemann/dust", "a map's own pack id")
 	_check(GSGameMapPacks.per_map_key("gamemann/demo-maps", "../x") == "", "a bad map id has none")
 

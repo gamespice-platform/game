@@ -80,12 +80,13 @@ static func install(parent: Node, load_gate: Object = null) -> GSGameMapPacks:
 
 ## The client's two installs, returning the standalone content client or null. Headless is a test run: a cold cache would
 ## hold the cover on a real download. A game with packs gets the content client online too: a server's map downloads on joining.
-static func wire(client: GSGameClient) -> Node:
+## [param client] is a GSGameClient, left untyped: naming it here closes a type cycle that costs every game about 11 MB.
+static func wire(client: Node) -> Node:
 	if not client.use_standalone_content or DisplayServer.get_name() == "headless":
 		return null
 	if not client.offline and declared_packs().is_empty():
 		return null
-	var standalone := GSGameStandaloneContent.install(client, client.gate)
+	var standalone: Node = GSGameStandaloneContent.install(client, client.gate)
 	if client.offline:
 		client.map_packs = install(client, client.gate)
 	return standalone
