@@ -29,6 +29,8 @@ Run as gamedev from the checkout or a `~/wt` worktree, through `hv <worktree> lo
 
 ## Original and converted
 
+Each capture writes `screenshots/map_roam/_runs/<run>/<map>/` and then links `screenshots/map_roam/<map>` to it: the paths below read the newest run of a map, earlier and parallel runs keep their videos (`MAP_ROAM_KEEP_DAYS`, default 7, removes unlinked older runs; 0 = keep all). Packs are staged per run in `local_packs/<run>`.
+
 After each converted map the roam writes `<out>/<map>/plan.json` (every camera position and yaw, the walkable samples) and, when the game's `_load_original` builds the map's `<id>_orig` pack, replays that plan on it into `<out>/<map>_orig/`: the same coordinates frame for frame, so a judge (or the owner on Nightly) compares the two at the same place. The original's report has `replays: <map>`; its coverage is the converted map's samples seen from the same shots.
 
 ## What it does

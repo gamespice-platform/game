@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Map roam every game shares (docs/map-roam.md): a GPU box walks each map's nav mesh, captures frames and sweeps materials and props, then the
-# fresh judge reads the contact sheet and writes screenshots/map_roam/<map>/judge/verdict.json with the asset it is about. A game's
+# fresh judge reads the contact sheet and writes screenshots/map_roam/<map>/judge/verdict.json with the asset it is about. Every capture
+# writes its own screenshots/map_roam/_runs/<run>/ and only then points screenshots/map_roam/<map> (a link) at it, so no roam ever deletes
+# or overwrites another's videos, run beside it or after it. A game's
 # tools/map_roam.sh is `exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_map_roam.sh" "$@"`; its tools/map_roam.conf (sourced) sets
 #   MAP_ROAM_NAME="the FC maps"  MAP_ROAM_REPOS=game-x   MAP_ROAM_ASSET_PACK=fc-dm-maps   (asset = pack/map)
 #   MAP_ROAM_ASSET_PACKS="surf_*=fc-surf-dm-maps"   (glob=pack ..., for maps that ship in another pack; --asset-pack overrides both)
@@ -8,6 +10,7 @@
 #   tools/map_roam.sh [--maps a,b] [--map-count 2] [--local-packs DIR] [--step 4] [--spin 8] [--max-frames 150] [--eye 1.7]
 #        [--no-capture] [--no-judge] [--asset-pack P] [--orig-packs DIR] [--publish [KEY]] [--require-gpu]
 #        [--min-coverage 80] [--min-reached 25]
+# MAP_ROAM_KEEP_DAYS (default 7, 0 = keep all): older runs no <map> link points at are removed.
 # --orig-packs DIR stages the unconverted `<id>_orig` pack folders (gs-map-convert `regen --orig-textures`) the game's `_load_original` builds for the roam of the original.
 # `<id>_orig` folders are references: swept and published, never judged and never counted in the exit code.
 # --publish puts every roam under screenshots/map_roam (the converted map and its `<id>_orig` original, same camera coordinates) on the Nightly
@@ -22,22 +25,23 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 [[ -f tools/map_roam.conf ]] && source tools/map_roam.conf
-out=screenshots/map_roam
+base=screenshots/map_roam
+out=$base
+run_id=$(date +%Y%m%d-%H%M%S)-$$
+keep_days=${MAP_ROAM_KEEP_DAYS:-7}
 min_cov=${MAP_ROAM_MIN_COVERAGE:-80}
 min_reach=${MAP_ROAM_MIN_REACHED:-25}
-cap=() vqa=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams pack_rules=${MAP_ROAM_ASSET_PACKS:-}
+cap=() local_src= orig_src= vqa=() capture=1 judge=1 pack=${MAP_ROAM_ASSET_PACK:-} maps= publish=0 pub_key=map-roams pack_rules=${MAP_ROAM_ASSET_PACKS:-}
 while (($#)); do
   case $1 in
     --maps | --map) maps=$2; cap+=(--maps "$2"); shift 2 ;;
     --step | --spin | --max-frames | --eye | --map-count) cap+=("$1" "$2"); shift 2 ;;
     --local-packs)
       [[ -d $2 ]] || { echo "map_roam.sh: --local-packs $2 is not a directory" >&2; exit 2; }
-      rm -rf local_packs && mkdir local_packs && cp -a "$2"/. local_packs/ || exit 2
-      cap+=("$1" local_packs); shift 2 ;;
+      local_src=$2; shift 2 ;;
     --orig-packs)
       [[ -d $2 ]] || { echo "map_roam.sh: --orig-packs $2 is not a directory" >&2; exit 2; }
-      rm -rf orig_packs && mkdir orig_packs && cp -a "$2"/. orig_packs/ || exit 2
-      cap+=("$1" orig_packs); shift 2 ;;
+      orig_src=$2; shift 2 ;;
     --min-coverage)
       [[ ${2:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "map_roam.sh: --min-coverage takes a percentage" >&2; exit 2; }
       min_cov=$2; shift 2 ;;
@@ -54,8 +58,41 @@ while (($#)); do
     *) echo "map_roam.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
+# Points $base/<name> at this run's copy of it. A real folder or file there (a run from before per-run folders) moves under _runs first.
+link_run() {
+  local name=$1 to=$base/$1
+  if [[ -e $to && ! -L $to ]]; then
+    mkdir -p "$base/_runs/before-$run_id" && mv "$to" "$base/_runs/before-$run_id/$name" || return 1
+  fi
+  ln -sfn "_runs/$run_id/$name" "$base/.$name.$run_id" && mv -Tf "$base/.$name.$run_id" "$to"
+}
+# Removes runs older than keep_days that no link in $base points into.
+prune_runs() {
+  ((keep_days > 0)) || return 0
+  local run link live
+  for run in "$base"/_runs/*/; do
+    run=$(basename "$run")
+    [[ -n $(find "$base/_runs/$run" -maxdepth 0 -mmin +$((keep_days * 1440))) ]] || continue
+    live=0
+    for link in "$base"/*; do
+      [[ -L $link && $(readlink "$link") == "_runs/$run/"* ]] && { live=1; break; }
+    done
+    ((live)) || rm -rf "${base:?}/_runs/${run:?}"
+  done
+}
 rc=0
 if ((capture)); then
+  out=$base/_runs/$run_id
+  mkdir -p "$out" || exit 2
+  # each run mounts its own copy of the packs: a second roam of this checkout must not swap them under the first
+  staged=()
+  trap '((${#staged[@]})) && rm -rf "${staged[@]}"' EXIT
+  for pair in "local_packs:$local_src" "orig_packs:$orig_src"; do
+    kind=${pair%%:*} src=${pair#*:}
+    [[ -n $src ]] || continue
+    mkdir -p "$kind/$run_id" && staged+=("$kind/$run_id") && cp -a "$src"/. "$kind/$run_id/" || exit 2
+    cap+=("--${kind/_/-}" "$kind/$run_id")
+  done
   bash addons/gs_game/tools/gs_game_visual_qa.sh --shot tools/map_roam_shot.sh --out "$out" --fresh all --no-report "${vqa[@]}" -- "${cap[@]}"
   case $? in 0) ;; 76) exit 76 ;; *) rc=1 ;; esac
 fi
@@ -71,6 +108,16 @@ for line in open(os.path.join(out, "capture.log"), errors="replace"):
         os.makedirs(d, exist_ok=True)
         json.dump(r, open(os.path.join(d, "report.json"), "w"), indent=2)
 PY
+fi
+if ((capture)); then
+  # a map this run has no report for keeps pointing at its last good run
+  for dir in "$out"/*/; do
+    [[ -f $dir/report.json ]] || continue
+    link_run "$(basename "$dir")" || rc=1
+  done
+  [[ -f $out/capture.log ]] && { link_run capture.log || rc=1; }
+  prune_runs
+  echo "map_roam.sh: this run's output is $out"
 fi
 for dir in "$out"/*/; do
   item=$(basename "$dir")
