@@ -4,6 +4,8 @@ extends RefCounted
 
 const WORKBENCH_GROUP := &"gs_workbench"
 const MAP_EDIT_GROUP := &"gs_map_edit"
+## The classes [method adopt] takes, for a watch that asks only for them.
+const CLASSES: PackedStringArray = ["GSGameWorkbench", "GSGameMapEditMode"]
 
 
 ## Connects every workbench and map editor already in the tree to [param c].

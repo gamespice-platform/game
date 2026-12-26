@@ -8,6 +8,9 @@ const STOCK_SCRIPT := "res://addons/gs_audio/core/gs_audio_stock.gd"
 const AUDIO_SERVICE := &"gs_audio"
 const CVAR_KICK := "cl_landing_kick"
 const CONTROLLER_CLASS := &"GSFpsController"
+const _TreeWatch := preload("res://addons/gs_game/runtime/gs_game_tree_watch.gd")
+## What a subclass may replace; one that does filters every added node in script.
+const HOOKS: PackedStringArray = ["_on_node_added", "_scan"]
 
 ## `GSAudioLandingRules` (volume, minimum impact); built from GameSpice Audio when unset.
 var rules: RefCounted = null
@@ -28,6 +31,8 @@ var kick: float = 1.0:
 ## Landings played, for describe.
 var played: int = 0
 
+## The native watch of the tree; null while `node_added` is connected instead.
+var _watch: Object = null
 var _controllers: Dictionary = {}
 var _console_bound: bool = false
 
@@ -42,13 +47,29 @@ func start() -> bool:
 		if not (script is GDScript):
 			return false
 		rules = (script as GDScript).new() as RefCounted
-	if not get_tree().node_added.is_connected(_on_node_added):
-		get_tree().node_added.connect(_on_node_added)
-	_scan(get_tree().root)
+	_setup_tree_watch()
 	return true
 
 
+## Follows the controllers of the tree, those in it now included. A swapped [member controller_fn] is asked of every node, in script.
+# native-twin: GSSimTreeWatch.watch
+func _setup_tree_watch() -> void:
+	if _watch != null or get_tree().node_added.is_connected(_on_node_added):
+		_scan(get_tree().root)
+		return
+	if not controller_fn.is_valid():
+		_watch = _TreeWatch.over(self, preload("res://addons/gs_game/runtime/gs_game_landing.gd"), HOOKS, "landing sounds", [], [], [CONTROLLER_CLASS], _on_node_added)
+	if _watch != null:
+		_watch.call(&"scan", get_tree().root, _on_node_added)
+		return
+	get_tree().node_added.connect(_on_node_added)
+	_scan(get_tree().root)
+
+
 func _exit_tree() -> void:
+	if _watch != null:
+		_watch.call(&"stop")
+		_watch = null
 	var tree := get_tree()
 	if tree != null and tree.node_added.is_connected(_on_node_added):
 		tree.node_added.disconnect(_on_node_added)

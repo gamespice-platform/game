@@ -296,6 +296,7 @@ var _menu_probe: Callable = Callable()
 var web_guard_fn: Callable = Callable()
 var _guard_armed: bool = false
 var _guard_installed: bool = false
+var _tree_watches: Dictionary[StringName, Object] = {}  # native tree watches by use; none while `node_added` is connected instead
 
 func _ready() -> void:
 	host = _resolve_host()
@@ -318,8 +319,7 @@ func _ready() -> void:
 	_RenderQuality.init_defaults()
 	_RenderQuality.apply(get_viewport(), get_tree().root)
 	_attach_screen_fit()
-	if not get_tree().node_added.is_connected(_on_node_added_quality):
-		get_tree().node_added.connect(_on_node_added_quality)
+	GSGameClientPointer.watch_tree(self, &"suns", ["DirectionalLight3D"], [], [], _on_node_added_quality)
 	_blocked = is_input_blocked()
 	# Here too, not only in setup(): a game that uses the client for its gate alone still opens modals.
 	_wire_pointer_modals()
