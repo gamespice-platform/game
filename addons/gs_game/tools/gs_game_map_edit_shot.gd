@@ -2,7 +2,7 @@ extends SceneTree
 
 ## Frames of a game's in-game map editor (GSGameMapEditMode), written as PNGs; run through gs_game_map_edit_shot.sh on a GPU box. The game's real client (offline) is loaded and turned to the floor, F9 pressed as a key event, then each tab is opened, an object of its first kind placed with a real mouse click, and the whole tab selected.
 ## Options after `--`: `--scene=res://x.tscn`, `--size=1280x720`, `--out=res://screenshots/map_edit`, `--frames=N` (settle frames, default 40), `--ready=property` (default `player`), `--set=key=value` (repeatable), `--timeout=SEC` (120), `--wait=SEC` (0), `--turn=PX` (160), `--skip=TAB` (repeatable: `spawn`, `weapon_spawn`, `map_zone`, `world` or a provider's id).
-## Files: 1_play, 2_edit_on, tab_<id> (one object placed and selected), 6_final (everything in the last tab selected). Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame, 5 when F9 did not start the editor.
+## Files: 1_play, 2_edit_on, tab_<id> (one object placed and selected), cursor_<id> (the same with the panels), 6_final (everything in the last tab selected). Exit 0 with every shot written, 2 without a scene, 3 when the client never became ready, 4 for a flat frame, 5 when F9 did not start the editor.
 
 const DEFAULT_SIZE := Vector2i(1280, 720)
 
@@ -146,10 +146,24 @@ func _tabs() -> bool:
 			if not model.brush.is_empty():
 				model.set_brush(model.brush)
 		_log.append("%s %d -> %d (selected %s)" % [tab, before, model.total(), ", ".join(model.selection)])
-		if not await _shot("tab_" + tab):
+		if not await _shot("tab_" + tab) or not await _cursor_shot(tab):
 			return false
 	model.select_all()
 	return true
+
+
+## The same tab with the cursor out, which is when the object list and the property panel are on screen; then back to walking. A flat (2D) editor shows them all the time.
+func _cursor_shot(tab: String) -> bool:
+	var shell := _mode.shell
+	if not shell.frees_pointer:
+		return true
+	shell.set_looking(false)
+	await _settle(6)
+	var ok: bool = await _shot("cursor_" + tab)
+	shell.set_looking(true)
+	_capture_pointer()
+	await _settle(6)
+	return ok
 
 
 ## Feeds mouse motion the way a player's hand does and logs when the view did not turn (a game that ignores synthetic motion shows no change, and its clicks then land on the same far wall).

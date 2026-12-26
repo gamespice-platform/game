@@ -23,7 +23,7 @@ const USER_ROOT := "user://world_edits"
 const TURN_STEP := 15.0
 ## A pad of this kind takes any enabled vehicle that fits its category and spot.
 const RANDOM := "random"
-const CATEGORIES := {"": "Automatic (land, boats on water)", "land": "Land", "water": "Boats",
+const CATEGORIES := {"": "Automatic", "land": "Land", "water": "Boats",
 	"air": "Aircraft", "any": "Anything that fits"}
 const BOX := AABB(Vector3(-1.5, 0.0, -2.5), Vector3(3.0, 2.0, 5.0))
 
