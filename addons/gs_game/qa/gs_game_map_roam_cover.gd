@@ -55,6 +55,19 @@ static func plan(roam: Object, samples: PackedVector3Array, spins: Array[Diction
 		for s: Dictionary in got.stops:
 			used += (s.yaws as Array).size()
 			stops.append(s)
+	# PLAN_STANDS cells are wide on a large map: frames left over go to stands among the samples still unseen, twice.
+	for pass_no in 2:
+		var rest := PackedVector3Array()
+		for i in targets.size():
+			if not seen.has(i):
+				rest.append(targets[i])
+		if targets.size() - rest.size() >= ceili(targets.size() * TARGET):
+			break
+		var more := _greedy(roam, rest, targets, seen, limit - used)
+		dropped += int(more.dropped)
+		for s: Dictionary in more.stops:
+			used += (s.yaws as Array).size()
+			stops.append(s)
 	roam._dropped = dropped
 	return _walk(stops)
 
