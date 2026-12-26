@@ -2,7 +2,7 @@ extends Node
 
 ## The map editor's Vehicles tab: place, move, inspect, delete, undo, save and live apply.
 
-const CHECKS := 20
+const CHECKS := 25
 const Pads := preload("res://addons/gs_game/runtime/gs_game_map_edit_vehicle_pads.gd")
 
 var _passed := 0
@@ -31,7 +31,7 @@ func _ready() -> void:
 	var live: Array = [[]]
 	pads.applied.connect(func(list: Array) -> void: live[0] = list)
 	pads.attach({})
-	_check(pads.refuse_reason().is_empty() and pads.kinds().size() == 2, "the game's vehicles are the palette")
+	_check(pads.refuse_reason().is_empty() and pads.kinds().size() == 3 and pads.kinds()[0]["id"] == "random", "random and the game's vehicles are the palette")
 
 	var first := pads.create("tank", Vector3(1, 0, 2), Vector3(-1, 0, 0))
 	_check(first == "pad_1" and pads.placement(first)["yaw"] == 90.0, "a pad is placed facing the camera")
@@ -54,6 +54,24 @@ func _ready() -> void:
 	pads.attach({})
 	_check(pads.import_text("[]") != "" and pads.import_text(pads.export_text()) == "", "import takes its own export only")
 
+
+	var any := pads.create("random", Vector3(3, 0, 3), Vector3.FORWARD)
+	_check(pads.properties(any)[1]["key"] == "category" and pads.set_property(any, "category", "air")
+		and not pads.set_property(any, "category", "sky"), "a random pad says what it picks from")
+	pads.set_property(any, "max_players", 8.0)
+	_check(pads.set_property(any, "min_players", 12.0) and pads.list()[-1]["max_players"] == 12.0
+		and pads.rows()[-1]["name"] == "Random vehicle pad (12-12 players)", "a player range stays one a match can be in")
+	_check(pads.save() == "", "saved with its new fields")
+	pads.detach()
+	pads.attach({})
+	_check(pads.list()[-1]["category"] == "air" and pads.list()[-1]["min_players"] == 12.0 and not pads.dirty(),
+		"which are read back")
+	for pad in pads.list():
+		pads.remove(pad["id"])
+	pads.save()
+	pads.detach()
+	pads.attach({})
+	_check(pads.list().is_empty(), "every pad removed and saved stays removed")
 	pads.detach()
 
 	var map: Array = [doc]

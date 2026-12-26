@@ -3,7 +3,8 @@ extends "res://addons/gs_game/runtime/gs_game_map_edit_provider.gd"
 ## The map editor's Vehicles tab: vehicle spawn pads, saved beside the world document as
 ## `<id>.pads.json` (GameSpice Vehicle's gs_vehicle_pads.gd reads it). The game registers it
 ## and says which vehicles there are; without a world document or a vehicle there is no tab.
-## A pad is {id, vehicle, pos, yaw, team, respawn_sec, abandon_sec, enabled}. No class_name.
+## A pad is {id, vehicle, pos, yaw, team, respawn_sec, abandon_sec, enabled, min_players,
+## max_players, category}: GameSpice Vehicle's docs/pads.md. No class_name.
 ##
 ## [codeblock]
 ## var pads := VehiclePads.new(world_doc_fn, func() -> Array: return ["tank", "jet"])
@@ -20,6 +21,10 @@ const PADS := "vehicle_pads"
 const FORMAT := "gs-vehicle-pads"
 const USER_ROOT := "user://world_edits"
 const TURN_STEP := 15.0
+## A pad of this kind takes any enabled vehicle that fits its category and spot.
+const RANDOM := "random"
+const CATEGORIES := {"": "Automatic (land, boats on water)", "land": "Land", "water": "Boats",
+	"air": "Aircraft", "any": "Anything that fits"}
 const BOX := AABB(Vector3(-1.5, 0.0, -2.5), Vector3(3.0, 2.0, 5.0))
 
 ## func() -> String: the running map's world json, "" when it has none.
@@ -69,7 +74,7 @@ func refuse_reason() -> String:
 func attach(with: Dictionary) -> void:
 	context = with
 	_doc = _world_doc()
-	_labels = _labelled(vehicles_fn)
+	_labels = _offered()
 	_pads = _read(_doc)
 	_saved = JSON.stringify(_pads)
 	_undo.clear()
@@ -107,7 +112,7 @@ func rows() -> Array[Dictionary]:
 	var labels := _vehicles()
 	for pad in _pads:
 		var vehicle := str(pad["vehicle"])
-		out.append({"id": str(pad["id"]), "name": "%s pad" % labels.get(vehicle, vehicle), "kind": vehicle,
+		out.append({"id": str(pad["id"]), "name": "%s pad%s" % [labels.get(vehicle, vehicle), _range(pad)], "kind": vehicle,
 			"team": str(pad["team"]), "pos": _pos(pad), "disabled": not bool(pad["enabled"]) or not labels.has(vehicle)})
 	return out
 
@@ -142,7 +147,8 @@ func create(kind: String, pos: Vector3, facing: Vector3) -> String:
 	if Vector2(facing.x, facing.z).length_squared() > 0.0001:
 		yaw = snappedf(rad_to_deg(atan2(-facing.x, -facing.z)), TURN_STEP)
 	return _add({"vehicle": kind, "pos": _arr(pos), "yaw": yaw, "team": "",
-		"respawn_sec": 30.0, "abandon_sec": 60.0, "enabled": true})
+		"respawn_sec": 30.0, "abandon_sec": 60.0, "enabled": true,
+		"min_players": 0.0, "max_players": 0.0, "category": ""})
 
 
 func duplicate_object(object_id: String, pos: Vector3) -> String:
@@ -188,13 +194,22 @@ func properties(object_id: String) -> Array[Dictionary]:
 			teams.append({"value": t, "label": known[t]})
 		team["type"] = TYPE_CHOICE
 		team["options"] = teams
-	return [
+	var out: Array[Dictionary] = [
 		{"key": "vehicle", "label": "Vehicle", "type": TYPE_CHOICE, "value": vehicle, "options": vehicles},
 		team,
+		{"key": "min_players", "label": "From players (0 any)", "type": TYPE_NUMBER, "value": float(pad["min_players"]), "step": 1.0, "min": 0.0},
+		{"key": "max_players", "label": "Up to players (0 no limit)", "type": TYPE_NUMBER, "value": float(pad["max_players"]), "step": 1.0, "min": 0.0},
 		{"key": "respawn_sec", "label": "Respawn (s)", "type": TYPE_NUMBER, "value": float(pad["respawn_sec"]), "step": 5.0, "min": 0.0},
 		{"key": "abandon_sec", "label": "Return if left (s, 0 never)", "type": TYPE_NUMBER, "value": float(pad["abandon_sec"]), "step": 5.0, "min": 0.0},
 		{"key": "enabled", "label": "Enabled", "type": TYPE_BOOL, "value": bool(pad["enabled"])},
 	]
+	if vehicle == RANDOM:
+		var categories: Array[Dictionary] = []
+		for c: String in CATEGORIES:
+			categories.append({"value": c, "label": CATEGORIES[c]})
+		out.insert(1, {"key": "category", "label": "Random from", "type": TYPE_CHOICE,
+			"value": str(pad["category"]), "options": categories})
+	return out
 
 
 func set_property(object_id: String, key: String, value: Variant) -> bool:
@@ -213,6 +228,15 @@ func set_property(object_id: String, key: String, value: Variant) -> bool:
 			pad[key] = maxf(float(value), 0.0)
 		"enabled":
 			pad[key] = bool(value)
+		"category":
+			if not CATEGORIES.has(str(value)):
+				return false
+			pad[key] = str(value)
+		"min_players", "max_players":
+			pad[key] = maxf(roundf(float(value)), 0.0)
+			# The range stays one a match can be in: the other end follows.
+			if pad["max_players"] > 0.0 and pad["min_players"] > pad["max_players"]:
+				pad["max_players" if key == "min_players" else "min_players"] = pad[key]
 		_:
 			return false
 	return _replace(at, pad)
@@ -325,7 +349,26 @@ func _world_doc() -> String:
 
 ## Vehicle id -> label.
 func _vehicles() -> Dictionary:
-	return _labels if not _labels.is_empty() else _labelled(vehicles_fn)
+	return _labels if not _labels.is_empty() else _offered()
+
+
+## The game's vehicles, after "random" when there are any.
+func _offered() -> Dictionary:
+	var found := _labelled(vehicles_fn)
+	if found.is_empty():
+		return found
+	var out: Dictionary = {RANDOM: "Random vehicle"}
+	out.merge(found)
+	return out
+
+
+## " (8+ players)" for a pad with a player range, else "".
+static func _range(pad: Dictionary) -> String:
+	var low := int(pad["min_players"])
+	var high := int(pad["max_players"])
+	if high > 0:
+		return " (%d-%d players)" % [low, high]
+	return " (%d+ players)" % low if low > 0 else ""
 
 
 ## What [param fn] lists, ids or {id, label}, as id -> label.
@@ -387,6 +430,10 @@ static func _clean(list: Array) -> Array[Dictionary]:
 		pad["abandon_sec"] = _number(pad.get("abandon_sec"), 60.0)
 		var on: Variant = pad.get("enabled", true)
 		pad["enabled"] = not (on is bool or on is float or on is int) or bool(on)
+		pad["min_players"] = maxf(roundf(_number(pad.get("min_players"), 0.0)), 0.0)
+		pad["max_players"] = maxf(roundf(_number(pad.get("max_players"), 0.0)), 0.0)
+		var category := _text(pad.get("category")).to_lower()
+		pad["category"] = category if CATEGORIES.has(category) else ""
 		out.append(pad)
 	return out
 
