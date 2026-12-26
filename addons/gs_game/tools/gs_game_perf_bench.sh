@@ -3,7 +3,7 @@
 # Vulkan on the NVIDIA card), and its per-system table against a reference profile. A game's tools/perf_bench.sh is
 #   exec bash "$(dirname "$0")/../addons/gs_game/tools/gs_game_perf_bench.sh" "$@"
 # (set PERF_BENCH_REF first for the game's own reference profile). Run as gamedev, from a checkout:
-#   tools/perf_bench.sh [--box staging02] [--headless] [-d] [--compat] [--release] [--tag T] [--ref owner.json] [-- perf_bench args]
+#   tools/perf_bench.sh [--box staging02] [--headless] [-d] [--compat] [--release] [--audio-driver NAME] [--tag T] [--ref owner.json] [-- perf_bench args]
 #   tools/perf_bench.sh --ab DIR_A DIR_B [-n 3] [--aa] [--box staging02] [--compat] [--release] [-- perf_bench args]
 # --ab runs A,B,A,B... (n each) on one pinned box and prints per-system mean deltas.
 # A run whose world was inert (nodes_added ~0 AND under 3 movers: no match, no fights, nothing moving) is flagged WARN,
@@ -23,6 +23,8 @@
 # its main checkout has: a ZZ worktree without its git-ignored maps link loaded another map and read 2x slower (2026-12-02).
 # PERF_BENCH_ALLOW_MISSING_LINKS=1 runs it anyway. --ab then prints FINGERPRINT MISMATCH and exits 4 when the runs differ in
 # links, map, env or box (--aa: also commit and content; for an A/A run); compare.py --help has --allow-diff.
+# --audio-driver NAME (or PERF_BENCH_AUDIO, which reaches a run started by gs_game_perf.sh) is Godot's own option, given to both
+# --ab sides; "default" leaves the engine to choose. staging has no audio sink and a windowed run hangs there, so its default is Dummy.
 # --compat draws with gl_compatibility on OpenGL (the browser shell's renderer) instead of Forward+ on Vulkan; both --ab sides.
 set -euo pipefail
 
@@ -34,6 +36,7 @@ headless=0
 debug=0
 compat=0
 release=0
+audio=${PERF_BENCH_AUDIO:-}
 tag=""
 ref=${PERF_BENCH_REF:-}
 logs=${PERF_BENCH_LOGS:-/home/gamedev/perf-bench}
@@ -45,6 +48,7 @@ while [[ $# -gt 0 ]]; do
 		-d|--debug) debug=1; shift ;;
 		--compat) compat=1; shift ;;
 		--release) release=1; shift ;;
+		--audio-driver) audio=${2:?perf_bench: --audio-driver needs a name}; shift 2 ;;
 		--tag) tag=$2; shift 2 ;;
 		--ref) ref=$2; shift 2 ;;
 		--ab) ab=1; dir_a=$2; dir_b=$3; shift 3 ;;
@@ -55,6 +59,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 [[ $release == 1 && $debug == 1 ]] && { echo "perf_bench: -d needs the editor binary, not --release" >&2; exit 2; }
+[[ -z $audio && $box == staging ]] && audio=Dummy
 mkdir -p "$logs"
 export GPU_RELEASE=$release
 # Present through a headless Xorg, not Xvfb (gpu.sh ensure_xorg): about 10 ms/frame less on the NVIDIA driver. GPU_XORG=0 for Xvfb.
@@ -77,7 +82,8 @@ run_one() {
 	[[ $headless == 1 ]] && hl=(--headless)
 	[[ $debug == 1 ]] && hl+=(-d)
 	[[ $compat == 1 ]] && hl+=(--rendering-method gl_compatibility --rendering-driver opengl3)
-	echo "perf_bench: $label on $box: $(basename "$dir") ${extra[*]:-} -> $log" >&2
+	[[ -n $audio && $audio != default ]] && hl+=(--audio-driver "$audio")
+	echo "perf_bench: $label on $box${audio:+ (audio $audio)}: $(basename "$dir") ${extra[*]:-} -> $log" >&2
 	# The checkout's fingerprint; a missing link (no maps: the game falls back to another map) refuses the run.
 	local tree
 	if ! tree=$(python3 -B "$self/gs_game_perf_bench_compare.py" --tree "$dir"); then
