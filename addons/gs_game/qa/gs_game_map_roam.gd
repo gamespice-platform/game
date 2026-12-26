@@ -600,7 +600,7 @@ func _check_surface(mi: MeshInstance3D, s: int, box: AABB, pos: Vector3, frame: 
 			if _matches(BAD_PICK, tex.resource_path) and not is_prop:
 				_flag("bad-pick-texture", "known-bad wall pick %s" % tex.resource_path.get_file(), info)
 	if not triplanar:
-		var st := _stretch(mi.mesh, s, mi.global_transform)
+		var st := _stretch(mi.mesh, s, mi.global_transform, tex.get_size() if tex != null else Vector2.ONE)
 		if st.ratio > STRETCH_RATIO and st.share > STRETCH_AREA:
 			info["stretch_ratio"] = snappedf(st.ratio, 0.1)
 			_flag("stretched-uv", "UV anisotropy %.1f over %d%% of the surface" % [st.ratio, roundi(st.share * 100.0)], info)
@@ -639,10 +639,18 @@ static func navy_info(tex: Texture2D, cache: Dictionary) -> Dictionary:
 	return out
 
 
+## Longer over shorter world size of one texel, from the world vectors [param a], [param b] one UV unit spans.
+static func texel_ratio(a: Vector3, b: Vector3, texels: Vector2) -> float:
+	var la := a.length() / maxf(1.0, texels.x)
+	var lb := b.length() / maxf(1.0, texels.y)
+	return maxf(la, lb) / maxf(1e-9, minf(la, lb))
+
+
 ## Per triangle, the singular values of the UV-to-world Jacobian: how much one axis of the texture is pulled over the other.
 ## Returns the area-weighted mean ratio over the stretched triangles and the share of area that is stretched.
-func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
-	var ckey := "%d:%d:%s" % [mesh.get_instance_id(), s, xf.basis.get_scale()]
+## [param texels] is the texture's size: a 4:1 image laid 4:1 on a wall is not stretched.
+func _stretch(mesh: Mesh, s: int, xf: Transform3D, texels: Vector2) -> Dictionary:
+	var ckey := "%d:%d:%s:%s" % [mesh.get_instance_id(), s, xf.basis.get_scale(), texels]
 	if _surf_cache.has(ckey):
 		return _surf_cache[ckey]
 	var out := {"ratio": 1.0, "share": 0.0}
@@ -685,9 +693,7 @@ func _stretch(mesh: Mesh, s: int, xf: Transform3D) -> Dictionary:
 			# A world point is a*u + b*v with a, b the tangent vectors; their lengths are the density per axis.
 			var a := (e1 * d2.y - e2 * d1.y) / det
 			var b := (e2 * d1.x - e1 * d2.x) / det
-			var la := a.length()
-			var lb := b.length()
-			var r := maxf(la, lb) / maxf(1e-6, minf(la, lb)) if h > 0.0 else 1.0
+			var r := texel_ratio(a, b, texels) if h > 0.0 else 1.0
 			total += area
 			if r > STRETCH_RATIO:
 				bad += area
