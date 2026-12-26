@@ -53,6 +53,7 @@ Coverage is a share of the floor a way from a spawn leads to. If the nav is cut 
 | `reached_pct`, `floor_samples` | the part of all floor on the nav mesh a spawn leads to; under `--min-reached` (25; `MAP_ROAM_MIN_REACHED`) with one `cut_off` island bigger than all that was reached, the run fails, and so does `map_queue.py done` |
 | `spawn_groups` | sets of spawns no way joins; more than one on a map whose teams meet is a cut |
 | `cut_off` | the largest islands left out, with a point on each: roofs and hill tops belong there (a town reaches 23 % and is fine), rooms and streets do not |
+| `under_ground`, `under_ground_at` | floor samples left out of the walkable set because they lie below the map's terrain (the collision shape named `Terrain`) with no ceiling between and nothing drawn there, such as a clip slab under a hill, with up to 24 of them; it lowers the number of samples coverage is a share of, so look at the points when the count is large |
 
 `surf_*` maps only print the line: nobody walks a ramp, so their roam covers the start and the platforms it leads to.
 

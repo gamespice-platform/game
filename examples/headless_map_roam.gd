@@ -92,6 +92,7 @@ func _ready() -> void:
 	_check(navy.get("navy", 0.0) > 0.9, "a navy texture with no resource path reads as navy")
 	_check(grey.get("navy", 1.0) < 0.01, "a second one does not reuse the first one's answer")
 	await _check_cover()
+	await _check_under_ground()
 	print("headless_map_roam: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
 
@@ -142,6 +143,54 @@ func _spots(shots: Array[Dictionary], kind: String) -> int:
 		if s.kind == kind:
 			at[s.stop] = true
 	return at.size()
+
+
+## One sheet of ground at y 0, as [GSMapTerrain] builds it, over a slab at -8: open hill, floor under the hill, a basement with its
+## own ceiling under the hill, and a slab past the hill's edge under an awning. A one-sided tree card stands over the hill.
+func _check_under_ground() -> void:
+	var at := Vector3(500, 0, 0)
+	_sheet("Terrain", at, 10.0)
+	_sheet("Awning", at + Vector3(20, -4, 0), 2.0)
+	_sheet("Tree", at + Vector3(-5, 4, 1), 2.0)
+	_box(at + Vector3(0, -8.5, 0), Vector3(60, 1, 60))
+	_box(at + Vector3(6, -4.0, 6), Vector3(4, 0.5, 4))
+	for i in 3:
+		await get_tree().physics_frame
+	var hill := at + Vector3(-5, 0, 1)
+	var under := at + Vector3(-5, -8, 1)
+	var cellar := at + Vector3(6, -8, 6)
+	var beyond := at + Vector3(20, -8, 0)
+	var got: Dictionary = Reach.under_ground([hill, under, cellar, beyond], get_viewport().world_3d.direct_space_state)
+	_check(got.has(under), "floor on the underside of one-sided ground is not walkable")
+	_check(not got.has(hill), "the ground itself is")
+	_check(not got.has(cellar), "a cellar with its own ceiling under it is")
+	_check(not got.has(beyond), "so is floor past the ground's edge, under a one-sided awning")
+	var plane := MeshInstance3D.new()
+	var quad := PlaneMesh.new()
+	quad.size = Vector2(4, 4)
+	plane.mesh = quad
+	add_child(plane)
+	plane.global_position = under - Vector3(0, 0.2, 0)
+	var bare := under + Vector3(0, 0, 5)
+	var drawn: Dictionary = Reach.drawn_floor([under, bare], [plane] as Array[MeshInstance3D])
+	_check(drawn.has(under) and not drawn.has(bare), "floor with a surface drawn on it is told from a bare slab")
+	plane.visible = false
+	_check(Reach.drawn_floor([under], [plane] as Array[MeshInstance3D]).is_empty(), "a hidden mesh draws no floor")
+	_check(Reach.spread(got.keys(), 24) == [[495.0, -8.0, 1.0]], "the report names the point (%s)" % [Reach.spread(got.keys(), 24)])
+
+
+## A one-sided square facing up, [param half] metres each way.
+func _sheet(called: String, at: Vector3, half: float) -> void:
+	var a := at + Vector3(-half, 0, -half)
+	var c := at + Vector3(half, 0, half)
+	var faces := ConcavePolygonShape3D.new()
+	faces.set_faces(PackedVector3Array([a, Vector3(c.x, at.y, a.z), c, a, c, Vector3(a.x, at.y, c.z)]))
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.name = called
+	shape.shape = faces
+	body.add_child(shape)
+	add_child(body)
 
 
 func _box(at: Vector3, size: Vector3) -> void:

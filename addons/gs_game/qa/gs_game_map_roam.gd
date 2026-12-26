@@ -331,7 +331,16 @@ func _walkable(src: Node3D, body: Node3D, spawns: Array[Vector3], loaded: Dictio
 				await physics_frame
 			_shut(doors)
 			var kept := REACH.connected(cells, spawns, nav)
-			return {"source": "navmesh", "points": PackedVector3Array(kept), "nav": nav, "reach": REACH.left_out(cells, kept, spawns, nav)}
+			var reach := REACH.left_out(cells, kept, spawns, nav)
+			var under := REACH.under_ground(kept, _space)
+			for p: Vector3 in REACH.drawn_floor(under.keys(), _meshes):
+				under.erase(p)
+			# All of it under a sheet is a map this test misreads, not one without a floor.
+			if under.size() == kept.size():
+				under = {}
+			reach["under_ground"] = under.size()
+			reach["under_ground_at"] = REACH.spread(under.keys(), 24)
+			return {"source": "navmesh", "points": PackedVector3Array(kept.filter(func(p: Vector3) -> bool: return not under.has(p))), "nav": nav, "reach": reach}
 	_shut(doors)
 	return {"source": "raycast-grid", "points": _grid_points(body, spawns), "nav": null}
 

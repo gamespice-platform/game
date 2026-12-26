@@ -10,6 +10,16 @@ const JUMP_RISE := 1.2
 const RIM_SPACING := 1.5
 ## Metres a spawn may be from the mesh and still count as standing on it.
 const SPAWN_REACH := 3.0
+## Metres over a floor where [method under_ground] starts looking: above the mesh's own error on a slope.
+const UNDER_CLEAR := 0.9
+## Metres up it looks for ground.
+const SKY_REACH := 200.0
+## Metres above and below a nav point its drawn floor may be.
+const FLOOR_REACH := 0.6
+## The name [code]GSMapTerrain.collider[/code] and the games give the terrain's CollisionShape3D.
+const TERRAIN := &"Terrain"
+## One-sided sheets looked through (awnings, tree cards) before giving up on finding the terrain.
+const MAX_SHEETS := 16
 
 
 ## Adds to [param nav] the ways a player moves between its islands; [param ladders] are ladder volumes (AABB, world space),
@@ -71,6 +81,73 @@ static func connected(cells: Dictionary, spawns: Array[Vector3], nav: Variant) -
 	for key: Vector3i in cells:
 		if _reaches(nav, from, cells[key]):
 			out.append(cells[key])
+	return out
+
+
+## The points of [param cells] under the map's terrain ([constant TERRAIN]) with no ceiling of their own between. The terrain is one
+## sheet, solid from above and open from beneath, so the links' rays pass up through it, and floor below it (a clip slab's top) reads
+## as reached: gm_valley's camera stood there in the black. Other one-sided shapes hide nothing; a map's awnings can be part of the
+## terrain too (rp_southside), so the caller keeps what [method drawn_floor] finds.
+static func under_ground(cells: Array, space: PhysicsDirectSpaceState3D) -> Dictionary:
+	var out := {}
+	var up := PhysicsRayQueryParameters3D.new()
+	var down := PhysicsRayQueryParameters3D.new()
+	# A sheet that does collide from beneath is a ceiling like any other.
+	up.hit_back_faces = true
+	for p: Vector3 in cells:
+		up.from = p + Vector3(0, UNDER_CLEAR, 0)
+		up.to = p + Vector3(0, SKY_REACH, 0)
+		var ceiling := space.intersect_ray(up)
+		down.from = up.to if ceiling.is_empty() else (ceiling.position as Vector3) - Vector3(0, 0.05, 0)
+		down.to = up.from
+		for sheet in MAX_SHEETS:
+			if down.from.y <= down.to.y:
+				break
+			var hit := space.intersect_ray(down)
+			if hit.is_empty():
+				break
+			if _is_terrain(hit):
+				out[p] = true
+				break
+			down.from = (hit.position as Vector3) - Vector3(0, 0.05, 0)
+	return out
+
+
+## The points of [param cells] with a visible surface of [param meshes] at the floor: a pavement is drawn, a clip slab is not.
+static func drawn_floor(cells: Array, meshes: Array[MeshInstance3D]) -> Dictionary:
+	var out := {}
+	for mi in meshes:
+		if not is_instance_valid(mi) or not mi.is_visible_in_tree():
+			continue
+		var box := (mi.global_transform * mi.get_aabb()).grow(FLOOR_REACH)
+		var to_mesh := mi.global_transform.affine_inverse()
+		var tris: TriangleMesh = null
+		for p: Vector3 in cells:
+			if out.has(p) or not box.has_point(p):
+				continue
+			if tris == null:
+				tris = mi.mesh.generate_triangle_mesh()
+				if tris == null:
+					break
+			if not tris.intersect_segment(to_mesh * (p + Vector3(0, FLOOR_REACH, 0)), to_mesh * (p - Vector3(0, FLOOR_REACH, 0))).is_empty():
+				out[p] = true
+	return out
+
+
+static func _is_terrain(hit: Dictionary) -> bool:
+	var body := hit.collider as CollisionObject3D
+	if body == null:
+		return false
+	var shape := body.shape_owner_get_owner(body.shape_find_owner(hit.shape)) as Node
+	return shape != null and shape.name == TERRAIN
+
+
+## Up to [param count] of [param points] evenly through the list, as [x, y, z], for the report.
+static func spread(points: Array, count: int) -> Array:
+	var out := []
+	for i in mini(count, points.size()):
+		var p: Vector3 = points[i * points.size() / mini(count, points.size())]
+		out.append([snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)])
 	return out
 
 
