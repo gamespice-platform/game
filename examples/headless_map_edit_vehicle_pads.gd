@@ -54,25 +54,7 @@ func _ready() -> void:
 	pads.attach({})
 	_check(pads.import_text("[]") != "" and pads.import_text(pads.export_text()) == "", "import takes its own export only")
 
-
-	var any := pads.create("random", Vector3(3, 0, 3), Vector3.FORWARD)
-	_check(pads.properties(any)[1]["key"] == "category" and pads.set_property(any, "category", "air")
-		and not pads.set_property(any, "category", "sky"), "a random pad says what it picks from")
-	pads.set_property(any, "max_players", 8.0)
-	_check(pads.set_property(any, "min_players", 12.0) and pads.list()[-1]["max_players"] == 12.0
-		and pads.rows()[-1]["name"] == "Random vehicle pad (12-12 players)", "a player range stays one a match can be in")
-	_check(pads.save() == "", "saved with its new fields")
-	pads.detach()
-	pads.attach({})
-	_check(pads.list()[-1]["category"] == "air" and pads.list()[-1]["min_players"] == 12.0 and not pads.dirty(),
-		"which are read back")
-	for pad in pads.list():
-		pads.remove(pad["id"])
-	pads.save()
-	pads.detach()
-	pads.attach({})
-	_check(pads.list().is_empty(), "every pad removed and saved stays removed")
-	pads.detach()
+	_ranges_and_random(pads)
 
 	var map: Array = [doc]
 	var asked: Array = [0]
@@ -111,3 +93,27 @@ func _ready() -> void:
 	var ran := _passed + _failures.size()
 	print("map edit vehicle pads: %d passed, %d failed" % [_passed, _failures.size() + int(ran != CHECKS)])
 	get_tree().quit(1 if ran != CHECKS or not _failures.is_empty() else 0)
+
+
+## Random pads, player ranges, and a map emptied of pads.
+func _ranges_and_random(pads: Pads) -> void:
+	pads.attach({})
+
+	var any := pads.create("random", Vector3(3, 0, 3), Vector3.FORWARD)
+	_check(pads.properties(any)[1]["key"] == "category" and pads.set_property(any, "category", "air")
+		and not pads.set_property(any, "category", "sky"), "a random pad says what it picks from")
+	pads.set_property(any, "max_players", 8.0)
+	_check(pads.set_property(any, "min_players", 12.0) and pads.list()[-1]["max_players"] == 12.0
+		and pads.rows()[-1]["name"] == "Random vehicle pad (12-12 players)", "a player range stays one a match can be in")
+	_check(pads.save() == "", "saved with its new fields")
+	pads.detach()
+	pads.attach({})
+	_check(pads.list()[-1]["category"] == "air" and pads.list()[-1]["min_players"] == 12.0 and not pads.dirty(),
+		"which are read back")
+	for pad in pads.list():
+		pads.remove(pad["id"])
+	pads.save()
+	pads.detach()
+	pads.attach({})
+	_check(pads.list().is_empty(), "every pad removed and saved stays removed")
+	pads.detach()
