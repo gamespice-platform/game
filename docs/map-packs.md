@@ -28,6 +28,8 @@ GSGameMapPacks.follow(catalogue.add_directory, "maps", _maps_arrived)  # reload 
 | Under the web shell | the shell's own solo session; this addon makes nothing |
 | Joining a server | a content client is installed, so the server's map downloads |
 
+Downloaded maps stay on disk and are remounted at the next start. On a desktop the folder is gs-cloud's (docs/client.md, "Where downloads are kept"): app data for a local run, the GameSpice app's folder when it launched the game, or the one picked in Settings.
+
 The M menu of a `GSGameClient` game does this itself in solo play: maps not on disk are listed as `Download` and picking one fetches it, then changes. A game with its own picker that lets a player pick a map that is not downloaded lists `gs_solo`'s `available_maps()` and calls `fetch_map(id)` (game-playlot's `PlaylotWorldMaps`); doing so also means the question is never asked.
 
 `--standalone_content=0` turns it off; `--solo-map <id>` fetches that map at start. Suite: `examples/headless_map_packs.tscn`.

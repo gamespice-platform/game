@@ -484,6 +484,12 @@ func _ask() -> bool:
 
 
 func _build_page(body: VBoxContainer) -> void:
+	var cloud := _cloud()
+	if cloud != null and cloud.has_method(&"storage_notice") and str(cloud.call(&"storage_notice")) != "":
+		var notice := Label.new()
+		notice.text = str(cloud.call(&"storage_notice"))
+		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(notice)
 	var all := Button.new()
 	all.text = "Download all maps"
 	all.disabled = _busy

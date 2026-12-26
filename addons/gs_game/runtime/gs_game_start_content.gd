@@ -67,6 +67,9 @@ func is_listing() -> bool:
 
 ## What the menu says under its maps: still looking, or that some could not be listed. "" when all are there.
 func note() -> String:
+	# The player's download folder could not be used (gs-cloud's storage_notice).
+	if cloud != null and cloud.has_method(&"storage_notice") and str(cloud.call(&"storage_notice")) != "":
+		return str(cloud.call(&"storage_notice"))
 	if is_listing():
 		return "Looking for more maps to download..."
 	if _failed or (packs != null and not (packs.get(&"unlisted") as PackedStringArray).is_empty()):
