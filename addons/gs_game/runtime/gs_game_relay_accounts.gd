@@ -5,14 +5,16 @@ extends RefCounted
 ## sender's account id, which the site applies chat restrictions by. The router's key stays the
 ## session number, because other clients are sent it; a guest's line keeps that too.
 
-var _services: GSGameServices = null
+## A [GSGameServices], untyped on purpose: it preloads this script, and a typed reference back
+## makes a cycle whose parser data GDScript never frees (22 MB of a server's memory).
+var _services: Object = null
 var _backbone: Object = null
 
 ## Router key to account id, noted as each line is accepted: a queued line may outlive its sender.
 var _accounts: Dictionary = {}
 
 
-func _init(services: GSGameServices, backbone: Object) -> void:
+func _init(services: Object, backbone: Object) -> void:
 	_services = services
 	_backbone = backbone
 
