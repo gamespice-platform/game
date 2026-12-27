@@ -6,6 +6,7 @@ extends RefCounted
 const _Vis := preload("res://addons/gs_game/runtime/gs_game_client_vis.gd")
 const _RenderQuality := preload("res://addons/gs_game/runtime/gs_game_render_quality.gd")
 const _Profiler := preload("res://addons/gs_game/runtime/gs_game_profiler.gd")
+const _HostConsole := preload("res://addons/gs_game/net/gs_game_host_console.gd")
 
 
 static func add_profiler(c: Node) -> void:
@@ -231,6 +232,8 @@ static func build_console(c: Node, manager: Object) -> Node:
 	GSGameShadowRules.add_console_vars(c)
 	if c._latency_net != null:
 		bind_latency(c)
+	if c.own_host:
+		var _bots := _HostConsole.add(c.console, GSGameSimHost.live as GSGameSimHost)
 	return c.console
 
 

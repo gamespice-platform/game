@@ -167,6 +167,51 @@ func _test_player_services_base() -> void:
 	_done()
 
 
+class MapsSection extends RefCounted:
+	var link_service: StringName = &"gs_link"
+	var title := ""
+	var noun := ""
+
+
+class MapsMenu extends Node:
+	var change: Callable
+	var made := MapsSection.new()
+	func use_maps(_rows: Callable, change_fn: Callable) -> Object:
+		change = change_fn
+		return made
+
+
+## A client of the server process it started itself is playing solo: the cfg tier, and a map change that goes to it.
+func _check_own_host(parent: Node) -> void:
+	var sim := GSGameSimHost.new()
+	sim.link = GSClientLink.new()
+	var was: Node = GSGameSimHost.live
+	GSGameSimHost.live = sim
+	var hosted := GSGameClient.new()
+	hosted.use_gate = false
+	hosted.link = sim.link
+	parent.add_child(hosted)
+	_check(hosted.own_host and not hosted.offline, "the client of its own server process")
+	_check(hosted.user_tier_on, "has the solo cfg tier")
+	var menu := MapsMenu.new()
+	parent.add_child(menu)
+	var local: Array = []
+	hosted.settings = null
+	hosted.menu = menu
+	hosted.maps_rows_fn = func() -> Array: return [{"id": "a"}]
+	hosted.maps_change_fn = func(id: StringName) -> void: local.append(id)
+	GSGameClientMenu.wire_maps(hosted)
+	_check(menu.made.link_service == &"", "its map menu asks no link service")
+	var got: GSResult = await menu.change.call(&"a")
+	_check(local.is_empty() and not got.ok and got.error.message.contains("server process"),
+			"and a map change goes to the server process")
+	parent.remove_child(hosted)
+	hosted.free()
+	GSGameSimHost.live = was
+	sim.link.free()
+	sim.free()
+
+
 class GuardLink extends RefCounted:
 	var up: bool = false
 	func is_connected_to_server() -> bool:
@@ -205,6 +250,8 @@ func _test_client_user_tier() -> void:
 	out.user_cfg = false
 	host.add_child(out)
 	_check(not out.user_tier_on and not GSAddonConfig.user_tier_enabled, "user_cfg = false opts out")
+
+	await _check_own_host(host)
 
 	_check(not GSGameClient.user_tier_allowed(true, true, true, true), "a dedicated server never has it")
 	_check(GSGameClient.locked_content_wanted(true, false, false, false)

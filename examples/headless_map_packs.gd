@@ -194,6 +194,18 @@ func _menu(cloud: Cloud, host: GSGameMapPacks) -> void:
 	_check(not got.ok and changed.size() == 2, "a failed download changes nothing")
 	var two := GSGameMapPacks.menu_change(rows, func(_id: StringName, _mode: StringName) -> GSResult: return GSResult.success(null))
 	_check(two.get_argument_count() == 2, "a change that takes a mode still does")
+	var hosted := GSGameMapPacks.menu_change(rows, func(id: StringName) -> GSResult:
+		changed.append(id)
+		return GSResult.success(id), Callable(), true)
+	var waiting := [0, false]
+	var _later := get_tree().create_timer(1.5).timeout.connect(func() -> void:
+		waiting[0] = changed.size()
+		waiting[1] = true
+		var file := FileAccess.open(GSGameMapPacks.server_mounts_path(), FileAccess.WRITE)
+		var _stored := file.store_string("\n".join(host.map_keys)))
+	got = await hosted.call(&"nuke")
+	_check(got.ok and waiting[1] and waiting[0] == 2 and changed.size() == 3, "a hosted change waits for the server to mount the download")
+	var _removed := DirAccess.remove_absolute(GSGameMapPacks.server_mounts_path())
 	for file in ["gs_game_client_menu", "gs_game_client"]:
 		var script := load("res://addons/gs_game/runtime/%s.gd" % file) as GDScript
 		_check(script != null and script.can_instantiate(), "%s.gd parses" % file)

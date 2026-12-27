@@ -204,6 +204,9 @@ var avatar_server_id: int = 0
 var _avatar_library := {}
 ## No server: no link, [member force_offline], or [code]--offline[/code] on the command line (unless [member local_link]).
 var offline: bool = true
+## The link is to a server this process started ([GSGameSimHost]): not [member offline], but solo, so what only a solo
+## player gets (map packs, the server's bot settings at the console, the user cfg tier) is on.
+var own_host: bool = false
 ## Whether this client turned the cfg tier on ([member user_cfg] and solo or listen host).
 var user_tier_on: bool = false
 var user_cfg_overlay: GSGameUserCfg.Overlay = null
@@ -306,12 +309,13 @@ func _ready() -> void:
 	if link == null:
 		link = GSRegistry.get_service(LINK_SERVICE)
 	offline = offline_wanted(force_offline, link != null, OS.get_cmdline_user_args().has("--offline"), local_link)
+	own_host = not offline and GSGameSimHost.owns(link)
 	if use_gate:
 		_Life.wire_gate(self)
 	_apply_user_tier()
 	GSGameClientExtras.watch_replay_tuning(self)
 	var standalone: Node = GSGameMapPacks.wire(self)  # Content client and, with no shell, the map-pack host.
-	if locked_content_wanted(use_locked_content, offline, DisplayServer.get_name() == "headless", locked_content_offline or GSGameLockedContent.cmdline_value() not in ["", "0"]):
+	if locked_content_wanted(use_locked_content, offline or own_host, DisplayServer.get_name() == "headless", locked_content_offline or GSGameLockedContent.cmdline_value() not in ["", "0"]):
 		_mount_locked_content(standalone)
 	_Vis.apply_cmdline(self)
 	_RenderQuality.apply_cmdline()
@@ -361,7 +365,7 @@ static func user_tier_allowed(opt_in: bool, solo: bool, listen_host: bool, dedic
 
 func _apply_user_tier() -> void:
 	var dedicated := bool(dedicated_fn.call()) if dedicated_fn.is_valid() else OS.has_feature("dedicated_server")
-	user_tier_on = user_tier_allowed(user_cfg, offline, listen_host_fn.is_valid() and bool(listen_host_fn.call()), dedicated)
+	user_tier_on = user_tier_allowed(user_cfg, offline or own_host, listen_host_fn.is_valid() and bool(listen_host_fn.call()), dedicated)
 	GSAddonConfig.set_user_tier(user_tier_on)
 
 

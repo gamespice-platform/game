@@ -101,4 +101,5 @@ What each `GSGameApi.LEVEL` added. The bump rule is on `GSAddonApi`.
 - 99: `GSGameNativeCvars` gains `objective_native` (gs-objective `native_enabled`, gs-objective API 3): the script fallback for the objectives' tick in GameSpice Sim.
 - 100: `GSGameMapPacks` ([map packs](map-packs.md)): a game no shell runs downloads its map packs itself. `GSGameClient.map_packs`, `GSGameStandaloneContent.script_of`.
 - 101: `runtime/gs_game_map_edit_vehicle_pads.gd`, the map editor's Vehicles tab for vehicle spawn pads ([map editor](map-edit.md#the-editor-window-and-its-providers)).
+- 103: a hosted solo is solo to its own client (`GSGameClient.own_host`): the user tier, pack maps in the map menu (changed in the server process, `GSGameSimHost.call_server`), and `bot_*` at its console. Also `GSGameSimHost.run_client` / `link_client` / `forwarded_args`, the client half a game used to copy.
 - 102: `GSGameSimHost` and `GSGameSimServer` (`net/`): a solo game's server tick in its own process, on by default for the launched game; a fallback to the main thread logs why.

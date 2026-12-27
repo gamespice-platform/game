@@ -14,6 +14,8 @@ var _server: GSServer = null
 var _joined := false
 var _alone_sec := 0.0
 var _since_check := 0.0
+var _proof := ""
+var _module: GSGameModule = null
 
 
 ## Creates the game's world, loads its module and returns it; null after [method _die].
@@ -70,6 +72,7 @@ func _ready() -> void:
 		return
 	_boot_stage("world and module")
 	_trust_parent(module, proof)
+	_take_calls(server, module, proof)
 	if not _setup(server) or not _apply_cvars(server):
 		return
 	var ready_path := GSGameSimHost.arg("--ready")
@@ -96,6 +99,74 @@ func _mount_maps() -> void:
 	var packs := GSGameMapPacks.install(self, null, true)
 	if packs != null and not await packs.wait_mounted():
 		GSLog.warn(CHANNEL, "the maps are still mounting; they are added when they are")
+
+
+## Answers [method GSGameSimHost.call_server] from the process that started this one, and nobody else.
+func _take_calls(server: GSServer, module: GSGameModule, proof: String) -> void:
+	_proof = proof
+	_module = module
+	server.envelope.register(GSGameSimHost.CALL_KIND, _on_call.bind(server))
+	server.envelope.register(GSGameSimHost.REPLY_KIND)
+
+
+func _on_call(peer_id: int, payload: Dictionary, server: GSServer) -> void:
+	var got := GSResult.fail(GSError.CODE_FORBIDDEN, "only the client that started this server may ask that")
+	if _proof != "" and str(payload.get("proof", "")) == _proof:
+		var args: Variant = payload.get("args")
+		got = await _run_call(server, str(payload.get("op", "")), args if args is Dictionary else {})
+	var _sent := server.send_kind(peer_id, GSGameSimHost.REPLY_KIND, {"id": int(payload.get("id", 0)),
+		"ok": got.ok, "why": "" if got.ok else got.error.message, "value": got.value if got.ok else null})
+
+
+## `line` runs a console line (its replies come back), `names` lists the bot settings and commands, `rows` the maps to
+## choose from, `map` changes the map or course. A game may add its own.
+func _run_call(server: GSServer, op: String, args: Dictionary) -> GSResult:
+	match op:
+		"line":
+			var said: Array = []
+			var ctx := GSCmdContext.console("", PackedStringArray())
+			ctx.reply_sink = func(text: String) -> void: said.append(text)
+			var _ran: GSResult = server.console.execute(str(args.get("line", "")), ctx)
+			return GSResult.success(said)
+		"names":
+			var names: Array = []
+			for one: String in server.console.cvar_names() + server.console.command_names():
+				if one.begins_with("bot_") or one.contains("_bot_"):
+					names.append(one)
+			return GSResult.success(names)
+		"rows":
+			return GSResult.success(_map_rows())
+		"map":
+			return await _change_map(StringName(str(args.get("id", ""))), StringName(str(args.get("mode", ""))))
+	return GSResult.fail(GSError.CODE_UNSUPPORTED, "no such call: %s" % op)
+
+
+## The map menu's rows from the server's game, under whichever name its game gave them.
+func _map_rows() -> Array:
+	var game: Object = _module.game if _module != null else null
+	for method: StringName in [&"map_rows", &"course_rows", &"layout_rows", &"bowl_rows", &"house_rows", &"mountain_rows"]:
+		if game == null or not game.has_method(method):
+			continue
+		# Buses From Hell lists Workshop bowls beside its own.
+		return game.call(method, game.get("workshop_index")) if method == &"bowl_rows" else game.call(method)
+	return []
+
+
+## The game object's own change, under whichever name its game gave it; the client has downloaded a pack map first.
+func _change_map(id: StringName, mode: StringName) -> GSResult:
+	var game: Object = _module.game if _module != null else null
+	for method: StringName in [&"change_map_now", &"change_course_now", &"change_layout_now", &"change_bowl_now", &"change_house", &"set_mountain"]:
+		if game == null or not game.has_method(method):
+			continue
+		var made: Variant
+		if game.get_method_argument_count(method) >= 2 and mode != &"":
+			made = await game.call(method, id, mode)
+		else:
+			made = await game.call(method, id)
+		if made is GSResult:
+			return made
+		return GSResult.fail(GSError.CODE_INVALID, "the game refused %s" % id) if made is bool and not made else GSResult.success(id)
+	return GSResult.fail(GSError.CODE_UNSUPPORTED, "this game has no map change")
 
 
 ## One line per boot step in the child's log, with the seconds since the engine started: where a slow boot went.

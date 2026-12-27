@@ -33,6 +33,12 @@ static var extra_args := PackedStringArray()
 ## Seconds the boot may take (map load included), and the join after it. 0 waits without end.
 static var boot_limit_sec := 120.0
 static var join_limit_sec := 60.0
+## A call to the server child ([method call_server]) and its answer, on the game link.
+const CALL_KIND := &"gs_game.host_call"
+const REPLY_KIND := &"gs_game.host_reply"
+
+## Seconds a call waits for its answer; a map change may download the map first.
+static var call_limit_sec := 120.0
 ## The host that is up, for a bench's header; null while none is.
 static var live: Node = null
 
@@ -47,6 +53,8 @@ var _ready_path := ""
 var _busy: GSBusyIndicator = null
 var _busy_made := false
 var _busy_layer := 0
+var _answers := {}  # call id -> the reply, null while awaited
+var _last_call := 0
 
 
 ## The script the child runs as the server, a [GSGameSimServer].
@@ -105,6 +113,72 @@ static func warn_main_thread(why: String) -> void:
 	if GSRegistry.get_service(&"gs_client_link") != null:
 		return
 	GSLog.warn(CHANNEL, "server tick on the MAIN thread: %s" % why)
+
+
+## The first thing a hosted client's `_ready` does, on a new host that is not in the tree. True: `_ready` stops here
+## (this process is the server child, or the client left the tree while its server booted). Otherwise [member up] says
+## whether the server is up; a host that is not up frees itself. The client runs no frame while its server boots.
+func run_client(client: Node, user_args: PackedStringArray) -> bool:
+	var tree := client.get_tree()
+	if is_server_child():
+		_set_running(client, false)
+		var server: Node = (load(_server_script()) as GDScript).new()
+		server.name = _anchor_name()
+		tree.root.add_child.call_deferred(server)
+		client.queue_free()
+		queue_free()
+		return true
+	var why := unavailable_reason(OS.get_cmdline_user_args(), tree.current_scene == client)
+	if why != "":
+		warn_main_thread(why)
+		queue_free()
+		return false
+	_set_running(client, false)
+	tree.call_group(&"gs_launch_cover", &"hold")
+	name = "SimHost"
+	client.add_child(self)
+	var started: GSResult = await start_server(user_args)
+	tree.call_group(&"gs_launch_cover", &"release")
+	if not client.is_inside_tree():
+		return true
+	_set_running(client, true)
+	GSLog.result(CHANNEL, "sim host", started)
+	if not started.ok:
+		queue_free()
+	return false
+
+
+static func _set_running(client: Node, on: bool) -> void:
+	client.set_process(on)
+	client.set_physics_process(on)
+	client.set_process_input(on)
+	client.set_process_unhandled_input(on)
+
+
+## Gives [param platform] the server process's link, or leaves the client to [param force_offline] when
+## [param host] is null or not up. Call before the platform enters the tree.
+static func link_client(platform: GSGameClient, host: GSGameSimHost, force_offline: bool) -> void:
+	var hosted := host != null and host.up
+	platform.force_offline = force_offline and not hosted
+	if hosted:
+		platform.link = host.link
+		platform.local_link = true
+
+
+## The user args the server child takes from this process: those starting with one of [param prefixes], with the value
+## that follows one written without `=`.
+static func forwarded_args(args: PackedStringArray, prefixes: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	for i in args.size():
+		var wanted_arg := false
+		for prefix: String in prefixes:
+			wanted_arg = wanted_arg or args[i].begins_with(prefix)
+		if not wanted_arg:
+			continue
+		out.append(args[i])
+		if not args[i].contains("=") and i + 1 < args.size() and not args[i + 1].begins_with("--"):
+			out.append(args[i + 1])
+	return out
 
 
 ## In the child: the secret of the client that started it; never logged.
@@ -188,6 +262,8 @@ func _start(user_args: PackedStringArray) -> GSResult:
 	_anchor.name = _anchor_name()
 	get_tree().root.add_child(_anchor)
 	_anchor.add_child(link)
+	link.envelope.register(REPLY_KIND, _on_reply)
+	link.envelope.register(CALL_KIND)
 	var asked: GSResult = await link.connect_to_server("127.0.0.1:%d" % port)
 	if not asked.ok:
 		stop()
@@ -226,6 +302,40 @@ func _prepare_maps() -> void:
 		GSLog.warn(CHANNEL, "the maps are still mounting; the server starts with what it can")
 	if want != &"" and not packs.has_map(String(want)):
 		var _got: GSResult = await packs.fetch_map(want)
+
+
+## Whether [param link_of] is the link to a server this process started: its client plays solo, whatever the link says.
+static func owns(link_of: Object) -> bool:
+	return link_of != null and live != null and live.get(&"link") == link_of
+
+
+## Has the server child run [param op] ([code]GSGameSimServer._run_call[/code]): the value is what it answered.
+func call_server(op: String, args: Dictionary = {}) -> GSResult:
+	if not up or link == null:
+		return GSResult.fail(GSError.CODE_STATE, "no server process is up")
+	_last_call += 1
+	var id := _last_call
+	_answers[id] = null
+	if not link.send_kind(CALL_KIND, {"id": id, "proof": proof, "op": op, "args": args}):
+		var _unsent := _answers.erase(id)
+		return GSResult.fail(GSError.CODE_STATE, "the server process takes no calls")
+	var t0 := Time.get_ticks_msec()
+	while _answers.get(id) == null and up and is_inside_tree() and not _late(t0, call_limit_sec):
+		await get_tree().create_timer(POLL_SEC).timeout
+	var answer: Variant = _answers.get(id)
+	var _done := _answers.erase(id)
+	if not (answer is Dictionary):
+		return GSResult.fail(GSError.CODE_STATE, "the server process did not answer %s" % op)
+	var reply: Dictionary = answer
+	if not bool(reply.get("ok", false)):
+		return GSResult.fail(GSError.CODE_INVALID, str(reply.get("why", "refused")))
+	return GSResult.success(reply.get("value"))
+
+
+func _on_reply(_peer_id: int, payload: Dictionary) -> void:
+	var id := int(payload.get("id", 0))
+	if _answers.has(id):
+		_answers[id] = payload
 
 
 ## The bottom-right bar for the boot: the wait is tens of seconds on a slow box, and the client has no loading screen yet.

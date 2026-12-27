@@ -17,6 +17,34 @@ static func wire_board(c: Node) -> void:
 		board.set(&"source", c.board_snapshot_fn)
 
 
+static func _hosted_change(with_mode: bool) -> Callable:
+	var ask := func(id: StringName, mode: StringName) -> GSResult:
+		var host := GSGameSimHost.live as GSGameSimHost
+		if host == null:
+			return GSResult.fail(GSError.CODE_STATE, "no server process is up")
+		return await host.call_server("map", {"id": String(id), "mode": String(mode)})
+	if with_mode:
+		return func(id: StringName, mode: StringName = &"") -> GSResult: return await ask.call(id, mode)
+	return func(id: StringName) -> GSResult: return await ask.call(id, &"")
+
+
+## Hosted, the server process's rows: this process's mirror may load no catalogue, or only the map it was told of.
+## [param local]'s until the first answer. Asked again on each opening, so the current map is the last answer's.
+static func _hosted_rows(local: Callable) -> Callable:
+	var cache: Array = []
+	var ask := func() -> void:
+		var host := GSGameSimHost.live as GSGameSimHost
+		if host == null:
+			return
+		var got: GSResult = await host.call_server("rows")
+		if got.ok:
+			cache.assign(got.value as Array)
+	ask.call()
+	return func() -> Array:
+		ask.call()
+		return local.call() if cache.is_empty() else cache.duplicate()
+
+
 static func wire_maps(c: Node) -> void:
 	var owner: Object = c.settings if c.settings != null and c.settings.has_method(&"use_maps") else c.menu
 	if not (c.maps_rows_fn.is_valid() and c.maps_change_fn.is_valid() and owner != null \
@@ -25,11 +53,15 @@ static func wire_maps(c: Node) -> void:
 	var rows: Callable = c.maps_rows_fn
 	var change: Callable = c.maps_change_fn
 	# Solo, the list also has the pack maps not downloaded yet; connected, the server owns the list.
-	if c.offline:
-		rows = GSGameMapPacks.menu_rows(c.maps_rows_fn)
-		change = GSGameMapPacks.menu_change(c.maps_rows_fn, c.maps_change_fn, func(text: String) -> void:
+	var solo: bool = c.offline or c.own_host
+	if solo:
+		var listed: Callable = _hosted_rows(c.maps_rows_fn) if c.own_host else c.maps_rows_fn
+		rows = GSGameMapPacks.menu_rows(listed)
+		# Hosted, the game that changes the map is the server process's, not this one's copy.
+		var to: Callable = _hosted_change(c.maps_change_fn.get_argument_count() >= 2) if c.own_host else c.maps_change_fn
+		change = GSGameMapPacks.menu_change(listed, to, func(text: String) -> void:
 			if c.menu != null and is_instance_valid(c.menu) and c.menu.has_method(&"toast"):
-				c.menu.call(&"toast", text))
+				c.menu.call(&"toast", text), c.own_host)
 	var made: Variant = owner.call(&"use_maps", rows, change)
 	c.maps = made if made is Object else null
 	if c.maps == null:
@@ -38,11 +70,11 @@ static func wire_maps(c: Node) -> void:
 		c.maps.set(&"title", c.maps_title)
 	if c.maps_noun != "":
 		c.maps.set(&"noun", c.maps_noun)
-	# Played offline beside a link (--offline): there is no server to ask.
-	if c.offline:
+	# Played offline beside a link (--offline) there is no server to ask; hosted, the change goes to it directly.
+	if solo:
 		c.maps.set(&"link_service", &"")
 	elif c.local_link:
-		# Our own server offers what it has mounted; the rest of the packs' maps are ours to download.
+		# A local server this process did not spawn: it offers what it has mounted, and the rest are ours to download.
 		GSGameMapPacks.wire_hosted_menu(c.maps, func(text: String) -> void:
 			if c.menu != null and is_instance_valid(c.menu) and c.menu.has_method(&"toast"):
 				c.menu.call(&"toast", text))

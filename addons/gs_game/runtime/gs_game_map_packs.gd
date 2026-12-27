@@ -110,7 +110,8 @@ static func install(parent: Node, load_gate: Object = null, as_follower := false
 static func wire(client: Node) -> Node:
 	if not client.use_standalone_content or DisplayServer.get_name() == "headless":
 		return null
-	if not client.offline and declared_packs().is_empty():
+	var solo: bool = client.offline or client.own_host
+	if not solo and declared_packs().is_empty():
 		return null
 	var standalone: Node = GSGameStandaloneContent.install(client, client.gate)
 	# A hosted solo's client is linked to its own server process, and it is still the only one that can ask and download.
@@ -227,8 +228,9 @@ static func menu_rows(rows: Callable) -> Callable:
 
 
 ## The map menu's solo change: a map [param rows] does not have yet is downloaded first, then [param change] runs as
-## for any other. [param say] is told what is being downloaded.
-static func menu_change(rows: Callable, change: Callable, say: Callable = Callable()) -> Callable:
+## for any other. [param say] is told what is being downloaded. With [param server_mounts] the change runs in a hosted
+## solo's server process, which is given time to mount the download first.
+static func menu_change(rows: Callable, change: Callable, say: Callable = Callable(), server_mounts := false) -> Callable:
 	var two := change.get_argument_count() >= 2
 	var fetch := func(id: StringName) -> GSResult:
 		if (rows.call() as Array).any(func(row: Dictionary) -> bool: return str(row.get("id", "")) == String(id)):
@@ -238,7 +240,11 @@ static func menu_change(rows: Callable, change: Callable, say: Callable = Callab
 			return GSResult.success(id)  # Not ours to fetch: the game's own change says why it cannot.
 		if say.is_valid():
 			say.call("Downloading %s…" % id)
-		return await host.call(&"fetch_map", id)
+		var got: GSResult = await host.call(&"fetch_map", id)
+		var packs := host as GSGameMapPacks
+		if got.ok and server_mounts and packs != null and not await packs.wait_server_mounted(str(got.value)):
+			return GSResult.fail(GSError.CODE_STATE, "The server has not loaded %s yet. Try again." % id, str(got.value))
+		return got
 	if two:
 		return func(id: StringName, mode: StringName = &"") -> GSResult:
 			var got: GSResult = await fetch.call(id)
