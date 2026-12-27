@@ -28,8 +28,6 @@ const SWITCHES: Array[Array] = [
 		"1: a skinned ragdoll's bones follow its parts in gs-sim when its library is installed (the same bone poses as the script, to the bit; cheaper); 0: in script. Client-side looks only; without the library it is script either way"],
 	["net_pack_native", "res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd", "native_pack",
 		"1: the server packs each player's replicated flags, timers and stamina in gs-sim when its library is installed (the same integers as the script, to the bit; cheaper); 0: in script. Without the library it is script either way"],
-	["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav",
-		"1: an NPC navigation graph builds its points, edges and cover in gs-sim when its library is installed (the same graph to the bit); 0: in script. Takes effect at the next build; needs gs-npc API 8"],
 	["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native",
 		"1: the NPCs' crowd separation and the steer brain's gather read one grid a tick in gs-sim (GSSimCrowdGrid) when its library is installed (the same push to the bit); 0: the script grid. Takes effect at the next refill; needs gs-npc-ai API 7"],
 	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",

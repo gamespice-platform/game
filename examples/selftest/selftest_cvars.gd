@@ -84,15 +84,14 @@ func _test_native_cvars() -> void:
 	if linked:
 		net.set(&"native_pack", was)
 	var npc_ok := true
-	for pair: PackedStringArray in [PackedStringArray(["npc_native_nav", "res://addons/gs_npc/nav/gs_npc_nav_builder.gd", "native_nav"]),
-			PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
+	for pair: PackedStringArray in [PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
 			PackedStringArray(["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled"]),
 			PackedStringArray(["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native"]),
 			PackedStringArray(["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides"])]:
 		var owner := GSGameNativeCvars.script_at(pair[1])
 		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
 		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
-	_check(npc_ok, "npc_native_nav / npc_native_crowd / props_native_panes / figure_native_clips / figure_native_strides exist exactly when gs-npc / gs-npc-ai / gs-props / gs-player-char have the static (older ones get none)")
+	_check(npc_ok, "npc_native_crowd / props_native_panes / figure_native_clips / figure_native_strides exist exactly when gs-npc-ai / gs-props / gs-player-char have the static (older ones get none)")
 	console.queue_free()
 	_done()
 
