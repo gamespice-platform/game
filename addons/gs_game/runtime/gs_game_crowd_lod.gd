@@ -39,15 +39,13 @@ var detail_key := &"crowd_detail"
 
 var camera_at := Vector3.INF
 var _planes: Array[Plane] = []
-## The shared native judge (`GSSimPresentLod`, gs-sim) when the library is loaded, else null and the script judges.
-var _native: RefCounted = null
+## The shared judge (`GSSimPresentLod`, gs-sim).
+var _native: RefCounted = ClassDB.instantiate(&"GSSimPresentLod")
 var _forward := Vector3.FORWARD
 var _settings := PackedFloat64Array()
 
 
 func _init() -> void:
-	if ClassDB.class_exists(&"GSSimPresentLod"):
-		_native = ClassDB.instantiate(&"GSSimPresentLod")
 	_settings.resize(10)
 
 
@@ -89,46 +87,19 @@ func refresh(camera: Camera3D) -> void:
 	_forward = -camera.global_transform.basis.z
 
 
-## Whether a sphere of [param radius] at [param at] is at least partly in view.
-func in_view(at: Vector3, radius: float = 1.5) -> bool:
-	for plane: Plane in _planes:
-		if plane.distance_to(at) > radius:
-			return false
-	return true
-
-
-## Frames between clip advances for a member at [param at].
-func every(at: Vector3) -> int:
-	if camera_at == Vector3.INF:
-		return 1
-	if not in_view(at + Vector3(0.0, 1.0, 0.0)):
-		return offscreen_every
-	var d := camera_at.distance_to(at)
-	return 4 if d > far else (2 if d > near else 1)
-
-
-## Whether a member at [param at] is near enough to cast a shadow.
-func shadowed(at: Vector3) -> bool:
-	return camera_at == Vector3.INF or camera_at.distance_to(at) < shadow_until
-
-
 ## How far a member is drawn ([member GeometryInstance3D.visibility_range_end]); 0 (no limit) with `cl_crowd_lod 0`.
 func draw_range() -> float:
 	return draw_until if enabled else 0.0
 
 
-## Whether [method classify] can judge a whole crowd in one native call.
-func batched() -> bool:
-	return _native != null and enabled
+## Whether there is a camera to judge from (see [method refresh]). Without one every code is 0: every frame, with a shadow.
+func judges() -> bool:
+	return camera_at != Vector3.INF and not _planes.is_empty()
 
 
-## One code per position of [param ats] in one native call: the tier ([constant TIER_OFF] unseen, else the clip rate
-## by distance) and [constant BEYOND_SHADOW]. Empty when there is no camera or no native judge; each member then
-## judges itself by [method every].
-func classify(ats: PackedVector3Array) -> PackedInt32Array:
-	if not batched() or camera_at == Vector3.INF or _planes.is_empty():
-		return PackedInt32Array()
-	# near2 below zero so every body is frustum-tested as the script does; the anim tiers are pushed out of reach.
+## The ten settings `GSSimPresentLod.classify` takes, from the ranges above; a whole-crowd batch passes the same.
+func settings() -> PackedFloat64Array:
+	# near2 below zero so every body is frustum-tested; the anim tiers are pushed out of reach.
 	_settings[0] = -1.0
 	_settings[1] = 0.0
 	_settings[2] = 1.5
@@ -139,7 +110,17 @@ func classify(ats: PackedVector3Array) -> PackedInt32Array:
 	_settings[7] = shadow_until * shadow_until
 	_settings[8] = 1.0
 	_settings[9] = 0.0
-	return _native.call(&"classify", ats, camera_at, _forward, _planes, _settings)
+	return _settings
+
+
+## One code per position of [param ats] in one native call: the tier ([constant TIER_OFF] unseen, else the clip rate
+## by distance) and [constant BEYOND_SHADOW]. All zero when nothing judges ([method judges]).
+func classify(ats: PackedVector3Array) -> PackedInt32Array:
+	if not judges():
+		var all := PackedInt32Array()
+		all.resize(ats.size())
+		return all
+	return _native.call(&"classify", ats, camera_at, _forward, _planes, settings())
 
 
 ## Frames between clip advances for a member whose [method classify] code is [param code].

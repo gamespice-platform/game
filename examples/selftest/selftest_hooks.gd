@@ -31,32 +31,6 @@ func _test_server_threads_reach_the_netcode() -> void:
 	_check(not GSGameNetcode.follow_server_threads(own, sc) and own.snapshot_workers == 2,
 		"a value the game set is kept")
 
-	var nat := GSNetConfig.new()
-	# Both default to true in GameSpice Net; the game's own true would mask the cvar.
-	nat.native = false
-	nat.native_interest = false
-	sc.net_native = false
-	sc.net_native_interest = false
-	GSGameNetcode.follow_server_threads(nat, sc)
-	_check(not nat.native, "net_native off leaves the native core off")
-	sc.net_native = true
-	GSGameNetcode.follow_server_threads(nat, sc)
-	_check(nat.native, "net_native on reaches GSNetConfig.native")
-	sc.net_native = false
-	GSGameNetcode.follow_server_threads(nat, sc)
-	_check(not nat.native, "net_native off again turns it off")
-	_check(not nat.native_interest, "net_native_interest off leaves native interest off")
-	sc.net_native_interest = true
-	GSGameNetcode.follow_server_threads(nat, sc)
-	_check(nat.native_interest, "net_native_interest on reaches GSNetConfig.native_interest")
-	sc.net_native_interest = false
-	GSGameNetcode.follow_server_threads(nat, sc)
-	_check(not nat.native_interest, "net_native_interest off again turns it off")
-	var nat_own := GSNetConfig.new()
-	nat_own.native = true
-	GSGameNetcode.follow_server_threads(nat_own, sc)
-	_check(nat_own.native, "the game's own native stays on with net_native off")
-
 	# Through the module: the config the game returns, as the server's switch has it.
 	_server.config.threads_net = true
 	_server.config.worker_threads = 2

@@ -159,7 +159,6 @@ static func attach_visibility(net: Object, world: Object, bounds: AABB = AABB())
 static func follow_server_threads(config: GSNetConfig, server_config: Object) -> bool:
 	if config == null:
 		return false
-	_follow_server_native(config, server_config)
 	if config.snapshot_workers != 0 and not config.has_meta(THREADS_FOLLOW_META):
 		return false
 	if server_config == null or not server_config.has_method("net_snapshot_workers"):
@@ -167,26 +166,6 @@ static func follow_server_threads(config: GSNetConfig, server_config: Object) ->
 	config.set_meta(THREADS_FOLLOW_META, true)
 	config.snapshot_workers = int(server_config.call("net_snapshot_workers"))
 	return true
-
-
-## ORs the server's [code]net_native[/code] and [code]net_native_interest[/code] cvars into [member GSNetConfig.native] and [member GSNetConfig.native_interest]: the game's own
-## true (its config, GS_NET_NATIVE, --net-native) stays on whatever the operator says.
-static func _follow_server_native(config: GSNetConfig, server_config: Object) -> void:
-	if server_config == null or not ("net_native" in server_config):
-		return
-	if not config.has_meta(NATIVE_OWN_META):
-		config.set_meta(NATIVE_OWN_META, config.native)
-	config.native = bool(config.get_meta(NATIVE_OWN_META)) or bool(server_config.get("net_native"))
-	if "net_native_interest" in server_config:
-		if not config.has_meta(NATIVE_INTEREST_OWN_META):
-			config.set_meta(NATIVE_INTEREST_OWN_META, config.native_interest)
-		config.native_interest = bool(config.get_meta(NATIVE_INTEREST_OWN_META)) \
-			or bool(server_config.get("net_native_interest"))
-
-
-## What [member GSNetConfig.native] was before this addon first followed the server.
-const NATIVE_OWN_META := &"gs_game_native_own"
-const NATIVE_INTEREST_OWN_META := &"gs_game_native_interest_own"
 
 
 const _MapThreads := preload("res://addons/gs_game/runtime/gs_game_map_threads.gd")
