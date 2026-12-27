@@ -13,6 +13,7 @@ signal _answered(yes: bool)
 const CHANNEL := "game.map_packs"
 const SERVICE := &"gs_solo"
 const CLOUD_SERVICE := &"gs_cloud_client"
+const PROGRESS_STAGE := &"map_packs"
 ## `PackedStringArray` of `<owner>/<maps repo>`: what the shell's `client/solo.json` lists for this game.
 const PACKS_SETTING := "gamespice/maps/packs"
 const PAGE_ID := &"map_packs"
@@ -48,6 +49,12 @@ var latest_fn: Callable = Callable()
 
 var _busy := false
 var _latest: Dictionary = {}
+
+
+## Names the background step on whatever shows [GSLoadProgress] (the start menu's bar).
+func _report(what: String, done: int, total: int) -> void:
+	GSLoadProgress.set_label(PROGRESS_STAGE, what)
+	GSLoadProgress.report(PROGRESS_STAGE, done, total)
 
 
 ## The packs the project declares.
@@ -240,12 +247,15 @@ func download_all() -> int:
 		return 0
 	_busy = true
 	var added := 0
-	for pack in packs:
+	for i in packs.size():
+		_report("Downloading maps", i, packs.size())
+		var pack := packs[i]
 		var before := map_keys.size()
 		var got: GSResult = await _ensure(pack, _groups(String(start_map)))
 		if not got.ok:
 			GSLog.warn(CHANNEL, "a map pack could not be fetched", {"pack": pack, "why": str(got.error)})
 		added += map_keys.size() - before
+	GSLoadProgress.finish(PROGRESS_STAGE)
 	_busy = false
 	if added > 0:
 		maps_changed.emit()
@@ -402,12 +412,15 @@ func _begin() -> void:
 		if await latest_version(id) == "":
 			_latest[id] = key.get_slice("@", 1)
 	await _list()
-	for key in kept:
+	for i in kept.size():
+		_report("Loading downloaded maps", i, kept.size())
+		var key := kept[i]
 		var id := key.get_slice("@", 0)
 		var groups := _groups(String(start_map))
 		var got: GSResult = await _ensure(id, groups)
 		if not got.ok:
 			GSLog.warn(CHANNEL, "a downloaded map pack could not be mounted", {"pack": key, "why": str(got.error)})
+	GSLoadProgress.finish(PROGRESS_STAGE)
 	if not map_keys.is_empty():
 		maps_changed.emit()
 	if start_map != &"" and not _has_map(String(start_map)):
