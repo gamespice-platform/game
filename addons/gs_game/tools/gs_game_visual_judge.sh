@@ -144,6 +144,10 @@ judge_cmd() {
   if [[ -n ${VISUAL_JUDGE_CLAUDE:-} ]]; then read -r -a extra <<< "$VISUAL_JUDGE_CLAUDE"; jc+=("${extra[@]}"); return; fi
   local cfg
   cfg=$(run_nightly account env 2> /dev/null | sed -n "s/^export CLAUDE_CONFIG_DIR='\\(.*\\)'$/\\1/p")
+  # An empty answer (PH ssh hiccup, every account over its limit) used to fall through to gamedev's own claude,
+  # whose login expired 2026-11: every clip came back 'Not logged in', UNJUDGED, exit 2 (Review clips run 4458).
+  # The fleet default account under christian is the safe fallback.
+  [[ -z $cfg && -d /home/christian/.claude ]] && cfg=/home/christian/.claude
   if [[ $(id -un) == christian ]]; then jc+=(env CLAUDE_CONFIG_DIR="${cfg:-$HOME/.claude}" /home/christian/.local/bin/claude)
   elif [[ -n $cfg ]] && sudo -n -u christian true 2> /dev/null; then jc+=(sudo -n -u christian env CLAUDE_CONFIG_DIR="$cfg" /home/christian/.local/bin/claude)
   else jc+=(claude); fi
