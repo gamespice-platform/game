@@ -6,8 +6,9 @@ const BRIDGE := "res://addons/gs_console/core/gs_console_bridge.gd"
 
 var host: GSGameSimHost = null
 var console: Object = null
-## The bridge that holds this object as its source target.
-var bridge: Object = null
+## The bridge that holds this object as its source target. Weak: a strong reference back is a cycle that outlives
+## the console.
+var bridge: WeakRef = null
 var _names := PackedStringArray()
 
 
@@ -18,8 +19,9 @@ static func add(to_console: Object, to_host: GSGameSimHost) -> RefCounted:
 	var me: Variant = (load("res://addons/gs_game/net/gs_game_host_console.gd") as GDScript).new()
 	me.host = to_host
 	me.console = to_console
-	me.bridge = (load(BRIDGE) as GDScript).call(&"wrap", me, "host")
-	to_console.call(&"add_source", me.bridge)
+	var source: Object = (load(BRIDGE) as GDScript).call(&"wrap", me, "host")
+	me.bridge = weakref(source)
+	to_console.call(&"add_source", source)
 	me._fetch_names()
 	return me
 
@@ -40,7 +42,9 @@ func _fetch_names() -> void:
 		GSLog.warn(GSGameSimHost.CHANNEL, "no server settings at the console", {"why": got.error.message})
 		return
 	_names = PackedStringArray(got.value as Array)
-	bridge.call(&"invalidate")
+	var source: Object = bridge.get_ref() as Object
+	if source != null:
+		source.call(&"invalidate")
 
 
 func _run(line: String) -> void:
