@@ -15,6 +15,12 @@ const HOST_PROOF := "res://addons/gs_game/net/gs_game_host_proof.gd"
 const StartOptions := preload("../runtime/gs_game_start_options.gd")
 ## How often the boot and the join are looked at.
 const POLL_SEC := 0.02
+## The boot's source on [GSBusyIndicator], and the layer that puts its panel above the launch cover (128).
+const _BUSY_SOURCE := &"sim_host"
+const _BUSY_LAYER := 129
+const _BUSY_TEXT := "Starting the game server"
+## The last boot's seconds: the next boot's progress bar is measured against it.
+const _BOOT_FILE := "user://sim_host_boot.txt"
 
 ## A suite only: the client gets this in place of the real secret, so it stands for another process on this machine.
 static var proof_override := ""
@@ -38,6 +44,9 @@ var link: GSClientLink = null
 var _pid := -1
 var _anchor: Node = null
 var _ready_path := ""
+var _busy: GSBusyIndicator = null
+var _busy_made := false
+var _busy_layer := 0
 
 
 ## The script the child runs as the server, a [GSGameSimServer].
@@ -121,6 +130,7 @@ static func remote_client(net: GSNetManager, host: GSGameSimHost) -> GSGameWorkb
 ## in process and [method warn_main_thread] has the reason.
 func start_server(user_args: PackedStringArray) -> GSResult:
 	var started: GSResult = await _start(user_args)
+	_hide_busy()
 	if not started.ok:
 		warn_main_thread("the sim host failed: %s" % started.error.message)
 	return started
@@ -152,7 +162,10 @@ func _start(user_args: PackedStringArray) -> GSResult:
 		return GSResult.fail(GSError.CODE_INVALID, "the server process did not start")
 
 	var t0 := Time.get_ticks_msec()
+	var last_sec := FileAccess.get_file_as_string(_BOOT_FILE).to_float() if FileAccess.file_exists(_BOOT_FILE) else 0.0
+	_show_busy()
 	while not FileAccess.file_exists(_ready_path) and not _late(t0, boot_limit_sec):
+		_report_boot((Time.get_ticks_msec() - t0) / 1000.0, last_sec)
 		if not OS.is_process_running(_pid):
 			var why := _exit_reason(log_path)
 			_pid = -1
@@ -162,6 +175,11 @@ func _start(user_args: PackedStringArray) -> GSResult:
 		stop()
 		return GSResult.fail(GSError.CODE_INVALID, "the server did not come up in %.0f s (log %s)" % [boot_limit_sec, log_path])
 	var boot_sec := (Time.get_ticks_msec() - t0) / 1000.0
+	var keep := FileAccess.open(_BOOT_FILE, FileAccess.WRITE)
+	if keep != null:
+		var _stored := keep.store_string("%.1f" % boot_sec)
+		keep.close()
+	_busy.update(_BUSY_SOURCE, -1.0, "Joining the game server")
 
 	link = GSClientLink.new()
 	link.name = "Server"
@@ -208,6 +226,36 @@ func _prepare_maps() -> void:
 		GSLog.warn(CHANNEL, "the maps are still mounting; the server starts with what it can")
 	if want != &"" and not packs.has_map(String(want)):
 		var _got: GSResult = await packs.fetch_map(want)
+
+
+## The bottom-right bar for the boot: the wait is tens of seconds on a slow box, and the client has no loading screen yet.
+func _show_busy() -> void:
+	_busy = GSBusyIndicator.current()
+	_busy_made = _busy == null
+	if _busy_made:
+		_busy = GSBusyIndicator.new()
+		add_child(_busy)
+	_busy_layer = _busy.layer
+	_busy.layer = _BUSY_LAYER
+	_busy.begin(_BUSY_SOURCE, _BUSY_TEXT)
+
+
+## Against [param last_sec], the previous boot; past it, or on the first boot, the bar runs without a fraction.
+func _report_boot(elapsed_sec: float, last_sec: float) -> void:
+	var fraction := elapsed_sec / last_sec if last_sec > 0.0 and elapsed_sec < last_sec else -1.0
+	_busy.update(_BUSY_SOURCE, fraction, _BUSY_TEXT, "%d s" % int(elapsed_sec))
+
+
+## Gone at once, not in a tail: the client builds its own loading gate next, which would take one made here for its own.
+func _hide_busy() -> void:
+	if _busy == null or not is_instance_valid(_busy):
+		return
+	_busy.end(_BUSY_SOURCE)
+	_busy.layer = _busy_layer
+	if _busy_made:
+		remove_child(_busy)
+		_busy.queue_free()
+	_busy = null
 
 
 ## Starts the process with a secret only it and this process know, so the player may edit its workbench and maps. A map

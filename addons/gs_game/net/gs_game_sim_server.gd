@@ -39,6 +39,8 @@ func _data_dir() -> String:
 func _ready() -> void:
 	# Taken first, so nothing started later inherits it. "" from an older shell or by hand: nobody may edit.
 	var proof := GSGameSimHost.take_proof()
+	# Everything before this line is the engine and the main scene's scripts.
+	_boot_stage("scripts")
 	var port := int(GSGameSimHost.arg("--port"))
 	if port <= 0:
 		_die("no --port")
@@ -59,11 +61,14 @@ func _ready() -> void:
 	if not booted.ok:
 		_die("boot: %s" % booted.error.message)
 		return
+	_boot_stage("server")
 	# Before the world: a map catalogue follows the packs as it is built, and the start map may be in one.
 	await _mount_maps()
+	_boot_stage("maps")
 	var module: GSGameModule = await _build(server)
 	if module == null:
 		return
+	_boot_stage("world and module")
 	_trust_parent(module, proof)
 	if not _setup(server) or not _apply_cvars(server):
 		return
@@ -76,6 +81,7 @@ func _ready() -> void:
 		var _stored := f.store_string(str(config.effective_enet_port()))
 		f.close()
 	_server = server
+	_boot_stage("setup")
 	print("SIM_HOST ready %s tick=%d" % [_ready_note(), Engine.physics_ticks_per_second])  # check-logging: allow print (the SIM_HOST lines are the bench output)
 	if module.net != null:
 		_report(module.net)
@@ -90,6 +96,11 @@ func _mount_maps() -> void:
 	var packs := GSGameMapPacks.install(self, null, true)
 	if packs != null and not await packs.wait_mounted():
 		GSLog.warn(CHANNEL, "the maps are still mounting; they are added when they are")
+
+
+## One line per boot step in the child's log, with the seconds since the engine started: where a slow boot went.
+func _boot_stage(stage: String) -> void:
+	print("SIM_HOST boot %s done at %.1f s" % [stage, Time.get_ticks_msec() / 1000.0])  # check-logging: allow print (the SIM_HOST lines are the bench output)
 
 
 ## The client that started this process may edit its workbench and maps: no admin account, no sv_workbench_remote.
