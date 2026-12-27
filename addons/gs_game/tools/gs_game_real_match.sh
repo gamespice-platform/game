@@ -78,6 +78,13 @@ if [[ ${REAL_MATCH_HUD:-0} == 1 ]]; then
   grep '^REALMATCH .*"ok":false' "$log" 2> /dev/null | cut -c1-300
   ((${bad:-0} == 0 && ${total:-0} > 0)) || rc=1
 fi
+# The script-error gate: a capture that finishes with script errors played a broken game, whatever its frames show.
+errors=$(grep -c 'SCRIPT ERROR:' "$log" 2> /dev/null || true)
+echo "real_match.sh: script errors in the match: ${errors:-0}"
+if ((${errors:-0} > 0)); then
+  grep -o 'SCRIPT ERROR:.*' "$log" | sort | uniq -c | sort -rn | head -10 | cut -c1-300
+  rc=1
+fi
 # The arms gate (deterministic): every measured first-person frame within its limits, and the soak's swaps all made.
 min=()
 export VISUAL_JUDGE_ARMS=${REAL_MATCH_ARMS:-1}
