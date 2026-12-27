@@ -21,6 +21,7 @@ const COPIED := ["model", "at", "yaw", "scale", "size", "skin", "stretch", "stan
 
 
 ## Why this is not a phys object, or "" when it is one.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func why_bad(phys: Variant) -> String:
 	if not phys is Dictionary:
 		return "is not an object"
@@ -43,6 +44,7 @@ static func why_bad(phys: Variant) -> String:
 	return ""
 
 
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func _number(value: Variant, least: float) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and float(value) >= least
 
@@ -123,6 +125,7 @@ static func same_prop(a: Dictionary, b: Dictionary) -> bool:
 
 
 ## Whether two phys values say the same; anything but an object is static.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func same_phys(a: Variant, b: Variant) -> bool:
 	if not a is Dictionary or not b is Dictionary:
 		return (a is Dictionary) == (b is Dictionary)
@@ -130,6 +133,7 @@ static func same_phys(a: Variant, b: Variant) -> bool:
 
 
 ## The layer's id for the world's prop at [param index].
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func item_id(index: int) -> String:
 	return "prop-%d" % index
 

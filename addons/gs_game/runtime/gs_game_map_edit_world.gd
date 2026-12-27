@@ -461,6 +461,7 @@ func summary() -> Dictionary:
 ## A readable name for an item ("spawn 3 (red)", "spawn 4 (any team, new)", "point A", "regen 1"), from
 ## GameSpice Spawn's [code]GSSpawnCheckView.label_of[/code] (given the doc, so new items number after
 ## the loaded ones); the list and raw key on an older addon.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func name_of(list: String, key: String) -> String:
 	if list == "props" and doc != null and int(doc.call(&"index_of", list, key)) >= 0:
 		var prop: Dictionary = doc.call(&"item", list, key)
@@ -603,6 +604,7 @@ func _nudge_cam(local: Vector3) -> bool:
 	return nudge(basis * local) or true
 
 
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func _apply(fields: Dictionary, what: String) -> bool:
 	if doc == null or sel_key.is_empty():
 		return _refuse("select something first")
@@ -672,6 +674,7 @@ func _take_layer_phys() -> void:
 
 
 ## Puts the props whose physics differ from the file's in the open layer, and takes out those that no longer do.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func _mirror_phys() -> void:
 	var layers := GSGameMapLayers.current(map_id)
 	if layers == null or doc == null:

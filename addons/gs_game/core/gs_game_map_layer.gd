@@ -130,6 +130,7 @@ func change(kind: String, id: String, fields: Dictionary) -> GSResult:
 	return _edit(kind, id, next)
 
 
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func move(kind: String, id: String, pos: Vector3) -> GSResult:
 	if not has_item(kind, id):
 		return _missing(kind, id)
@@ -156,6 +157,7 @@ func rotate(kind: String, id: String, degrees: Vector3) -> GSResult:
 
 
 ## A prop's scale, or a zone's size in metres; other kinds have no size.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func scale(kind: String, id: String, size: Vector3) -> GSResult:
 	if kind == MAP_PROPS:
 		return _stays()
@@ -356,7 +358,7 @@ static func is_safe_id(id: String) -> bool:
 	return not id.contains("..") and not id.begins_with("/")
 
 
-# hot-script: once per edit or per item while a layer loads, never per tick
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 ## [param value] as a stored item of [param kind]: numbers as floats, defaults filled in. Fails with the field at fault.
 static func check_item(kind: String, id: String, value: Variant) -> GSResult:
 	if not KINDS.has(kind):
@@ -536,11 +538,12 @@ static func _world_position(kind: String, it: Dictionary) -> Vector3:
 	return script.call(&"position_of", kind, it) if script != null else Vector3.ZERO
 
 
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func _stays() -> GSResult:
 	return GSResult.fail(GSError.CODE_INVALID, "a map's own prop stays where the map has it")
 
 
-# hot-script: once per edit or per item while a layer loads, never per tick
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 static func _check_map_prop(id: String, it: Dictionary) -> GSResult:
 	var index: Variant = it.get("index")
 	if not (index is float or index is int) or not is_finite(float(index)) or float(index) < 0.0:
