@@ -35,6 +35,13 @@ var kind_flags: Dictionary = {}
 var actions: GSGameAdminActions = null
 ## func() -> {players, maps, current}: the match, for op "feed" (the panel's Players and Match pages); unset refuses it.
 var feed_fn: Callable = Callable()
+## func(peer_id: int, verb: String, args: PackedStringArray) -> {ok, lines, ...}: the server's navigation
+## (GSNpcNavTools.run), for op "nav"; unset refuses it.
+var nav_fn: Callable = Callable()
+## The flag op "nav" needs.
+var nav_flag: String = "changemap"
+## Reply lines sent at most, so a long list still fits one frame.
+const NAV_LINES := 40
 var limiter := GSRateLimiter.new(4.0, 8.0)
 ## Milliseconds; replaced by a suite.
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
@@ -213,6 +220,8 @@ func _serve_request(peer: int, text: String) -> GSResult:
 		return _serve_action(peer, uid, req)
 	if op == "feed":
 		return _serve_feed(peer, uid, req)
+	if op == "nav":
+		return _serve_nav(peer, uid, req)
 	var flag := _flag_for(op)
 	var kind_flag := str(kind_flags.get(str(req.get("kind", "")), ""))
 	if not kind_flag.is_empty() and op != "list" and not _held(uid, kind_flag):
@@ -252,6 +261,30 @@ func _serve_feed(peer: int, uid: String, req: Dictionary) -> GSResult:
 	if flags_of(uid).is_empty() and not (held.call("kick") or held.call("ban") or held.call("changemap")):
 		return _refuse(peer, uid, "needs an admin flag", "no flag", {"op": "feed"})
 	return GSResult.success(preload("res://addons/gs_game/runtime/gs_game_workbench_feed.gd").page(feed_fn.call(), held, int(req.get("from", 0))))
+
+
+## Op "nav": {"op": "nav", "verb": "check", "args": ["here"]} runs one command of the server's navigation.
+func _serve_nav(peer: int, uid: String, req: Dictionary) -> GSResult:
+	if not nav_fn.is_valid():
+		return GSResult.fail(GSError.CODE_STATE, "no navigation tools on this server")
+	var verb := str(req.get("verb", ""))
+	if not _held(uid, nav_flag):
+		return _refuse(peer, uid, "needs '%s'" % nav_flag, "no flag", {"op": "nav", "verb": verb})
+	var raw: Variant = req.get("args", [])
+	var args := PackedStringArray()
+	if raw is Array:
+		for a: Variant in raw:
+			args.append(str(a))
+	var got: Dictionary = nav_fn.call(peer, verb, args)
+	var lines: PackedStringArray = got.get("lines", PackedStringArray())
+	if lines.size() > NAV_LINES:
+		var more := lines.size() - NAV_LINES
+		lines = lines.slice(0, NAV_LINES)
+		lines.append("... %d more line(s)" % more)
+		got["lines"] = lines
+	if verb != "window" and verb != "info":
+		GSLog.info(CHANNEL, "navigation command", {"uid": uid, "peer": peer, "verb": verb, "args": " ".join(args), "ok": got.get("ok", false)})
+	return GSResult.success(got)
 
 
 func _refuse(peer: int, uid: String, why: String, tag: String, extra: Dictionary = {}) -> GSResult:
