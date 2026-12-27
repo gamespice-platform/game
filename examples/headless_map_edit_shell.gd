@@ -2,10 +2,11 @@ extends Node
 
 ## The map editor window (gs_game_map_edit_shell.gd) over a provider that lives only here: tabs, list filters, picking, handles, grid snap, multi-select, one undo step per action, properties, files and keys. The last check reads the editor's own sources and fails on a colour that is not a theme token.
 
-const CHECKS := 60
+const CHECKS := 61
 const Shell := preload("res://addons/gs_game/runtime/gs_game_map_edit_shell.gd")
 const Provider := preload("res://addons/gs_game/runtime/gs_game_map_edit_provider.gd")
 const Look := preload("res://addons/gs_game/runtime/gs_game_map_edit_look.gd")
+const Points := preload("res://addons/gs_game/runtime/gs_game_map_edit_points.gd")
 const RUNTIME := "res://addons/gs_game/runtime"
 
 var _passed := 0
@@ -248,6 +249,10 @@ func _aim(shell: Shell, boxes: Boxes) -> void:
 
 
 func _tabs(shell: Shell, boxes: Boxes) -> void:
+	var gone := Node3D.new()
+	var points: Array[Provider] = [Points.new(gone), Points.new(gone, Points.WEAPONS), Points.new(gone, Points.ZONES)]
+	gone.free()
+	_check(points.all(func(p: Provider) -> bool: return p.kinds().is_empty()), "a tab whose editor went with the match offers nothing")
 	var asked: Array[String] = []
 	shell.model.tab_wanted.connect(func(tab: String) -> void: asked.append(tab))
 	_check(not shell.model.open_tab("later") and asked == ["later"], "an offered tab is asked for")

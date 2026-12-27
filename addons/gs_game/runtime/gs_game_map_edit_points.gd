@@ -75,6 +75,9 @@ func _on_changed(_id: String) -> void:
 
 func kinds() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	# The window can rebuild its palette once more after the match freed the editor.
+	if not is_instance_valid(editor):
+		return out
 	if profile == SPAWNS:
 		out.append({"id": "spawn:", "label": "Spawn (any)", "hint": "A spawn any team may use"})
 		for t in int(editor.get(&"team_count")):
