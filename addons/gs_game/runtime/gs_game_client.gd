@@ -312,7 +312,7 @@ func _ready() -> void:
 	own_host = not offline and GSGameSimHost.owns(link)
 	if use_gate:
 		_Life.wire_gate(self)
-	_apply_user_tier()
+	GSGameUserCfg.apply_tier(self)
 	GSGameClientExtras.watch_replay_tuning(self)
 	var standalone: Node = GSGameMapPacks.wire(self)  # Content client and, with no shell, the map-pack host.
 	if locked_content_wanted(use_locked_content, offline or own_host, DisplayServer.get_name() == "headless", locked_content_offline or GSGameLockedContent.cmdline_value() not in ["", "0"]):
@@ -361,12 +361,6 @@ static func locked_content_wanted(enabled: bool, is_offline: bool, headless: boo
 ## Whether the player's cfg tier may be on: solo or listen host, never a dedicated server or a guest.
 static func user_tier_allowed(opt_in: bool, solo: bool, listen_host: bool, dedicated: bool) -> bool:
 	return opt_in and not dedicated and (solo or listen_host)
-
-
-func _apply_user_tier() -> void:
-	var dedicated := bool(dedicated_fn.call()) if dedicated_fn.is_valid() else OS.has_feature("dedicated_server")
-	user_tier_on = user_tier_allowed(user_cfg, offline or own_host, listen_host_fn.is_valid() and bool(listen_host_fn.call()), dedicated)
-	GSAddonConfig.set_user_tier(user_tier_on)
 
 
 func _on_gate_cover(covered: bool) -> void:

@@ -9,6 +9,14 @@ const EDITOR_SCRIPT := "res://addons/gs_menu/ui/gs_addon_config_editor_screen.gd
 const USER_CFG_PAGE := &"advanced"
 
 
+## Turns the addon config's user tier on or off for [param c] (a GSGameClient), by [method GSGameClient.user_tier_allowed].
+static func apply_tier(c: Node) -> void:
+	var dedicated: bool = bool(c.dedicated_fn.call()) if c.dedicated_fn.is_valid() else OS.has_feature("dedicated_server")
+	var listen_host: bool = c.listen_host_fn.is_valid() and bool(c.listen_host_fn.call())
+	c.user_tier_on = GSGameClient.user_tier_allowed(c.user_cfg, c.offline or c.own_host, listen_host, dedicated)
+	GSAddonConfig.set_user_tier(c.user_tier_on)
+
+
 static func add_entry(c: Node) -> void:
 	if not c.user_tier_on or c.user_cfg_files.is_empty() or c.menu == null or not c.menu.has_method(&"page"):
 		return
