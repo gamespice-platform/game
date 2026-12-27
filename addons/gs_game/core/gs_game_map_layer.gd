@@ -14,7 +14,11 @@ const ZONES := "zones"
 const POINTS := "control_points"
 const VOLUMES := "volumes"
 const ENTITIES := "entities"
-const KINDS := [PROPS, SPAWNS, WEAPONS, ZONES, POINTS, VOLUMES, ENTITIES]
+## The converted map's own props whose physics was changed, by their index: {index, model, at, phys (an object, or
+## false for static), row (what a game needs to spawn it)}.
+const MAP_PROPS := "map_props"
+const KINDS := [PROPS, SPAWNS, WEAPONS, ZONES, POINTS, VOLUMES, ENTITIES, MAP_PROPS]
+const Phys := preload("gs_game_map_phys.gd")
 ## Kinds stored as the converted world's own items (GameSpice Spawn's GSSpawnWorldDoc shapes) and merged into the world document by [method world_patch].
 const WORLD_KINDS := [POINTS, VOLUMES, ENTITIES]
 const WORLD_DOC := "res://addons/gs_spawn/edit/gs_spawn_world_doc.gd"
@@ -94,6 +98,8 @@ func table(kind: String) -> Dictionary:
 
 func position_of(kind: String, id: String) -> Vector3:
 	var it := item(kind, id)
+	if kind == MAP_PROPS:
+		return vec(it.get("at"))
 	return _world_position(kind, it) if WORLD_KINDS.has(kind) else vec(it.get("pos"))
 
 
@@ -127,6 +133,8 @@ func change(kind: String, id: String, fields: Dictionary) -> GSResult:
 func move(kind: String, id: String, pos: Vector3) -> GSResult:
 	if not has_item(kind, id):
 		return _missing(kind, id)
+	if kind == MAP_PROPS:
+		return _stays()
 	if not WORLD_KINDS.has(kind):
 		return change(kind, id, {"pos": arr(pos)})
 	var script := _world_script()
@@ -137,6 +145,8 @@ func move(kind: String, id: String, pos: Vector3) -> GSResult:
 
 ## Turns an item to [param degrees]; a kind that only faces a way takes the y part. Zones and volumes are boxes and do not turn.
 func rotate(kind: String, id: String, degrees: Vector3) -> GSResult:
+	if kind == MAP_PROPS:
+		return _stays()
 	match kind:
 		PROPS:
 			return change(kind, id, {"rot": arr(degrees)})
@@ -147,6 +157,8 @@ func rotate(kind: String, id: String, degrees: Vector3) -> GSResult:
 
 ## A prop's scale, or a zone's size in metres; other kinds have no size.
 func scale(kind: String, id: String, size: Vector3) -> GSResult:
+	if kind == MAP_PROPS:
+		return _stays()
 	match kind:
 		PROPS:
 			return change(kind, id, {"scale": arr(size)})
@@ -258,6 +270,7 @@ func world_patch() -> Dictionary:
 		ids.sort()
 		for id: String in ids:
 			ops.append({"op": "add", "list": kind, "item": item(kind, id)})
+	ops.append_array(_map_prop_ops())
 	return {"format": PATCH_FORMAT, "version": 1, "map": map_id, "ops": ops}
 
 
@@ -343,6 +356,7 @@ static func is_safe_id(id: String) -> bool:
 	return not id.contains("..") and not id.begins_with("/")
 
 
+# hot-script: once per edit or per item while a layer loads, never per tick
 ## [param value] as a stored item of [param kind]: numbers as floats, defaults filled in. Fails with the field at fault.
 static func check_item(kind: String, id: String, value: Variant) -> GSResult:
 	if not KINDS.has(kind):
@@ -354,6 +368,8 @@ static func check_item(kind: String, id: String, value: Variant) -> GSResult:
 	var it: Dictionary = _normal(value)
 	it.erase("kind")
 	it.erase("id")
+	if kind == MAP_PROPS:
+		return _check_map_prop(id, it)
 	if WORLD_KINDS.has(kind) or (kind == SPAWNS and it.get("removed") == true):
 		return GSResult.success(it)  # {removed: true} under a map point's id takes that point out
 	for f: String in {PROPS: ["pos", "rot", "scale"], ZONES: ["pos", "size"]}.get(kind, ["pos"]):
@@ -369,6 +385,10 @@ static func check_item(kind: String, id: String, value: Variant) -> GSResult:
 				if absf(n) < 0.001:
 					return _bad("prop '%s' has a zero scale" % id)
 			it["collide"] = _flag(it.get("collide"), true)
+			if it.has("phys") and it["phys"] == null:
+				it.erase("phys")
+			if it.has("phys") and Phys.why_bad(it["phys"]) != "":
+				return _bad("prop '%s' physics %s" % [id, Phys.why_bad(it["phys"])])
 		SPAWNS:
 			for f: String in SPAWN_FIELDS:
 				if not it.has(f):
@@ -514,3 +534,39 @@ static func _world_script() -> GDScript:
 static func _world_position(kind: String, it: Dictionary) -> Vector3:
 	var script := _world_script()
 	return script.call(&"position_of", kind, it) if script != null else Vector3.ZERO
+
+
+static func _stays() -> GSResult:
+	return GSResult.fail(GSError.CODE_INVALID, "a map's own prop stays where the map has it")
+
+
+# hot-script: once per edit or per item while a layer loads, never per tick
+static func _check_map_prop(id: String, it: Dictionary) -> GSResult:
+	var index: Variant = it.get("index")
+	if not (index is float or index is int) or not is_finite(float(index)) or float(index) < 0.0:
+		return _bad("map prop '%s' has no index" % id)
+	if str(it.get("model", "")) == "" or not _is_vec(it.get("at")):
+		return _bad("map prop '%s' needs the map's model and place" % id)
+	var phys: Variant = it.get("phys")
+	if not (phys is bool and not phys) and Phys.why_bad(phys) != "":
+		return _bad("map prop '%s' physics %s" % [id, Phys.why_bad(phys)])
+	if it.has("row") and not it["row"] is Dictionary:
+		return _bad("map prop '%s' has a row that is not an object" % id)
+	return GSResult.success(it)
+
+
+## The converter keeps these over a regen of the map: it writes the prop's phys_edit from them.
+func _map_prop_ops() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var edits := table(MAP_PROPS)
+	var ids := edits.keys()
+	ids.sort()
+	for id: String in ids:
+		var it: Dictionary = edits[id]
+		var op := {"op": "set", "list": "props", "index": int(it["index"]), "match": {"model": it["model"], "at": it["at"]}}
+		if it["phys"] is Dictionary:
+			op["set"] = {"phys": it["phys"]}
+		else:
+			op["unset"] = ["phys"]
+		out.append(op)
+	return out

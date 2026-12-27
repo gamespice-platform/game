@@ -18,7 +18,7 @@ Edits change the working set; `mapdata_save` persists it. Every edit is an INFO 
 
 ## The world-doc editor
 
-A converted map's world json (spawns, control points, regen volumes, entities, mode tags) is edited in game by `GSGameMapEditMode`'s world editor (Shift+F9), which exports an `edits.json` for the maps repo: [workbench](workbench.md#the-world-doc-editor-shiftf9).
+A converted map's world json (spawns, control points, regen volumes, entities, mode tags, and whether each prop is static, physics or explosive) is edited in game by `GSGameMapEditMode`'s world editor (Shift+F9), which exports an `edits.json` for the maps repo: [workbench](workbench.md#the-world-doc-editor-shiftf9).
 
 ## The editor window and its providers
 
@@ -46,7 +46,7 @@ func refuse_reason() -> String: return "" if _may_edit() else "you may not edit 
 func kinds() -> Array[Dictionary]: return [{"id": "start", "label": "Start"}]
 ```
 
-- The mode registers one itself, **Props** (`gs_game_map_edit_props.gd`): the edit layer's props with a searchable palette with pictures, place, turn, pitch and roll, size or scale, swap, solid on or off, duplicate, delete, undo. It shows when the map has a layer and the player may edit; a game without it calls `unregister_provider("props")`. Save and import act on the whole layer file, not only the props.
+- The mode registers one itself, **Props** (`gs_game_map_edit_props.gd`): the edit layer's props with a searchable palette with pictures, place, turn, pitch and roll, size or scale, swap, solid on or off, [static or physics, explosive](map-layer.md#physics-props), duplicate, delete, undo. It shows when the map has a layer and the player may edit; a game without it calls `unregister_provider("props")`. Save and import act on the whole layer file, not only the props.
 - A game with vehicles registers **Vehicles** (`gs_game_map_edit_vehicle_pads.gd`, api 101): `Pads.new(world_doc_fn, vehicles_fn, may_fn)`, `teams_fn` (ids or `{id, label}`) makes the team a choice; without it it is text. Spawn pads with vehicle (or **Random vehicle** and what it picks from), team, a player range (`min_players`/`max_players`, 0 no limit), respawn and return times and enabled ([the schema](../../../gs-vehicle/docs/pads.md)); removing every pad and saving stays removed. Saved beside the world document as `<id>.pads.json` (`user://world_edits/` in an exported build), which GameSpice Vehicle's `gs_vehicle_pads.gd` reads. `applied(pads)` is the live apply. No world document or no vehicle, no tab.
 - `mode.register_provider(provider)` before or while the editor is open, `unregister_provider(provider)` to take it back. A provider that refuses has no tab, and one that allows opens the editor even in a game with no spawn editor.
 - Objects are string ids. `rows()` lists them, `placement(id)` says where one is and whether it turns and resizes, `outline(id)` is its box around that place, `place(id, to)` writes a finished drag. Dragging previews; the provider is written once, on release.

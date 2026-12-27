@@ -104,3 +104,4 @@ What each `GSGameApi.LEVEL` added. The bump rule is on `GSAddonApi`.
 - 103: a hosted solo is solo to its own client (`GSGameClient.own_host`): the user tier, pack maps in the map menu (changed in the server process, `GSGameSimHost.call_server`), and `bot_*` at its console. Also `GSGameSimHost.run_client` / `link_client` / `forwarded_args`, the client half a game used to copy.
 - 102: `GSGameSimHost` and `GSGameSimServer` (`net/`): a solo game's server tick in its own process, on by default for the launched game; a fallback to the main thread logs why.
 - 103: `GSGameWorkbenchRemote.nav_fn` and `nav_flag`: the `nav` request, a map's `nav_*` commands run for an editor.
+- 104: physics props in the map editor ([map layers](map-layer.md#physics-props)): the layer kind `map_props`, `phys` on a placed prop, `GSGameMapLayers.phys_rows` / `carry_phys`, and the group call `map_phys_changed`.

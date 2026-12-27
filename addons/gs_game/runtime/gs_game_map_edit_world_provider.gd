@@ -3,6 +3,7 @@ extends "gs_game_map_edit_provider.gd"
 ## The converted map's own objects (spawns, control points, regen volumes, entities) as a provider of the map editor, over the world-doc editor (gs_game_map_edit_world.gd). An object's id is "<list>/<key>". Edits stay in memory until [method save] writes the map's edits file.
 
 const WorldEditor := preload("gs_game_map_edit_world.gd")
+const Phys := preload("../core/gs_game_map_phys.gd")
 const ENTITY := "entity:"
 const TEAM_NAMES := {0: "any", 2: "red", 3: "blue"}
 ## Entity keys the position and turn rows already cover.
@@ -96,7 +97,7 @@ func _team_of(list: String, it: Dictionary) -> String:
 	match list:
 		"control_points":
 			return str(it.get("owner", ""))
-		"entities":
+		"entities", "props":
 			return ""
 	var team := str(editor._doc_script.call(&"team_of", it))
 	return "" if team == "any" else team
@@ -138,6 +139,12 @@ func outline(object_id: String) -> AABB:
 		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 2.0, 1.0))
 	if object_id.begins_with("entities/"):
 		return AABB(Vector3(-0.35, 0.0, -0.35), Vector3(0.7, 0.7, 0.7))
+	if object_id.begins_with("props/"):
+		var it: Dictionary = editor.doc.call(&"item", "props", object_id.trim_prefix("props/"))
+		var box := Phys.bounds_of(Phys.row_of(it))
+		var at: Vector3 = editor._doc_script.call(&"position_of", "props", it)
+		if box.has_volume():
+			return AABB(box.position - at, box.size)
 	return super.outline(object_id)
 
 
@@ -145,6 +152,8 @@ func place(object_id: String, to: Dictionary) -> bool:
 	if not _aim(object_id):
 		return false
 	var list := editor.sel_list
+	if list == "props":
+		return false
 	var it := editor.selected_item().duplicate(true)
 	var fields := {}
 	if to.has("size"):
@@ -197,6 +206,8 @@ func duplicate_object(object_id: String, pos: Vector3) -> String:
 	if not _aim(object_id):
 		return ""
 	var list := editor.sel_list
+	if list == "props":
+		return ""
 	var from := editor.selected_item().duplicate(true)
 	# A new item comes from the document, so its key, index and name are free; the rest is copied over it.
 	var made := ""
@@ -234,6 +245,10 @@ func properties(object_id: String) -> Array[Dictionary]:
 		return out
 	var it := editor.selected_item()
 	out.append({"key": "classname", "label": "Class", "type": TYPE_INFO, "value": str(it.get("classname", editor.sel_list))})
+	if editor.sel_list == "props":
+		out.append({"key": "model", "label": "Model", "type": TYPE_INFO, "value": str(it.get("model", ""))})
+		out.append_array(Phys.property_rows(it.get("phys"), it.has("stand_in")))
+		return out
 	out.append({"key": "enabled", "label": "Enabled", "type": TYPE_BOOL, "value": not bool(it.get("disabled", false))})
 	match editor.sel_list:
 		"spawns":
@@ -270,6 +285,8 @@ func set_property(object_id: String, key: String, value: Variant) -> bool:
 	if not _aim(object_id):
 		return false
 	var it := editor.selected_item()
+	if editor.sel_list == "props":
+		return Phys.has_key(key) and editor.set_phys(Phys.edited(it.get("phys"), key, value))
 	if key == "enabled":
 		return bool(value) != bool(it.get("disabled", false)) or editor.toggle_disabled()
 	if key.begins_with("mode:"):
@@ -344,6 +361,11 @@ func save() -> String:
 	var res := editor.export_edits(false)
 	if not bool(res["ok"]):
 		return str(res["error"])
+	var layers := GSGameMapLayers.current(editor.map_id)
+	if layers != null and (layers.layer.count(GSGameMapLayer.MAP_PROPS) > 0 or layers.is_dirty()):
+		var kept := layers.save()
+		if not kept.ok:
+			return kept.error.message
 	_saved_at = undo_count()
 	changed.emit()
 	return ""

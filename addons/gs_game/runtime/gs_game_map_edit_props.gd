@@ -3,6 +3,7 @@ extends "res://addons/gs_game/runtime/gs_game_map_edit_provider.gd"
 ## The map editor's Props tab, over the running map's edit layer ([GSGameMapLayers]): the mode registers it by itself. It edits the layer and nothing else, so the layer node saves and syncs: the server and a solo game write directly, an admin's client edits its copy and the server checks each edit again. A prop's size is its scaled mesh box, so the size rows and handles work in metres. No class_name.
 
 const Thumbs := preload("gs_game_map_edit_thumbs.gd")
+const Phys := preload("../core/gs_game_map_phys.gd")
 const PROPS := "props"
 const NO_BOX := AABB(Vector3(-0.5, 0.0, -0.5), Vector3.ONE)
 const TURN_STEP := 15.0
@@ -154,7 +155,9 @@ func duplicate_object(object_id: String, pos: Vector3) -> String:
 	var item := _item(object_id)
 	if item.is_empty():
 		return ""
-	var made := layers.layer.add_prop(str(item["prop"]), pos, GSGameMapLayer.vec(item["rot"]), GSGameMapLayer.vec(item["scale"]), bool(item["collide"]))
+	var copy := item.duplicate(true)
+	copy["pos"] = GSGameMapLayer.arr(pos)
+	var made := layers.layer.add(GSGameMapLayer.PROPS, copy)
 	return str(made.value) if _said(made) else ""
 
 
@@ -170,13 +173,15 @@ func properties(object_id: String) -> Array[Dictionary]:
 	for e: Dictionary in layers.catalogue.search():
 		options.append({"value": str(e["id"]), "label": str(e["name"])})
 	var rot := GSGameMapLayer.vec(item["rot"])
-	return [
+	var out: Array[Dictionary] = [
 		{"key": "prop", "label": "Prop", "type": TYPE_CHOICE, "value": str(item["prop"]), "options": options},
 		{"key": "scale", "label": "Scale", "type": TYPE_NUMBER, "value": GSGameMapLayer.vec(item["scale"]).x, "step": 0.1, "min": MIN_SCALE},
 		{"key": "pitch", "label": "Pitch (deg)", "type": TYPE_NUMBER, "value": rot.x, "step": TURN_STEP},
 		{"key": "roll", "label": "Roll (deg)", "type": TYPE_NUMBER, "value": rot.z, "step": TURN_STEP},
 		{"key": "collide", "label": "Solid", "type": TYPE_BOOL, "value": bool(item["collide"])},
 	]
+	out.append_array(Phys.property_rows(item.get("phys"), true))
+	return out
 
 
 func set_property(object_id: String, key: String, value: Variant) -> bool:
@@ -197,6 +202,8 @@ func set_property(object_id: String, key: String, value: Variant) -> bool:
 		"collide":
 			return _change(object_id, {"collide": bool(value)})
 		_:
+			if Phys.has_key(key):
+				return _change(object_id, {"phys": Phys.edited(item.get("phys"), key, value)})
 			return false
 	return _change(object_id, {"rot": GSGameMapLayer.arr(rot)})
 
