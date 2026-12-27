@@ -20,6 +20,10 @@ GSGameMapPacks.follow(catalogue.add_directory, "maps", _maps_arrived)  # reload 
 
 3. Link gs-cloud. `GSGameClient` does the rest.
 
+## A hosted solo is two processes
+
+The server process (`GSGameSimServer`) has its own content client, so it has only the maps it mounts itself. `GSGameSimHost` lists and downloads before it starts the server, the server's follower host mounts what that recorded, and the client's M menu fetches a map and waits for the server to have it before asking. A process that builds a world and does not do this offers only the maps in the build. The suite checks all three.
+
 ## What the player gets
 
 | Where | What |

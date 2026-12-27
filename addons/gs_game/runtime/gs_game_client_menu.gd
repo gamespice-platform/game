@@ -41,6 +41,11 @@ static func wire_maps(c: Node) -> void:
 	# Played offline beside a link (--offline): there is no server to ask.
 	if c.offline:
 		c.maps.set(&"link_service", &"")
+	elif c.local_link:
+		# Our own server offers what it has mounted; the rest of the packs' maps are ours to download.
+		GSGameMapPacks.wire_hosted_menu(c.maps, func(text: String) -> void:
+			if c.menu != null and is_instance_valid(c.menu) and c.menu.has_method(&"toast"):
+				c.menu.call(&"toast", text))
 
 
 static func connect_state(c: Node) -> void:

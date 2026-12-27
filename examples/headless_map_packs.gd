@@ -117,7 +117,60 @@ func _run() -> void:
 	await get_tree().process_frame
 	_check(again.map_roots.size() == 2, "what was downloaded mounts again on the next start: %d" % again.map_roots.size())
 	_check(mounted_when_listed == [0, 2], "and the list does not wait for that: %s" % [mounted_when_listed])
+	again.free()
+	await _hosted(cloud)
 	_finish()
+
+
+## A hosted solo is two processes. The server's must mount what the game's downloaded, or its map list is the build's
+## alone: the owner's chooser offered one practice map.
+func _hosted(cloud: Cloud) -> void:
+	var server := Server.new()
+	add_child(server)
+	cloud.ensured.clear()
+	await server._mount_maps()
+	var child := GSRegistry.get_service(&"gs_solo") as GSGameMapPacks
+	_check(child != null and child.follower and child.map_roots.size() == 2, "the server mounts what is on disk before its world is built")
+	if child == null:
+		return
+	_check(not child.listed and child.available.is_empty(), "without listing or downloading anything itself")
+	var mounts := FileAccess.get_file_as_string(GSGameMapPacks.server_mounts_path()).split("\n")
+	_check(mounts.size() == 2, "and says what it mounted: %s" % str(mounts))
+	var cfg := ConfigFile.new()
+	cfg.load(GSGameMapPacks.prefs_path)
+	var game: String = child.display_name if child.display_name != "" else "game"
+	var kept: PackedStringArray = cfg.get_value("kept", game, PackedStringArray())
+	kept.append("gamemann/later@2.0.0")
+	cfg.set_value("kept", game, kept)
+	cfg.save(GSGameMapPacks.prefs_path)
+	_check(await child.wait_server_mounted("gamemann/later@2.0.0", 10.0), "a pack downloaded during the match is mounted too")
+	server.free()
+	_check(GSRegistry.get_service(&"gs_solo") == null, "the server takes its host with it")
+
+	GSGameSimHost.prepare_headless = true
+	var sim := GSGameSimHost.new()
+	add_child(sim)
+	await sim._prepare_maps()
+	GSGameSimHost.prepare_headless = false
+	var parent := GSRegistry.get_service(&"gs_solo") as GSGameMapPacks
+	_check(parent != null and not parent.follower and parent.settled and parent.map_roots.size() == 3,
+		"the game's process mounts before it starts the server")
+	_check(parent != null and parent.defer_question and parent.get_parent() == get_tree().root,
+		"and keeps the host for the client to adopt and ask with")
+	sim.free()
+	if parent != null:
+		parent.free()
+
+	var source := FileAccess.get_file_as_string("res://addons/gs_game/runtime/gs_game_map_packs.gd")
+	_check(source.contains("client.offline or client.local_link"), "a hosted client, which is linked, still gets the map host")
+	for file in ["net/gs_game_sim_host", "net/gs_game_sim_server"]:
+		var script := load("res://addons/gs_game/%s.gd" % file) as GDScript
+		_check(script != null and script.can_instantiate(), "%s.gd parses" % file)
+
+
+class Server extends GSGameSimServer:
+	func _ready() -> void:
+		pass
 
 
 ## The M menu's list and pick: dust is in the game's own list, nuke is only the pack's.

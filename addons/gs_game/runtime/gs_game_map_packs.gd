@@ -6,9 +6,12 @@ extends Node
 ## already registered one, this is never made. A game names its packs in [constant PACKS_SETTING]; see [method follow].
 ## A player is asked once whether to download them all (a game that downloads each map when picked is not asked), and
 ## the menu's Maps page lists every map with a button.
+## A hosted solo session has two processes and both need the maps: the game's own host lists and downloads them, and the
+## server process's [member follower] host mounts what that one recorded.
 
 signal maps_changed()
 signal _answered(yes: bool)
+signal _ask_released()
 
 const CHANNEL := "game.map_packs"
 const SERVICE := &"gs_solo"
@@ -22,6 +25,10 @@ const ANSWER_NO := "no"
 ## Frames of an open gate before the question, so it is not under the loading cover.
 const ASK_AFTER_FRAMES := 30
 const ID_PATTERN := "^[a-z0-9][a-z0-9_-]{0,63}$"
+## Seconds between a follower's looks for newly downloaded packs.
+const FOLLOW_SEC := 1.0
+## The most seconds a server waits for its maps, and a map change for the server to mount one.
+const MOUNT_WAIT_SEC := 90.0
 
 ## Test seam: where the answer and the downloaded pack keys are kept.
 static var prefs_path := "user://gs_map_packs.cfg"
@@ -41,6 +48,17 @@ var start_map: StringName = &""
 var display_name := ""
 ## True while the question is on screen; the client keeps the pointer free for it.
 var asking := false
+## A sim server's host: mounts what the game's process downloaded; never lists, downloads more, asks or records.
+var follower := false
+## Set while no client is there to ask the player (the game is still starting its server).
+var defer_question := false:
+	set(value):
+		defer_question = value
+		if not value:
+			_ask_released.emit()
+## True once what an earlier run downloaded, and the start map, have been mounted.
+var settled := false
+var _unmountable: Dictionary = {}
 
 ## The load gate to wait for before asking; may be null.
 var gate: Object = null
@@ -69,7 +87,7 @@ static func declared_packs() -> PackedStringArray:
 
 
 ## A host under [param parent], registered, when the project declares packs and nothing else serves maps. Else null.
-static func install(parent: Node, load_gate: Object = null) -> GSGameMapPacks:
+static func install(parent: Node, load_gate: Object = null, as_follower := false) -> GSGameMapPacks:
 	var declared := declared_packs()
 	if declared.is_empty() or GSRegistry.get_service(SERVICE) != null or GSRegistry.get_service(CLOUD_SERVICE) == null:
 		return null
@@ -77,6 +95,7 @@ static func install(parent: Node, load_gate: Object = null) -> GSGameMapPacks:
 	host.name = "MapPacks"
 	host.packs = declared
 	host.gate = load_gate
+	host.follower = as_follower
 	host.display_name = str(ProjectSettings.get_setting("application/config/name", ""))
 	host.start_map = _cmdline_start_map()
 	parent.add_child(host)
@@ -94,9 +113,75 @@ static func wire(client: Node) -> Node:
 	if not client.offline and declared_packs().is_empty():
 		return null
 	var standalone: Node = GSGameStandaloneContent.install(client, client.gate)
-	if client.offline:
+	# A hosted solo's client is linked to its own server process, and it is still the only one that can ask and download.
+	if client.offline or client.local_link:
 		client.map_packs = install(client, client.gate)
+		if client.map_packs == null:
+			var held := GSRegistry.get_service(SERVICE) as GSGameMapPacks
+			if held != null:
+				held.gate = client.gate
+				held.defer_question = false
+				client.map_packs = held
 	return standalone
+
+
+## Waits until what is on disk is mounted, at most [param seconds]; false when it is still not.
+func wait_mounted(seconds: float = MOUNT_WAIT_SEC) -> bool:
+	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not settled and is_inside_tree() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	return settled
+
+
+## Where a follower writes what it has mounted, for the game's process to wait on.
+static func server_mounts_path() -> String:
+	return prefs_path + ".server"
+
+
+## Waits until the server process has mounted [param key], at most [param seconds].
+func wait_server_mounted(key: String, seconds: float = MOUNT_WAIT_SEC) -> bool:
+	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while is_inside_tree():
+		if FileAccess.get_file_as_string(server_mounts_path()).split("\n").has(key):
+			return true
+		if Time.get_ticks_msec() >= until:
+			return false
+		await get_tree().create_timer(FOLLOW_SEC, true, false, true).timeout
+	return false
+
+
+## The connected map menu of a hosted solo: [member GSMenuMaps.server_rows_fn] adds the pack maps the server does not
+## have yet, [member GSMenuMaps.before_ask_fn] downloads a picked one and waits for the server to mount it.
+static func wire_hosted_menu(maps: Object, say: Callable = Callable()) -> void:
+	if maps == null or not (&"server_rows_fn" in maps and &"before_ask_fn" in maps):
+		return
+	var served := {}
+	var add_rows := func(rows: Array) -> Array:
+		served.clear()
+		for row: Dictionary in rows:
+			served[str(row.get("id", ""))] = true
+		var all: Array = menu_rows(func() -> Array: return rows).call()
+		var host: Object = GSRegistry.get_service(SERVICE)
+		if host == null or not host.has_method(&"has_map"):
+			return all
+		# On disk and still not offered is the server's own choice: a map this mode cannot play.
+		return all.filter(func(row: Dictionary) -> bool: return served.has(str(row.get("id", ""))) or not bool(host.call(&"has_map", str(row.get("id", "")))))
+	var fetch := func(id: StringName) -> GSResult:
+		if served.has(String(id)):
+			return GSResult.success(id)
+		var host := GSRegistry.get_service(SERVICE) as GSGameMapPacks
+		if host == null:
+			return GSResult.success(id)
+		if say.is_valid():
+			say.call("Downloading %s…" % id)
+		var got: GSResult = await host.fetch_map(id)
+		if not got.ok:
+			return got
+		if not await host.wait_server_mounted(str(got.value)):
+			return GSResult.fail(GSError.CODE_STATE, "The server has not loaded %s yet. Try again." % id, str(got.value))
+		return GSResult.success(id)
+	maps.set(&"server_rows_fn", add_rows)
+	maps.set(&"before_ask_fn", fetch)
 
 
 ## Calls [param add] with `<pack>/<subdir>` of every mounted map pack that has it, now and as more are mounted. Each
@@ -372,6 +457,8 @@ func _add(id: String, version: String) -> void:
 	map_keys.append(key)
 	var cloud := _cloud()
 	map_roots.append(GSGameContent.mounted_root(str(cloud.call(&"mount_prefix_for", StringName(id), version))))
+	if follower:
+		return
 	var cfg := _prefs()
 	var kept: PackedStringArray = cfg.get_value("kept", _game(), PackedStringArray())
 	for old in kept.duplicate():
@@ -405,6 +492,9 @@ func set_answer(value: String) -> void:
 ## Lists every map, mounts what an earlier run downloaded, then downloads them all if the player said so.
 ## Listed first: remounting many packs takes a minute, and the map picker waits for the list.
 func _begin() -> void:
+	if follower:
+		await _follow()
+		return
 	var kept: PackedStringArray = _prefs().get_value("kept", _game(), PackedStringArray())
 	for key in kept:
 		var id := key.get_slice("@", 0)
@@ -425,6 +515,9 @@ func _begin() -> void:
 		maps_changed.emit()
 	if start_map != &"" and not _has_map(String(start_map)):
 		var _got: GSResult = await fetch_map(start_map)
+	settled = true
+	if defer_question:
+		await _ask_released
 	if answer() == ANSWER_NO or available.is_empty():
 		return
 	if answer() == "":
@@ -437,6 +530,37 @@ func _begin() -> void:
 	elif not await _wait_uncovered():
 		return  # Not under the cover: a download there would hold it.
 	var _added := await download_all()
+
+
+func _follow() -> void:
+	while is_inside_tree():
+		await _mount_kept()
+		settled = true
+		await get_tree().create_timer(FOLLOW_SEC, true, false, true).timeout
+
+
+## Mounts each recorded pack at exactly the recorded version, then says what is mounted.
+func _mount_kept() -> void:
+	var kept: PackedStringArray = _prefs().get_value("kept", _game(), PackedStringArray())
+	var added := 0
+	for key in kept:
+		if map_keys.has(key) or _unmountable.has(key):
+			continue
+		var id := key.get_slice("@", 0)
+		_latest[id] = key.get_slice("@", 1)
+		var got: GSResult = await _ensure(id, _groups(String(start_map)))
+		if got.ok:
+			added += 1
+		else:
+			_unmountable[key] = true
+			GSLog.warn(CHANNEL, "the server could not mount a downloaded map pack", {"pack": key, "why": str(got.error)})
+	if added > 0:
+		GSLog.info(CHANNEL, "the server mounted downloaded maps", {"packs": added, "total": map_keys.size()})
+		maps_changed.emit()
+	if added > 0 or not settled:
+		var file := FileAccess.open(server_mounts_path(), FileAccess.WRITE)
+		if file != null:
+			var _stored := file.store_string("\n".join(map_keys))
 
 
 func _has_map(id: String) -> bool:

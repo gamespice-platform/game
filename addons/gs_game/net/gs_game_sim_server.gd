@@ -59,6 +59,8 @@ func _ready() -> void:
 	if not booted.ok:
 		_die("boot: %s" % booted.error.message)
 		return
+	# Before the world: a map catalogue follows the packs as it is built, and the start map may be in one.
+	await _mount_maps()
 	var module: GSGameModule = await _build(server)
 	if module == null:
 		return
@@ -77,6 +79,17 @@ func _ready() -> void:
 	print("SIM_HOST ready %s tick=%d" % [_ready_note(), Engine.physics_ticks_per_second])  # check-logging: allow print (the SIM_HOST lines are the bench output)
 	if module.net != null:
 		_report(module.net)
+
+
+## The map packs the game's process downloaded, mounted here too: without this the server, which is what offers and
+## loads maps, has only the ones in the build.
+func _mount_maps() -> void:
+	if GSGameMapPacks.declared_packs().is_empty():
+		return
+	var _cloud := GSGameStandaloneContent.install(self)
+	var packs := GSGameMapPacks.install(self, null, true)
+	if packs != null and not await packs.wait_mounted():
+		GSLog.warn(CHANNEL, "the maps are still mounting; they are added when they are")
 
 
 ## The client that started this process may edit its workbench and maps: no admin account, no sv_workbench_remote.

@@ -18,6 +18,8 @@ const POLL_SEC := 0.02
 
 ## A suite only: the client gets this in place of the real secret, so it stands for another process on this machine.
 static var proof_override := ""
+## Test seam: a headless run downloads no maps unless this is set.
+static var prepare_headless := false
 ## Set by a tool before the client loads: 1 on, 0 off, -1 the command line and the default decide.
 static var forced := -1
 ## Extra user args a tool hands the server child (a bench's crowd keeper), after the game's own.
@@ -136,6 +138,7 @@ func _start(user_args: PackedStringArray) -> GSResult:
 		var _gone := DirAccess.remove_absolute(_ready_path)
 	var log_path := ProjectSettings.globalize_path(_server_log())
 	var _made := DirAccess.make_dir_recursive_absolute(log_path.get_base_dir())
+	await _prepare_maps()
 	var args := PackedStringArray(["--headless", "--log-file", log_path]) + _child_engine_args()
 	# An editor binary runs whatever project it is pointed at; an export carries its own and refuses `--path`.
 	var project := ProjectSettings.globalize_path("res://")
@@ -181,6 +184,30 @@ func _start(user_args: PackedStringArray) -> GSResult:
 	live = self
 	GSLog.info(CHANNEL, "server tick in its own process (pid %d), %.1f s to boot" % [_pid, boot_sec])
 	return GSResult.success({"port": port, "pid": _pid, "boot_sec": boot_sec})
+
+
+## The server process only mounts what is already on disk, so this one lists and downloads first: what an earlier run
+## kept, and the start map. Both go under the root, so the client adopts them even when the server fails to start and
+## this node is freed.
+func _prepare_maps() -> void:
+	if GSGameMapPacks.declared_packs().is_empty() or (DisplayServer.get_name() == "headless" and not prepare_headless):
+		return
+	var want := StartOptions.start_map()
+	var packs := GSRegistry.get_service(GSGameMapPacks.SERVICE) as GSGameMapPacks
+	if packs == null:
+		await get_tree().process_frame  # The root refuses children while the scene is still entering.
+		var cloud := GSGameStandaloneContent.install(get_tree().root)
+		if cloud != null:
+			cloud.set_meta(GSGameStandaloneContent.META_ADOPT, true)
+		packs = GSGameMapPacks.install(get_tree().root)
+		if packs == null:
+			return  # A shell serves maps, or this build has no content client.
+		packs.defer_question = true
+		packs.start_map = want
+	if not await packs.wait_mounted():
+		GSLog.warn(CHANNEL, "the maps are still mounting; the server starts with what it can")
+	if want != &"" and not packs.has_map(String(want)):
+		var _got: GSResult = await packs.fetch_map(want)
 
 
 ## Starts the process with a secret only it and this process know, so the player may edit its workbench and maps. A map
