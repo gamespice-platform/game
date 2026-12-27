@@ -186,9 +186,18 @@ static func take_proof() -> String:
 	return GSGameHostProof.take()
 
 
-## A hosted solo's server serves its one player over the game link: no HTTP page, no panel.
+## A hosted solo's server serves its one player over the game link: no HTTP page, no panel. Does nothing in any
+## other process, so a game calls it on every workbench it makes.
 static func configure_child_workbench(workbench: GSGameWorkbench) -> void:
-	workbench.config = {"enabled": false, "panel": false}
+	if is_server_child():
+		workbench.config = {"enabled": false, "panel": false}
+
+
+## The stand-ins asked for on the command line (`--bots N`), else [param fallback].
+# hot-script: launch time only, reads the command line
+static func wanted_bots(fallback: int) -> int:
+	var asked := arg("--bots")
+	return maxi(asked.to_int(), 0) if asked.is_valid_int() else fallback
 
 
 ## The client end of the remote workbench on [param net]. With the proof that this client started [param host] (null on
