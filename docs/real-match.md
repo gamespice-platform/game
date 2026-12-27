@@ -36,6 +36,10 @@ One frame a press (about 4 a second) shows a 0.36 s knife swing as a single stil
 - The shot tool makes `<clip>_burst<P>_sheet.png` (6 columns, each cell labelled with the ms since the press), and the judge copies and reads it as a 60 fps filmstrip to rate the motion.
 - Suite: `examples/headless_real_match_burst.tscn`.
 
+## Script-error gate
+
+Any `SCRIPT ERROR:` line in `capture.log` fails the run (exit 1), with or without the judge; the ten most frequent are printed with their counts. A match that raises errors is a broken game even when every frame looks right.
+
 ## Arms gate
 
 Two real-match defects passed every LLM judge because a capture held one weapon for one clip: arms that grew a little on every weapon swap until a glove filled the screen (FC's derringer, slot 2), and a giant glove over half the view with the LMG. The arms gate is a deterministic check that runs on every first-person frame, before any judge sees a frame (`qa/gs_game_arms_gate.gd`, run by `qa/gs_game_real_match_arms.gd`).
