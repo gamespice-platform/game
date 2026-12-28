@@ -40,6 +40,18 @@ layers.save()
 
 Points, volumes and entities are read when the map is built, so an edit to them shows on the next map load. Props and spawns are live. Bots do not re-plan around placed props: the navmesh is not rebaked.
 
+## Physics props
+
+Any prop can be static or physics, with kind, material, mass, health and an optional explosion (`core/gs_game_map_phys.gd`). A placed prop keeps it in its own `phys`; a change to a converted map's own prop is a `map_props` item, `prop-<index>`, whose `phys` is an object or `false` (static). Both sync, save, load and undo like any other edit, and the world editor exports the second as `props` operations, which the converter keeps over a regen.
+
+A game spawns them with [GameSpice Props](../../../gs-props/docs/phys-props.md)' `GSPropPhysField` and three calls:
+
+1. `var rows := GSGameMapLayers.phys_rows(doc_rows, map_id, solids, authoritative)`: the document's `phys_props` with the edits on them. `solids` is the document's static boxes `[x,y,z,sx,sy,sz,yaw]`, which `drop` counts; use the returned rows everywhere the game reads `phys_props`, its static collision included. An untouched map gets `doc_rows` itself. A server process without a layer node reads the saved file.
+2. `GSGameMapLayers.carry_phys(field, rows, map_id, authoritative)` after `field.build(...)`: placed props move with their bodies. They come back as static props when the field leaves the tree.
+3. Join the group `gs_map_phys` and implement `map_phys_changed(map_id, authoritative)`, called at most once a frame: compute the rows again and, if they differ, build the field and the static collision again; the server then sends `field.snapshot()`.
+
+Do not write the merged rows into the document a server sends: each end merges for itself, and undo needs the original. A game without the calls keeps every placed prop static. A placed prop's body is its box. Bots' navigation takes a change on the next map load. Test: `examples/headless_map_phys.tscn`.
+
 ## Collision and cost
 
 Opening a layer of more than 64 props (`props.at_once`) builds it a cell at a time, 8 ms of each frame (`props.frame_ms`, 0 = all at once). A cell is solid once it is built; `props.building()` says whether any is left and `props.flush()` finishes now.

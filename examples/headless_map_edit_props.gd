@@ -87,7 +87,7 @@ func _solo() -> void:
 	_check(p.place(id, {"size": base * 2.0}) and GSGameMapLayer.vec(layers.layer.item("props", id)["scale"]).is_equal_approx(Vector3.ONE * 2.0), "resizing scales the prop")
 	_check(p.set_property(id, "scale", 3.0) and (p.placement(id)["size"] as Vector3).is_equal_approx(base * 3.0), "one scale number scales all three")
 	_check(p.set_property(id, "pitch", 30.0) and p.set_property(id, "collide", false) and layers.layer.item("props", id)["collide"] == false, "pitch and solid are properties")
-	_check(not p.set_property(id, "prop", "no-such-prop") and p.properties(id).size() == 5, "a prop that is not installed is refused")
+	_check(not p.set_property(id, "prop", "no-such-prop") and p.properties(id).size() == 6, "a prop that is not installed is refused")
 	var _d := m.duplicate_selected()
 	_check(m.total() == 2 and layers.layer.count("props") == 2, "duplicate")
 	var _r := m.remove_selected()
