@@ -48,3 +48,6 @@ screenshots/
 /addons/gs_settings
 /addons/gs_ui
 /addons/gs_workbench
+# The native library the suites run with (gs-ci: bootstrap-natives).
+# bootstrap-natives: gs-sim v0.2.73
+/addons/gs_sim
