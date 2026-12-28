@@ -8,16 +8,6 @@ const CHANNEL := "game.native"
 
 ## [code][cvar, script path, static name, help][/code] per switch.
 const SWITCHES: Array[Array] = [
-	["bot_native", "res://addons/gs_bot/runtime/gs_bot_world.gd", "native_enabled",
-		"1: the bots' sight scan runs in gs-sim when its library is installed (same result, cheaper); 0: in script. Without the library it is script either way"],
-	["bot_native_pickup", "res://addons/gs_bot/runtime/gs_bot_brain.gd", "native_pickup",
-		"1: a quiet bot chooses which weapon on the floor to walk to in gs-sim, over the drops packed once per tick, when its library has the choice (the same drop to the bit); 0: in script, reading the drops every time"],
-	["bot_native_drops", "res://addons/gs_bot/runtime/gs_bot_world.gd", "native_drops",
-		"1: the drops the bots read are packed once per tick in gs-sim, each weapon looked up once, when its library has the pack (the same table to the bit); 0: in script, every weapon looked up per drop"],
-	["bot_native_unstick", "res://addons/gs_bot/runtime/gs_bot_unstick.gd", "native_enabled",
-		"1: a bot's stuck watch (re-plan, hop, crouch-hop, side-step, the stranded report) steps in gs-sim when its library has it (the same answer to the bit); 0: in script"],
-	["bot_native_act", "res://addons/gs_bot/runtime/gs_bot_brain.gd", "native_act",
-		"1: a roaming bot's steer (walk, hold, drift, look, glance, turn and legs) runs in gs-sim when its library has it (the same moves to the bit); 0: in script"],
 	["motor_native", "res://addons/gs_player_controller/fp/motion/gs_fps_physics_body_native.gd", "native_enabled",
 		"1: the players' movement collision queries (sweep, rest contact, overlap) run in gs-sim when its library is installed (bit-identical to the script, so web and native clients still agree; cheaper); 0: in script. Without the library it is script either way"],
 	["motor_native_tick", "res://addons/gs_player_controller/fp/motion/gs_fps_motor_base.gd", "native_tick",
@@ -30,8 +20,6 @@ const SWITCHES: Array[Array] = [
 		"1: the server packs each player's replicated flags, timers and stamina in gs-sim when its library is installed (the same integers as the script, to the bit; cheaper); 0: in script. Without the library it is script either way"],
 	["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native",
 		"1: the NPCs' crowd separation and the steer brain's gather read one grid a tick in gs-sim (GSSimCrowdGrid) when its library is installed (the same push to the bit); 0: the script grid. Takes effect at the next refill; needs gs-npc-ai API 7"],
-	["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled",
-		"1: fast props and players are swept against a map's glass in gs-sim when its library is installed (the same hits to the bit); 0: in script. Without the library it is script either way; needs gs-props API 9"],
 	["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native",
 		"1: a humanoid figure plays its clips in gs-sim (GSSimClipPlayer) when its library is installed, its AnimationPlayer left inactive (the same pose to the bit; cheaper); 0: on the AnimationPlayer. Client-side looks only; takes effect for the next body built; without the library it is the AnimationPlayer either way"],
 	["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides",

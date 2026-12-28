@@ -30,7 +30,7 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 
 | Game | Native paths (default on in addons) | Fallback cvars | Shader warm | Script warm list | IndexedDB cache | Loading cover |
 |---|---|---|---|---|---|---|
-| FC (reference) | bots, motor, ragdoll, hull, PVS, posture | bot_native*, motor_native*, ragdoll_native, fc_*_native | GSMapSurfaces.warm_shaders_async + FC prewarm | no warm.txt (measured 4 s slower); tools/record_warm_list.sh | GSWeb | GSLoadGate / GSLoadingCover |
+| FC (reference) | bots, motor, ragdoll, hull, PVS, posture | motor_native*, ragdoll_native, fc_*_native | GSMapSurfaces.warm_shaders_async + FC prewarm | no warm.txt (measured 4 s slower); tools/record_warm_list.sh | GSWeb | GSLoadGate / GSLoadingCover |
 | game-zombie-zone | addon bots, motor, npc nav/avoid; zz crowd, threat, senses, brains, pacing | shared (GSGameModule) + zz_native_* tunables | GSGameClient world warm + own prewarm | none | via GSGameClient | GSGameClient |
 | game-hide-n-seek | addon bots, motor; native sight | shared + `hs_native_sight` | GSGameClient world warm | none | via GSGameClient | GSGameClient |
 | game-prop-hunt | addon bots, motor; native seek | shared + `ph_native_seek` | none (own materials, no gs-map surfaces) | none | via GSGameClient | GSGameClient |
@@ -39,7 +39,7 @@ Which of Fatal Contact's performance techniques each game uses, where each techn
 | game-arena (FC fork) | as FC | as FC | `GSGameShaderWarm.warm_world_async`, FC style | none | via GSGameClient | GSGameClient |
 | every other game and minigame | addon bots, motor | shared | none (no gs-map surfaces drawn) | none | via GSGameClient | GSGameClient |
 
-- The addon native paths (gs-bot `GSBotWorld.native_enabled` and friends, gs-player-controller `GSFpsPhysicsBody.native_enabled`, `GSFpsMotor.native_full`) default on, so every game already runs them when the gs-sim library is present. "shared" above is gs-game's `GSGameNativeCvars` (API 64): `GSGameModule` binds `bot_native*`, `motor_native*`, `npc_native_*` and the rest for every game on it, so any game can switch them off at runtime.
+- The addon native paths (gs-player-controller `GSFpsPhysicsBody.native_enabled`, `GSFpsMotor.native_full`) default on, so every game already runs them when the gs-sim library is present. "shared" above is gs-game's `GSGameNativeCvars` (API 64): `GSGameModule` binds `bot_native*`, `motor_native*`, `npc_native_*` and the rest for every game on it, so any game can switch them off at runtime.
 - The NPC nav build and avoidance are gs-sim only and have no switch (`npc_native_nav`, `npc_native_avoid` and `npc_native_count` are gone).
 - The native client interpolation (gs-net `GSNetConfig.sim_interp_tracks_only`, default on since gs-net API 31) is shared by every game and has no script half any more.
 - IndexedDB cache and the loading cover come with GSGameClient (gs-game runtime, gs-cloud mounter, gs-core GSWeb and GSLoadGate), which every game uses.
@@ -82,7 +82,7 @@ Techniques that exist only inside FC. Do not copy them into games; move them int
 
 | Technique | FC file | Target addon | Why |
 |---|---|---|---|
-| Native fallback cvars (bot_native*, motor_native*, ragdoll_native, net_pack_native) | game/fc_engine_cvars.gd | gs-game `GSGameNativeCvars` (API 64) | Done: GSGameModule binds them for every game on it; FC binds them from its own module and keeps its FC-only switches. |
+| Native fallback cvars (motor_native*, ragdoll_native, net_pack_native) | game/fc_engine_cvars.gd | gs-game `GSGameNativeCvars` (API 64) | Done: GSGameModule binds them for every game on it; FC binds them from its own module and keeps its FC-only switches. |
 | Weapon and model prewarm | game/fc_client_prewarm.gd, fc_client_model_warm.gd | gs-game client (with gs-weapon) | Left: FC's warm walks its own model cache, weapon art table, kill screens and fx pool; zombie-zone and playlot warm their own content. Only a generic sliced loader under a gate hold would move. |
 | Map shader warm call | game/fc_client_level.gd (GSMapSurfaces.warm_shaders_async) | gs-game `GSGameShaderWarm` (API 64) | Done: `GSGameClient.use_world_shader_warm` for a game drawing converted maps; FC awaits `warm_world_async` while its map builds. |
 | Net pull native | game/fc_net_pull_native.gd | gs-player-controller | Stays in FC: the generic native pack is already `GSFpsNetSync.native_pack`; FC's pull mirrors it plus FC's sub-quantum hold. |

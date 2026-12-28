@@ -66,10 +66,10 @@ func _test_native_cvars() -> void:
 	for row: Array in GSGameNativeCvars.SWITCHES:
 		var owner_script := GSGameNativeCvars.script_at(String(row[1]))
 		present += 1 if owner_script != null and owner_script.get(StringName(String(row[2]))) is bool else 0
-	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["bot_native"]))
-	var has_bot := GSGameNativeCvars.script_at("res://addons/gs_bot/runtime/gs_bot_world.gd") != null
-	_check(made.size() == present - (1 if has_bot else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
-	_check(console.find_cvar("bot_native") == null, "a skipped name is left to the caller")
+	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["motor_native"]))
+	var has_motor := GSGameNativeCvars.script_at("res://addons/gs_player_controller/fp/motion/gs_fps_physics_body_native.gd") != null
+	_check(made.size() == present - (1 if has_motor else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
+	_check(console.find_cvar("motor_native") == null, "a skipped name is left to the caller")
 	var net := GSGameNativeCvars.script_at("res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd")
 	var cv := console.find_cvar("net_pack_native")
 	_check((net == null) == (cv == null), "net_pack_native exists exactly when gs-player-controller does")
@@ -85,13 +85,12 @@ func _test_native_cvars() -> void:
 		net.set(&"native_pack", was)
 	var npc_ok := true
 	for pair: PackedStringArray in [PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
-			PackedStringArray(["props_native_panes", "res://addons/gs_props/runtime/gs_prop_pane_impacts.gd", "native_enabled"]),
 			PackedStringArray(["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native"]),
 			PackedStringArray(["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides"])]:
 		var owner := GSGameNativeCvars.script_at(pair[1])
 		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
 		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
-	_check(npc_ok, "npc_native_crowd / props_native_panes / figure_native_clips / figure_native_strides exist exactly when gs-npc-ai / gs-props / gs-player-char have the static (older ones get none)")
+	_check(npc_ok, "npc_native_crowd / figure_native_clips / figure_native_strides exist exactly when gs-npc-ai / gs-player-char have the static (older ones get none)")
 	console.queue_free()
 	_done()
 
