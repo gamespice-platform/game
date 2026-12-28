@@ -38,6 +38,10 @@ var server_config: Object = null
 var _host: Node = null
 var _players: Callable = Callable()
 var _applied := {}
+## Set when a cvar changes (and at the start): the dials are written then, never walked per tick.
+var _dirty := true
+var _watched := false
+var _lod_on := false
 
 
 ## Registers the cvars on [param console] (once).
@@ -69,17 +73,32 @@ static func attach(p_host: Node, p_console: GSConsole, p_spawner: Object, p_serv
 	return lod
 
 
-## Applies the live cvars and advances the scheduler by [param delta]; call once per server tick, before the NPCs are ticked (the scheduler's own frame hook would run at the engine's rate, not the server's).
+## Advances the scheduler by [param delta] and, after a cvar changed, writes the dials; call once per server tick, before the NPCs are ticked (the scheduler's own frame hook would run at the engine's rate, not the server's).
 func follow(delta: float = 0.0) -> void:
 	if spawner == null or not is_instance_valid(spawner):
 		return
 	if server_config != null and server_config.has_method(&"npc_workers"):
 		spawner.set(&"path_workers", int(server_config.call(&"npc_workers")))
+	if _dirty:
+		_apply()
+	if delta > 0.0 and scheduler != null and _lod_on:
+		scheduler.call(&"advance", delta)
+
+
+func _apply() -> void:
+	if not _watched:
+		_watched = true
+		for name: String in CVARS:
+			var cv := console.find_cvar(name)
+			if cv != null:
+				cv.changed.connect(_on_cvar_changed)
+	_dirty = false
 	var limits: Object = spawner.get(&"limits")
 	if limits != null:
 		limits.set(&"sense_quiet_mult", console.get_int("npc_sense_quiet", 1))
+	_lod_on = console.get_int("npc_lod", 0) != 0
 	if scheduler == null:
-		if console.get_int("npc_lod", 0) == 0 or not _build_scheduler():
+		if not _lod_on or not _build_scheduler():
 			return
 	var cfg: Object = scheduler.get(&"config")
 	for name: String in CVARS:
@@ -91,8 +110,10 @@ func follow(delta: float = 0.0) -> void:
 		if _applied.get(name) != value:
 			_applied[name] = value
 			cfg.set(field, value)
-	if delta > 0.0 and console.get_int("npc_lod", 0) != 0:
-		scheduler.call(&"advance", delta)
+
+
+func _on_cvar_changed(_old: String, _new: String) -> void:
+	_dirty = true
 
 
 ## Drops the scheduler this built (the spawner it served is gone).
@@ -100,6 +121,8 @@ func release() -> void:
 	if scheduler != null and is_instance_valid(scheduler):
 		scheduler.queue_free()
 	scheduler = null
+	_applied.clear()
+	_dirty = true
 
 
 ## One line per tier for the status page: thinks asked and granted.

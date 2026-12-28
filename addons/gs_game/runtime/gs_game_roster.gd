@@ -69,6 +69,8 @@ var load_timeouts: int = 0
 
 ## userid -> {"until": ms, "covered": bool, "grace_until": ms}, for every seat still loading.
 var _loading: Dictionary = {}
+## When each loading seat next has something to decide, by userid.
+var _due: Object = ClassDB.instantiate(&"GSSimDeadlines") if ClassDB.class_exists(&"GSSimDeadlines") else null
 
 ## peer id -> userid, for everybody in [member joined]: the cover report arrives by peer.
 var _peer_seat: Dictionary = {}
@@ -289,6 +291,7 @@ func report_cover(peer_id: int, covered: bool) -> void:
 		return
 	if _loading.has(userid):
 		_loading[userid]["covered"] = true
+		_file_due(userid)
 	else:
 		_covered_at[userid] = _now()
 		GSLog.debug(CHANNEL, "a cover report while loaded starts nothing", {"userid": userid})
@@ -296,10 +299,13 @@ func report_cover(peer_id: int, covered: bool) -> void:
 
 ## Releases seats whose grace or timeout has passed. [GSGameModule] calls it every frame.
 func poll_loading() -> void:
-	if _loading.is_empty():
+	if _loading.is_empty() or _due == null:
 		return
 	var now := _now()
-	for userid: int in _loading.keys():
+	for userid: int in _due.call(&"due", now):  # perf-lint: allow dynamic_call a native class reached by name
+		if not _loading.has(userid):
+			_due.call(&"clear", userid)  # perf-lint: allow dynamic_call a native class reached by name
+			continue
 		var entry: Dictionary = _loading[userid]
 		if now >= int(entry["until"]):
 			load_timeouts += 1
@@ -312,6 +318,17 @@ func poll_loading() -> void:
 			_finish_loading(userid, "did not re-cover")
 
 
+## Re-files [param userid]'s next decision: the grace's end while uncovered, else the timeout.
+func _file_due(userid: int) -> void:
+	if _due == null:
+		return
+	var entry: Dictionary = _loading[userid]
+	var at := int(entry["until"])
+	if not bool(entry["covered"]):
+		at = mini(at, int(entry["grace_until"]))
+	_due.call(&"set_due", userid, at)  # perf-lint: allow dynamic_call a native class reached by name
+
+
 func _start_loading(userid: int, covered: bool) -> void:
 	var now := _now()
 	_loading[userid] = {
@@ -319,6 +336,7 @@ func _start_loading(userid: int, covered: bool) -> void:
 		"covered": covered,
 		"grace_until": now + int(reload_grace_sec * 1000.0),
 	}
+	_file_due(userid)
 	GSLog.debug(CHANNEL, "seat loading", {"userid": userid, "covered": covered})
 	loading_changed.emit(userid, true)
 
