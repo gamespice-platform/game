@@ -8,6 +8,7 @@ extends Node
 const CHANNEL := "game.map_layer"
 const NET_META := &"gs_map_layers"
 const GROUP := &"gs_map_layers"
+const Phys := preload("../core/gs_game_map_phys.gd")
 const _M := preload("res://addons/gs_game/net/gs_game_map_layer_message.gd")
 
 ## Another map's layer is in place (or this map's, replaced whole).
@@ -67,6 +68,9 @@ var _announced: _M = null
 ## The revision asked for and not yet here, or -1.
 var _wanted := -1
 var _synced := false
+## The placed props with physics, so one losing it is told too.
+var _phys_ids: Dictionary = {}
+var _telling_phys := false
 
 
 func _init() -> void:
@@ -275,6 +279,7 @@ func _show() -> void:
 
 func _on_changed(kind: String, id: String, item: Dictionary) -> void:
 	_show()
+	_note_phys(kind, id, item)
 	if _applying:
 		return
 	_dirty["%s|%s" % [kind, id]] = {"kind": kind, "id": id, "item": item}
@@ -283,10 +288,87 @@ func _on_changed(kind: String, id: String, item: Dictionary) -> void:
 
 func _on_replaced() -> void:
 	_show()
+	_tell_phys()
 	_whole = true
 	_dirty.clear()
 	if not _applying:
 		_touched()
+
+
+func _note_phys(kind: String, id: String, item: Dictionary) -> void:
+	if kind == GSGameMapLayer.PROPS:
+		var was := _phys_ids.erase(id)
+		if item.has("phys"):
+			_phys_ids[id] = true
+		elif not was:
+			return
+	elif kind != GSGameMapLayer.MAP_PROPS:
+		return
+	_tell_phys()
+
+
+## Tells the games, once per frame however many props changed: [code]map_phys_changed(map_id, authoritative)[/code]
+## on the group [constant Phys.HOOK_GROUP].
+func _tell_phys() -> void:
+	if _telling_phys:
+		return
+	_telling_phys = true
+	_say_phys.call_deferred()
+
+
+func _say_phys() -> void:
+	_telling_phys = false
+	if is_inside_tree():
+		get_tree().call_group(Phys.HOOK_GROUP, &"map_phys_changed", layer.map_id, is_authority())
+
+
+## The physics props a game spawns: [param base] (the map document's [code]phys_props[/code]) with the map
+## editor's changes on it. [param solids] is the document's static boxes [code][x,y,z,sx,sy,sz,yaw][/code], which
+## a new row's [code]drop[/code] counts. Without a layer node the server reads the saved file.
+static func phys_rows(base: Array, map_id: String, solids: Array, authoritative: bool, from_dir := "user://map_layers") -> Array:
+	var node := _phys_node(map_id, authoritative)
+	if node != null:
+		return Phys.rows(base, node.layer, node.box_of, solids)
+	var path := file_in(from_dir, map_id)
+	if not authoritative or map_id.is_empty() or not FileAccess.file_exists(path):
+		return base
+	var doc := GSGameMapLayer.new(map_id)
+	if not _read_into(doc, path).ok:
+		return base
+	var spare := GSGameMapLayerProps.new()
+	spare.catalogue = GSGamePropCatalogue.make()
+	var out := Phys.rows(base, doc, spare.box_of, solids)
+	spare.free()
+	return out
+
+
+## Hands the placed props among [param rows] to the bodies of [param field], built from the same rows.
+static func carry_phys(field: Node, rows: Array, map_id: String, authoritative: bool) -> void:
+	var node := _phys_node(map_id, authoritative)
+	if node != null and is_instance_valid(node.props):
+		node.props.carry(field, rows)
+
+
+static func _phys_node(map_id: String, authoritative: bool) -> GSGameMapLayers:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or map_id.is_empty():
+		return null
+	for n in tree.get_nodes_in_group(GROUP):
+		var one := n as GSGameMapLayers
+		if one != null and one.layer.map_id == map_id and one.is_authority() == authoritative:
+			return one
+	return current(map_id)
+
+
+## The box round a prop's model, unscaled.
+func box_of(prop: String) -> AABB:
+	if is_instance_valid(props):
+		return props.box_of(prop)
+	var spare := GSGameMapLayerProps.new()
+	spare.catalogue = catalogue
+	var box := spare.box_of(prop)
+	spare.free()
+	return box
 
 
 func _touched() -> void:

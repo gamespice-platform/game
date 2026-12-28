@@ -54,6 +54,8 @@ var _shapes: Dictionary = {}
 ## prop -> Array[PackedVector3Array], the points of each mesh.
 var _meshes: Dictionary = {}
 var _missing: Dictionary = {}
+## id -> the field (GameSpice Props) whose body carries this prop: neither drawn nor solid here meanwhile.
+var _carried: Dictionary = {}
 ## GameSpice Map's merger, or null when that addon is not installed; looked up once, not per cell.
 var _batcher: GDScript = load(BATCHER) as GDScript if ResourceLoader.exists(BATCHER) else null
 
@@ -168,6 +170,9 @@ func cell_count() -> int:
 
 ## The prop id of [param shape] (a ray hit's `shape`) on [param body], or "" when it is not one of these.
 func prop_at(body: Object, shape: int) -> String:
+	var moving := body as RigidBody3D
+	if moving != null:
+		return str(moving.get_meta(&"layer_prop", ""))
 	var hit := body as StaticBody3D
 	if hit == null or shape < 0 or not is_ancestor_of(hit):
 		return ""
@@ -188,13 +193,68 @@ func _on_changed(kind: String, id: String, item: Dictionary) -> void:
 	_take_out(id)
 	if not item.is_empty():
 		_place(id, item)
+	_draw_soon()
+
+
+func _key_of(item: Dictionary) -> Vector3i:
+	return Vector3i((GSGameMapLayer.vec(item["pos"]) / cell).floor())
+
+
+## Hands placed props to the bodies of [param field] (GameSpice Props' GSPropPhysField), built from
+## [param rows]: each is drawn on its body and no longer solid here, until the field leaves the tree.
+func carry(field: Node, rows: Array) -> void:
+	if _layer == null or field == null:
+		return
+	var items := _layer.table(GSGameMapLayer.PROPS)
+	for n in rows.size():
+		var id := str((rows[n] as Dictionary).get("layer", ""))
+		if id.is_empty() or not items.has(id):
+			continue
+		var body := field.call(&"body_of", n) as RigidBody3D
+		if body == null:
+			continue
+		_carried[id] = field
+		body.set_meta(&"layer_prop", id)
+		_place_again(id, items[id])
+		var made := catalogue.instance(str(items[id]["prop"])) if visuals and catalogue != null else null
+		if made != null:
+			made.transform = body.global_transform.affine_inverse() * transform_of(items[id]) * made.transform
+			body.add_child(made)
+	var _on := field.tree_exiting.connect(_put_back.bind(field), CONNECT_ONE_SHOT)
+
+
+## The field is gone: what it carried is a fixed prop again.
+func _put_back(field: Node) -> void:
+	for id: String in _carried.keys():
+		if _carried[id] != field:
+			continue
+		var _was := _carried.erase(id)
+		if _layer != null and is_inside_tree() and _layer.table(GSGameMapLayer.PROPS).has(id):
+			_place_again(id, _layer.table(GSGameMapLayer.PROPS)[id])
+
+
+func _place_again(id: String, item: Dictionary) -> void:
+	if _cell_of.has(id):
+		_take_out(id)
+		_place(id, item)
+		_draw_soon()
+
+
+func _draw_soon() -> void:
 	if not _queued:
 		_queued = true
 		_draw_dirty.call_deferred()
 
 
-func _key_of(item: Dictionary) -> Vector3i:
-	return Vector3i((GSGameMapLayer.vec(item["pos"]) / cell).floor())
+## The box round a prop's model, unscaled; empty when it has no model. Works without a screen.
+func box_of(prop: String) -> AABB:
+	var box := AABB()
+	var first := true
+	for points in _meshes_of(prop):
+		for p in points:
+			box = AABB(p, Vector3.ZERO) if first else box.expand(p)
+			first = false
+	return box
 
 
 func _place(id: String, item: Dictionary) -> void:
@@ -204,7 +264,7 @@ func _place(id: String, item: Dictionary) -> void:
 	_cells[key]["ids"][id] = true
 	_cell_of[id] = key
 	_dirty[key] = true
-	if collisions and bool(item.get("collide", true)):
+	if collisions and bool(item.get("collide", true)) and not _carried.has(id):
 		_collide(key, id, item)
 
 
@@ -261,6 +321,8 @@ func _draw_cell(key: Vector3i) -> void:
 	var view := Node3D.new()
 	var items := _layer.table(GSGameMapLayer.PROPS)
 	for id: String in ids:
+		if _carried.has(id):
+			continue
 		var prop: String = items[id]["prop"]
 		var made := catalogue.instance(prop) if catalogue != null else null
 		if made == null:

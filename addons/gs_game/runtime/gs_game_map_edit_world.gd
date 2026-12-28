@@ -10,8 +10,9 @@ const VIEW_SCRIPT := SPAWN_EDIT + "gs_spawn_check_view.gd"
 const Pick := preload("gs_game_map_edit_world_pick.gd")
 const Export := preload("gs_game_map_edit_world_export.gd")
 const Marker := preload("gs_game_map_edit_world_marker.gd")
-const LISTS: PackedStringArray = ["spawns", "control_points", "volumes", "entities"]
-const LIST_NAMES := {"spawns": "spawn", "control_points": "control point", "volumes": "volume", "entities": "entity"}
+const Phys := preload("../core/gs_game_map_phys.gd")
+const LISTS: PackedStringArray = ["spawns", "control_points", "volumes", "entities", "props"]
+const LIST_NAMES := {"spawns": "spawn", "control_points": "control point", "volumes": "volume", "entities": "entity", "props": "prop"}
 const TEAMS: PackedStringArray = ["any", "red", "blue"]
 const OWNERS: PackedStringArray = ["", "red", "blue"]
 const VOLUME_TEAMS: Array[int] = [0, 2, 3]
@@ -122,6 +123,7 @@ func open(path: String, id: String = "") -> String:
 		add_child(marker)
 	sel_list = ""
 	sel_key = ""
+	_take_layer_phys()
 	_after_edit("opened %s%s" % [path.get_file(), note])
 	return ""
 
@@ -219,6 +221,8 @@ func move_to(at: Vector3) -> bool:
 	var it := selected_item()
 	if it.is_empty():
 		return _refuse("select something to move")
+	if sel_list == "props":
+		return _refuse("a map's own prop stays where the map has it")
 	var p := at
 	if sel_list == "volumes":
 		var box: AABB = _doc_script.call(&"bounds_of", it)
@@ -237,6 +241,8 @@ func nudge(delta: Vector3) -> bool:
 	var it := selected_item()
 	if it.is_empty():
 		return _refuse("select something to nudge")
+	if sel_list == "props":
+		return _refuse("a map's own prop stays where the map has it")
 	var p: Vector3 = _doc_script.call(&"position_of", sel_list, it)
 	return _apply(_doc_script.call(&"move_fields", sel_list, it, p + delta), "nudged")
 
@@ -268,6 +274,8 @@ func toggle_disabled() -> bool:
 	var it := selected_item()
 	if it.is_empty():
 		return _refuse("select something to disable")
+	if sel_list == "props":
+		return _refuse("a map's own prop stays where the map has it")
 	var off := not bool(it.get("disabled", false))
 	var base: Dictionary = doc.call(&"base_item", sel_list, sel_key)
 	return _apply({"disabled": true if off else (false if base.has("disabled") else null)}, "disabled" if off else "enabled")
@@ -321,6 +329,8 @@ func clear_tags() -> bool:
 func remove_selected() -> bool:
 	if doc == null or sel_key.is_empty():
 		return _refuse("select something to remove")
+	if sel_list == "props":
+		return _refuse("a map's own prop stays where the map has it")
 	var key := sel_key
 	var what := name_of(sel_list, key)
 	if not bool(doc.call(&"remove", sel_list, key)):
@@ -335,6 +345,7 @@ func undo() -> bool:
 	if doc == null or not bool(doc.call(&"undo")):
 		return _refuse("nothing to undo")
 	_keep_selection()
+	_mirror_phys()
 	_after_edit("undone")
 	return true
 
@@ -343,6 +354,7 @@ func redo() -> bool:
 	if doc == null or not bool(doc.call(&"redo")):
 		return _refuse("nothing to redo")
 	_keep_selection()
+	_mirror_phys()
 	_after_edit("redone")
 	return true
 
@@ -449,7 +461,11 @@ func summary() -> Dictionary:
 ## A readable name for an item ("spawn 3 (red)", "spawn 4 (any team, new)", "point A", "regen 1"), from
 ## GameSpice Spawn's [code]GSSpawnCheckView.label_of[/code] (given the doc, so new items number after
 ## the loaded ones); the list and raw key on an older addon.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func name_of(list: String, key: String) -> String:
+	if list == "props" and doc != null and int(doc.call(&"index_of", list, key)) >= 0:
+		var prop: Dictionary = doc.call(&"item", list, key)
+		return "%s #%d" % [str(prop.get("model", "prop")).get_file().get_basename(), int(doc.call(&"index_of", list, key))]
 	if doc != null and view != null and view.has_method(&"label_of") and int(doc.call(&"index_of", list, key)) >= 0:
 		var it: Variant = doc.call(&"item", list, key)
 		if view.get_method_argument_count(&"label_of") >= 4:
@@ -474,6 +490,8 @@ func _describe_selected() -> PackedStringArray:
 		"volumes":
 			var box: AABB = _doc_script.call(&"bounds_of", it)
 			lines.append("team %s   size %.1f x %.1f x %.1f" % [str(_doc_script.call(&"team_of", it)), box.size.x, box.size.y, box.size.z])
+	if sel_list == "props":
+		lines.append(Phys.describe(it.get("phys")))
 	if bool(it.get("disabled", false)):
 		lines.append("DISABLED")
 	return lines
@@ -586,11 +604,14 @@ func _nudge_cam(local: Vector3) -> bool:
 	return nudge(basis * local) or true
 
 
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
 func _apply(fields: Dictionary, what: String) -> bool:
 	if doc == null or sel_key.is_empty():
 		return _refuse("select something first")
 	if not bool(doc.call(&"edit", sel_list, sel_key, fields)):
 		return _refuse("%s: no change" % what)
+	if sel_list == "props":
+		_mirror_phys()
 	_after_edit("%s: %s" % [name_of(sel_list, sel_key), what])
 	return true
 
@@ -618,3 +639,64 @@ func _after_edit(what: String, recheck: bool = true) -> void:
 		var it := selected_item()
 		marker.call(&"show_at", _doc_script.call(&"position_of", sel_list, it) if not it.is_empty() else Vector3.ZERO, not it.is_empty())
 	changed.emit()
+
+
+## Makes the selected prop of the map move ([param phys] is a `phys` record) or stay put (null). One undo step, and the
+## open map layer has it at once, so the match shows it before the map is saved.
+func set_phys(phys: Variant) -> bool:
+	if sel_list != "props":
+		return _refuse("select a prop of the map")
+	if phys != null and not selected_item().has("stand_in"):
+		return _refuse("this prop has no body to move: convert the map again")
+	return _apply(_doc_script.call(&"phys_fields", phys), "physics")
+
+
+## What the map's layer already says about its props, put in the document without a step to undo.
+func _take_layer_phys() -> void:
+	var layers := GSGameMapLayers.current(map_id)
+	if layers == null:
+		return
+	var keys: PackedStringArray = PackedStringArray(doc.call(&"keys", "props"))
+	var taken: Dictionary = layers.layer.table(GSGameMapLayer.MAP_PROPS)
+	for id: String in taken:
+		var item: Dictionary = taken[id]
+		var index := int(item.get("index", -1))
+		if index < 0 or index >= keys.size():
+			continue
+		var it: Dictionary = doc.call(&"item", "props", keys[index])
+		if not Phys.same_prop(it, item):
+			continue
+		var phys: Variant = item.get("phys")
+		it.merge(_doc_script.call(&"phys_fields", phys if phys is Dictionary else null), true)
+		for key: String in ["phys", "phys_edit"]:
+			if it.get(key) == null:
+				var _gone := it.erase(key)
+
+
+## Puts the props whose physics differ from the file's in the open layer, and takes out those that no longer do.
+# hot-script: menu map editor layer: once per edit or per item while it loads, never per tick
+func _mirror_phys() -> void:
+	var layers := GSGameMapLayers.current(map_id)
+	if layers == null or doc == null:
+		return
+	var own: Array = (doc.get(&"world") as Dictionary).get("props", [])
+	var was: Array = _raw_world.get("props", [])
+	var there: Dictionary = layers.layer.table(GSGameMapLayer.MAP_PROPS)
+	var ops: Array = []
+	for i in mini(own.size(), was.size()):
+		var it: Dictionary = own[i]
+		var id := Phys.item_id(i)
+		var phys: Variant = it.get("phys")
+		if Phys.same_phys(phys, (was[i] as Dictionary).get("phys")):
+			if there.has(id):
+				ops.append({"kind": GSGameMapLayer.MAP_PROPS, "id": id, "item": {}})
+			continue
+		if there.has(id) and Phys.same_phys(phys, (there[id] as Dictionary).get("phys")):
+			continue
+		ops.append({"kind": GSGameMapLayer.MAP_PROPS, "id": id, "item": {"index": i, "model": it.get("model", ""),
+			"at": it.get("at", []), "phys": phys if phys is Dictionary else false, "row": Phys.row_of(it)}})
+	if ops.is_empty():
+		return
+	var res := layers.layer.apply_ops(ops)
+	if not res.ok:
+		status = res.error.message

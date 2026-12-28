@@ -4,6 +4,7 @@ extends RefCounted
 
 ## How high above its foot a spawn or control point is aimed at (the middle of the marker post).
 const POINT_LIFT := 0.9
+const Phys := preload("../core/gs_game_map_phys.gd")
 
 
 ## The distance from [param p] to the ray (from, unit dir); a point behind the origin measures to the origin.
@@ -47,6 +48,13 @@ static func pick(doc: Object, doc_script: Script, lists: PackedStringArray, from
 					continue
 				t = ray_box(from, unit, box)
 				# a volume the camera stands in ranks behind every point it holds
+				if t == 0.0:
+					t = box.size.length()
+			elif list == "props":
+				var box := Phys.bounds_of(Phys.row_of(it))
+				if not box.has_volume():
+					continue
+				t = ray_box(from, unit, box)
 				if t == 0.0:
 					t = box.size.length()
 			else:
