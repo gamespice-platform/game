@@ -59,25 +59,23 @@ func _test_map_load_threads() -> void:
 
 
 func _test_native_cvars() -> void:
-	_section("GSGameNativeCvars: one cvar per addon fast path this build has, each setting its addon's static")
+	_section("GSGameNativeCvars: a switch row makes a cvar that sets its script's static; no removed switch is bound")
 	var console := GSConsole.new()
 	add_child(console)
-	var present := 0
-	for row: Array in GSGameNativeCvars.SWITCHES:
-		var owner_script := GSGameNativeCvars.script_at(String(row[1]))
-		present += 1 if owner_script != null and owner_script.get(StringName(String(row[2]))) is bool else 0
-	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["ragdoll_native"]))
-	var has_ragdoll := GSGameNativeCvars.script_at("res://addons/gs_player_char/nodes/gs_player_ragdoll.gd") != null
-	_check(made.size() == present - (1 if has_ragdoll else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
-	_check(console.find_cvar("ragdoll_native") == null, "a skipped name is left to the caller")
-	var npc_ok := true
-	for pair: PackedStringArray in [PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
-			PackedStringArray(["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native"]),
-			PackedStringArray(["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides"])]:
-		var owner := GSGameNativeCvars.script_at(pair[1])
-		var has_static := owner != null and owner.get(StringName(pair[2])) is bool
-		npc_ok = npc_ok and has_static == (console.find_cvar(pair[0]) != null)
-	_check(npc_ok, "npc_native_crowd / figure_native_clips / figure_native_strides exist exactly when gs-npc-ai / gs-player-char have the static (older ones get none)")
+	var made := GSGameNativeCvars.register(Callable(console, "cvar"))
+	_check(made.size() == GSGameNativeCvars.SWITCHES.size(), "every row of the table binds", "%d of %d" % [made.size(), GSGameNativeCvars.SWITCHES.size()])
+	var gone := ["ragdoll_native", "npc_native_crowd", "figure_native_clips", "figure_native_strides"]
+	_check(gone.all(func(n: String) -> bool: return console.find_cvar(n) == null), "no cvar for a switch whose script path is gone")
+	var path := "res://examples/selftest/native_cvar_fixture.gd"
+	var fixture := GSGameNativeCvars.script_at(path)
+	var cv := GSGameNativeCvars.register_one(Callable(console, "cvar"), ["fixture_native", path, "native", "Fixture."], GSConVar.FLAG_ARCHIVE)
+	_check(cv != null and cv.get_int() == 1, "a row whose static exists makes a cvar at the static's value")
+	console.set_cvar("fixture_native", "0")
+	_check(fixture != null and fixture.get(&"native") == false, "setting it sets the static")
+	console.set_cvar("fixture_native", "1")
+	_check(fixture != null and fixture.get(&"native") == true, "and sets it back")
+	_check(GSGameNativeCvars.register_one(Callable(console, "cvar"), ["fixture_none", path, "no_such_static", "Fixture."], 0) == null, "a missing static makes no cvar")
+	_check(GSGameNativeCvars.register_one(Callable(console, "cvar"), ["fixture_nofile", path + ".missing", "native", "Fixture."], 0) == null, "a missing addon makes no cvar")
 	console.queue_free()
 	_done()
 

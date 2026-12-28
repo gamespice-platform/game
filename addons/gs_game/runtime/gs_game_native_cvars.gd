@@ -1,22 +1,13 @@
 class_name GSGameNativeCvars
 extends RefCounted
 
-## The runtime switches back to the script path for the addons' GameSpice Sim (gs-sim) fast paths. Each defaults on in its addon; each cvar here sets that addon's static, so an operator can fall back without a rebuild, with the same result to the bit either way.
-## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code]. Each addon is looked up by path, so a game without it gets only the cvars it has, and an addon older than its switch gets none.
+## Cvars that set an addon's static switch. The table is empty: GameSpice Sim (gs-sim) is the only path for the addons' fast paths, so none keeps a script path to switch back to.
+## [GSGameModule] binds them on load; a game on its own module calls [method register] with its [code]add_cvar[/code]. Each addon is looked up by path, so a game without it gets only the cvars it has, and an addon without the static gets none.
 
 const CHANNEL := "game.native"
 
 ## [code][cvar, script path, static name, help][/code] per switch.
-const SWITCHES: Array[Array] = [
-	["ragdoll_native", "res://addons/gs_player_char/nodes/gs_player_ragdoll.gd", "native_pose",
-		"1: a skinned ragdoll's bones follow its parts in gs-sim when its library is installed (the same bone poses as the script, to the bit; cheaper); 0: in script. Client-side looks only; without the library it is script either way"],
-	["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native",
-		"1: the NPCs' crowd separation and the steer brain's gather read one grid a tick in gs-sim (GSSimCrowdGrid) when its library is installed (the same push to the bit); 0: the script grid. Takes effect at the next refill; needs gs-npc-ai API 7"],
-	["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native",
-		"1: a humanoid figure plays its clips in gs-sim (GSSimClipPlayer) when its library is installed, its AnimationPlayer left inactive (the same pose to the bit; cheaper); 0: on the AnimationPlayer. Client-side looks only; takes effect for the next body built; without the library it is the AnimationPlayer either way"],
-	["figure_native_strides", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "strides",
-		"1: with figure_native_clips, a figure's stride-matched clip rate and advance are one gs-sim call a frame (GSSimClipPlayer.stride_step) when its library has it (the same pose, rate and stride fraction to the bit); 0: the stride tables are read in script. Without stride_step in the library it is script either way"],
-]
+const SWITCHES: Array[Array] = []
 
 
 ## Adds every switch whose addon is in this build through [param add] ([code]add_cvar(name, value, help, flags)[/code], as
