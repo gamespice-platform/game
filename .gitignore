@@ -48,3 +48,5 @@ screenshots/
 /addons/gs_settings
 /addons/gs_ui
 /addons/gs_workbench
+# gs-sim: the native library this addon calls (built by its ci/install.sh).
+/addons/gs_sim
