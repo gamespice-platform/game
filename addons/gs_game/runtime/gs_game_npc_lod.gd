@@ -40,7 +40,7 @@ var _players: Callable = Callable()
 var _applied := {}
 ## Set when a cvar changes (and at the start): the dials are written then, never walked per tick.
 var _dirty := true
-var _watched := false
+var _dials: RefCounted = GSNativeHooks.make(&"GSSimNpcLodDials", "NPC cvars are not applied")
 var _lod_on := false
 
 
@@ -85,31 +85,10 @@ func follow(delta: float = 0.0) -> void:
 		scheduler.call(&"advance", delta)
 
 
+# native-twin: GSSimNpcLodDials.apply
 func _apply() -> void:
-	if not _watched:
-		_watched = true
-		for name: String in CVARS:
-			var cv := console.find_cvar(name)
-			if cv != null:
-				cv.changed.connect(_on_cvar_changed)
-	_dirty = false
-	var limits: Object = spawner.get(&"limits")
-	if limits != null:
-		limits.set(&"sense_quiet_mult", console.get_int("npc_sense_quiet", 1))
-	_lod_on = console.get_int("npc_lod", 0) != 0
-	if scheduler == null:
-		if not _lod_on or not _build_scheduler():
-			return
-	var cfg: Object = scheduler.get(&"config")
-	for name: String in CVARS:
-		var field := String(CVARS[name][3])
-		if field.is_empty():
-			continue
-		var value: Variant = console.get_float(name, 0.0)
-		value = value != 0.0 if TYPES[name] == "bool" else (int(value) if TYPES[name] == "int" else value)
-		if _applied.get(name) != value:
-			_applied[name] = value
-			cfg.set(field, value)
+	if _dials != null:
+		_dials.apply(self, CVARS, TYPES)
 
 
 func _on_cvar_changed(_old: String, _new: String) -> void:
@@ -117,12 +96,10 @@ func _on_cvar_changed(_old: String, _new: String) -> void:
 
 
 ## Drops the scheduler this built (the spawner it served is gone).
+# native-twin: GSSimNpcLodDials.release
 func release() -> void:
-	if scheduler != null and is_instance_valid(scheduler):
-		scheduler.queue_free()
-	scheduler = null
-	_applied.clear()
-	_dirty = true
+	if _dials != null:
+		_dials.release(self)
 
 
 ## One line per tier for the status page: thinks asked and granted.

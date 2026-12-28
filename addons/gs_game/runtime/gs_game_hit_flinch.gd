@@ -54,14 +54,11 @@ func clear() -> void:
 		_sim.call(&"forget")  # perf-lint: allow dynamic_call a native class reached by name
 
 
-## Applies this frame's shake and wobble; the client calls it every frame. The game's hooks are asked here, the frame's work is native.
+## Applies this frame's shake and wobble; the client calls it every frame. The game's hooks are asked and the work done in Rust.
+# native-twin: GSSimHitFlinch.drive_with
 func drive() -> void:
-	if _aim_break == null or _sim == null:
-		return
-	var sampler: Variant = sampler_fn.call() if sampler_fn.is_valid() else null
-	var camera: Variant = camera_fn.call() if camera_fn.is_valid() else null
-	var aiming: bool = aim_fn.is_valid() and bool(aim_fn.call())
-	_sim.call(&"drive", _aim_break, _now(), sampler, camera, aiming)  # perf-lint: allow dynamic_call a native class reached by name
+	if _aim_break != null and _sim != null:
+		_sim.drive_with(_aim_break, sampler_fn, camera_fn, aim_fn)
 
 
 func _tunables() -> Variant:

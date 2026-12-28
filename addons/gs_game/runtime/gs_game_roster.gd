@@ -291,52 +291,36 @@ func report_cover(peer_id: int, covered: bool) -> void:
 		return
 	if _loading.has(userid):
 		_loading[userid]["covered"] = true
-		_file_due(userid)
+		if _due != null:
+			_due.file(_loading, userid)
 	else:
 		_covered_at[userid] = _now()
 		GSLog.debug(CHANNEL, "a cover report while loaded starts nothing", {"userid": userid})
 
 
 ## Releases seats whose grace or timeout has passed. [GSGameModule] calls it every frame.
+# native-twin: GSSimDeadlines.poll
 func poll_loading() -> void:
-	if _loading.is_empty() or _due == null:
-		return
-	var now := _now()
-	for userid: int in _due.call(&"due", now):  # perf-lint: allow dynamic_call a native class reached by name
-		if not _loading.has(userid):
-			_due.call(&"clear", userid)  # perf-lint: allow dynamic_call a native class reached by name
-			continue
-		var entry: Dictionary = _loading[userid]
-		if now >= int(entry["until"]):
-			load_timeouts += 1
-			GSLog.warn(CHANNEL, "a client never said its loading cover lifted; counting it as loaded", {
-				"userid": userid, "after_sec": load_timeout_sec,
-				"hint": "a client built before gs-game API 9, or one whose gate never opened",
-			})
-			_finish_loading(userid, "timeout")
-		elif not bool(entry["covered"]) and now >= int(entry["grace_until"]):
-			_finish_loading(userid, "did not re-cover")
+	if _due != null:
+		_due.poll(self, _loading, _now())
 
 
-## Re-files [param userid]'s next decision: the grace's end while uncovered, else the timeout.
-func _file_due(userid: int) -> void:
+## A seat whose client never said it was done, from [method poll_loading].
+# hot-script: rules once for a seat that timed out, never per tick
+func _timed_out(userid: int) -> void:
+	load_timeouts += 1
+	GSLog.warn(CHANNEL, "a client never said its loading cover lifted; counting it as loaded", {  # perf-lint: allow alloc once for a seat that timed out
+		"userid": userid, "after_sec": load_timeout_sec,
+		"hint": "a client built before gs-game API 9, or one whose gate never opened",
+	})
+	_finish_loading(userid, "timeout")
+
+
+# native-twin: GSSimDeadlines.start
+func _start_loading(userid: int, covered: bool) -> void:
 	if _due == null:
 		return
-	var entry: Dictionary = _loading[userid]
-	var at := int(entry["until"])
-	if not bool(entry["covered"]):
-		at = mini(at, int(entry["grace_until"]))
-	_due.call(&"set_due", userid, at)  # perf-lint: allow dynamic_call a native class reached by name
-
-
-func _start_loading(userid: int, covered: bool) -> void:
-	var now := _now()
-	_loading[userid] = {
-		"until": now + int(load_timeout_sec * 1000.0),
-		"covered": covered,
-		"grace_until": now + int(reload_grace_sec * 1000.0),
-	}
-	_file_due(userid)
+	_due.start(_loading, userid, covered, _now(), int(load_timeout_sec * 1000.0), int(reload_grace_sec * 1000.0))
 	GSLog.debug(CHANNEL, "seat loading", {"userid": userid, "covered": covered})
 	loading_changed.emit(userid, true)
 
