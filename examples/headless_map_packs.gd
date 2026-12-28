@@ -12,6 +12,8 @@ var _failed := 0
 class Cloud extends Node:
 	var _started := true
 	var ensured := PackedStringArray()
+	## Whether the bottom-right bar was up in play during each ensure().
+	var bar_up: Array[bool] = []
 
 	func resolve_manifest(_id: StringName, _version: String) -> GSResult:
 		var manifest := Manifest.new()
@@ -21,6 +23,8 @@ class Cloud extends Node:
 
 	func ensure(id: StringName, _version: String, _groups: PackedStringArray) -> GSResult:
 		ensured.append(String(id))
+		var bar := GSBusyIndicator.current()
+		bar_up.append(bar != null and bar.is_showing())
 		DirAccess.make_dir_recursive_absolute(mount_prefix_for(id, _version).path_join("maps"))
 		return GSResult.success(null)
 
@@ -168,6 +172,11 @@ func _hosted(cloud: Cloud) -> void:
 		_check(script != null and script.can_instantiate(), "%s.gd parses" % file)
 
 
+class OpenGate extends Node:
+	func is_open() -> bool:
+		return true
+
+
 class Server extends GSGameSimServer:
 	func _ready() -> void:
 		pass
@@ -184,27 +193,47 @@ func _menu(cloud: Cloud, host: GSGameMapPacks) -> void:
 	var change := GSGameMapPacks.menu_change(rows, func(id: StringName) -> GSResult:
 		changed.append(id)
 		return GSResult.success(id), func(text: String) -> void: said.append(text))
+	var bar := GSBusyIndicator.new()
+	var gate := OpenGate.new()
+	add_child(gate)
+	add_child(bar)
+	bar.bind_gate(gate)
+	bar.begin(&"background", "Downloading content")
+	_check(not bar.is_showing(), "a background download stays off the screen in play")
 	var before := cloud.ensured.size()
 	var got: GSResult = await change.call(&"dust")
 	_check(got.ok and cloud.ensured.size() == before and said.is_empty(), "a map on disk changes with no download")
 	got = await change.call(&"nuke")
 	_check(got.ok and cloud.ensured.size() == before + 1 and said.size() == 1, "one that is not downloads first")
+	_check(cloud.bar_up[-1], "with the progress bar up in play")
+	_check(not bar.blocks_play and not bar.is_showing(), "which goes when it is done")
 	_check(changed == [&"dust", &"nuke"], "and then changes: %s" % str(changed))
 	got = await change.call(&"nope")
 	_check(not got.ok and changed.size() == 2, "a failed download changes nothing")
+	_check(not bar.blocks_play and not bar.is_showing(), "and leaves no bar behind")
 	var two := GSGameMapPacks.menu_change(rows, func(_id: StringName, _mode: StringName) -> GSResult: return GSResult.success(null))
 	_check(two.get_argument_count() == 2, "a change that takes a mode still does")
 	var hosted := GSGameMapPacks.menu_change(rows, func(id: StringName) -> GSResult:
 		changed.append(id)
 		return GSResult.success(id), Callable(), true)
-	var waiting := [0, false]
+	var waiting := [0, false, false]
 	var _later := get_tree().create_timer(1.5).timeout.connect(func() -> void:
 		waiting[0] = changed.size()
 		waiting[1] = true
+		waiting[2] = bar.is_showing()
 		var file := FileAccess.open(GSGameMapPacks.server_mounts_path(), FileAccess.WRITE)
 		var _stored := file.store_string("\n".join(host.map_keys)))
 	got = await hosted.call(&"nuke")
 	_check(got.ok and waiting[1] and waiting[0] == 2 and changed.size() == 3, "a hosted change waits for the server to mount the download")
+	_check(waiting[2] and not bar.is_showing(), "with the bar up until the server has it")
+	host._show_pick(true, &"nuke")
+	host._show_pick(true, &"dust")
+	host._show_pick(false)
+	_check(bar.is_showing(), "two picks: the first to end leaves the bar up")
+	host._show_pick(false)
+	_check(not bar.is_showing() and not bar.blocks_play, "the last one takes it down")
+	bar.queue_free()
+	gate.queue_free()
 	var _removed := DirAccess.remove_absolute(GSGameMapPacks.server_mounts_path())
 	for file in ["gs_game_client_menu", "gs_game_client"]:
 		var script := load("res://addons/gs_game/runtime/%s.gd" % file) as GDScript
