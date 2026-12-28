@@ -14,6 +14,8 @@ class Cloud extends Node:
 	var ensured := PackedStringArray()
 	## Whether the bottom-right bar was up in play during each ensure().
 	var bar_up: Array[bool] = []
+	## Holds the bulk pack's ensure() open.
+	var slow := false
 
 	func resolve_manifest(_id: StringName, _version: String) -> GSResult:
 		var manifest := Manifest.new()
@@ -25,6 +27,8 @@ class Cloud extends Node:
 		ensured.append(String(id))
 		var bar := GSBusyIndicator.current()
 		bar_up.append(bar != null and bar.is_showing())
+		while slow and id == &"gamemann/demo-maps":
+			await get_tree().process_frame
 		DirAccess.make_dir_recursive_absolute(mount_prefix_for(id, _version).path_join("maps"))
 		return GSResult.success(null)
 
@@ -122,6 +126,7 @@ func _run() -> void:
 	_check(again.map_roots.size() == 2, "what was downloaded mounts again on the next start: %d" % again.map_roots.size())
 	_check(mounted_when_listed == [0, 2], "and the list does not wait for that: %s" % [mounted_when_listed])
 	again.free()
+	await _question(cloud)
 	await _hosted(cloud)
 	_finish()
 
@@ -170,6 +175,62 @@ func _hosted(cloud: Cloud) -> void:
 	for file in ["net/gs_game_sim_host", "net/gs_game_sim_server"]:
 		var script := load("res://addons/gs_game/%s.gd" % file) as GDScript
 		_check(script != null and script.can_instantiate(), "%s.gd parses" % file)
+
+
+## The download question and "Download all" in play: the question never sits on a picked map's progress, and the bar is up
+## for as long as "Download all" runs.
+func _question(cloud: Cloud) -> void:
+	GSPaths.remove_tree(ROOT)
+	DirAccess.make_dir_recursive_absolute(ROOT)
+	var bar := GSBusyIndicator.new()
+	var gate := OpenGate.new()
+	add_child(gate)
+	add_child(bar)
+	bar.bind_gate(gate)
+	var host := GSGameMapPacks.install(self, gate)
+	host.latest_fn = func(id: String) -> String: return "" if id == "gamemann/nuke" else "1.0.0"
+	host._show_pick(true, &"dust")
+	await _frames(GSGameMapPacks.ASK_AFTER_FRAMES * 2)
+	_check(host.settled and not host.asking, "nobody is asked while a picked map downloads")
+	host._show_pick(false)
+	await _frames(GSGameMapPacks.ASK_AFTER_FRAMES * 2)
+	_check(not host.asking, "nor in the map change right after it")
+	_check(await _asked(host), "but once it is over")
+	host._show_pick(true, &"dust")
+	await _frames(2)
+	_check(not host.asking and host.find_children("*", "ConfirmationDialog", true, false).is_empty(), "a pick takes an open question down")
+	_check(host.answer() == "", "without answering it")
+	host._show_pick(false)
+	_check(await _asked(host), "and it is put again afterwards")
+	cloud.bar_up.clear()
+	cloud.slow = true
+	host._answered.emit(GSGameMapPacks.ANSWER_YES)
+	await _frames(3)
+	_check(host.answer() == GSGameMapPacks.ANSWER_YES and host._busy, "yes downloads them all")
+	_check(bar.is_showing(), "with the progress bar up in play")
+	var _got: GSResult = await host.fetch_map(&"dust")
+	_check(bar.is_showing() and bar.blocks_play, "a single map that ends first leaves it up")
+	cloud.slow = false
+	await _frames(3)
+	_check(not host._busy and not bar.is_showing() and not bar.blocks_play, "and it goes when they are in")
+	cloud.bar_up.clear()
+	var _none: int = await host.download_all()
+	_check(cloud.bar_up == [false], "maps that are all here show none: %s" % str(cloud.bar_up))
+	host.free()
+	bar.free()
+	gate.free()
+
+
+func _asked(host: GSGameMapPacks) -> bool:
+	var until := Time.get_ticks_msec() + 15000
+	while not host.asking and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	return host.asking
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
 
 
 class OpenGate extends Node:

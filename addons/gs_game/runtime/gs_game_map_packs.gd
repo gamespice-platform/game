@@ -10,7 +10,8 @@ extends Node
 ## server process's [member follower] host mounts what that one recorded.
 
 signal maps_changed()
-signal _answered(yes: bool)
+## The answer to keep, or "" when a pick put the question off.
+signal _answered(answer: String)
 signal _ask_released()
 
 const CHANNEL := "game.map_packs"
@@ -19,6 +20,8 @@ const CLOUD_SERVICE := &"gs_cloud_client"
 const PROGRESS_STAGE := &"map_packs"
 ## The source a picked map holds on [GSBusyIndicator] until it can be played.
 const PICK_SOURCE := &"map_pick"
+## The source "Download all" holds there until every pack is in.
+const ALL_SOURCE := &"map_all"
 ## `PackedStringArray` of `<owner>/<maps repo>`: what the shell's `client/solo.json` lists for this game.
 const PACKS_SETTING := "gamespice/maps/packs"
 const PAGE_ID := &"map_packs"
@@ -26,6 +29,8 @@ const ANSWER_YES := "yes"
 const ANSWER_NO := "no"
 ## Frames of an open gate before the question, so it is not under the loading cover.
 const ASK_AFTER_FRAMES := 30
+## Seconds after a picked map is ready before the question: the map change that follows has its own cover.
+const ASK_AFTER_PICK_SEC := 5.0
 const ID_PATTERN := "^[a-z0-9][a-z0-9_-]{0,63}$"
 ## Seconds between a follower's looks for newly downloaded packs.
 const FOLLOW_SEC := 1.0
@@ -69,8 +74,9 @@ var latest_fn: Callable = Callable()
 
 var _busy := false
 var _latest: Dictionary = {}
-## Picked maps being downloaded or waited for.
-var _picks := 0
+## What holds the bottom-right bar up in play: a [GSBusyIndicator] source to how many downloads hold it.
+var _held: Dictionary[StringName, int] = {}
+var _pick_ended_msec := -1
 
 
 ## Names the background step on whatever shows [GSLoadProgress] (the start menu's bar).
@@ -79,18 +85,32 @@ func _report(what: String, done: int, total: int) -> void:
 	GSLoadProgress.report(PROGRESS_STAGE, done, total)
 
 
-## Keeps the bottom-right bar up in play while a map the player picked downloads and the server mounts it: the bar hides
-## background downloads there, and a pick of hundreds of MB is not one. Every call with true needs one with false.
+## Holds the bar for a map the player picked, and puts the download question off until it is over: the question would sit on
+## the progress card. Every call with true needs one with false.
 func _show_pick(on: bool, id: StringName = &"") -> void:
-	_picks = maxi(_picks + (1 if on else -1), 0)
+	_hold_bar(PICK_SOURCE, on, "Getting %s ready" % id)
+	if not on:
+		_pick_ended_msec = Time.get_ticks_msec()
+	elif asking:
+		_answered.emit("")
+
+
+## Keeps the bottom-right bar up in play while [param source] downloads something the player asked for: the bar hides
+## background downloads there. Holds are counted, so a download inside another leaves it up.
+func _hold_bar(source: StringName, on: bool, text: String = "") -> void:
+	var count := maxi(int(_held.get(source, 0)) + (1 if on else -1), 0)
+	if count > 0:
+		_held[source] = count
+	else:
+		_held.erase(source)
 	var bar := GSBusyIndicator.current()
 	if bar == null:
 		return
-	bar.blocks_play = _picks > 0
+	bar.blocks_play = not _held.is_empty()
 	if on:
-		bar.begin(PICK_SOURCE, "Getting %s ready" % id)
-	elif _picks == 0:
-		bar.end(PICK_SOURCE)
+		bar.begin(source, text)
+	elif count == 0:
+		bar.end(source)
 
 
 ## The packs the project declares.
@@ -308,9 +328,9 @@ static func provided_maps(provides: Dictionary, pack: String) -> Array:
 
 
 func _exit_tree() -> void:
-	if _picks > 0:
-		_picks = 1
-		_show_pick(false)
+	for source: StringName in _held.keys():
+		_held[source] = 1
+		_hold_bar(source, false)
 	GSRegistry.unregister_instance(SERVICE, self)
 
 
@@ -341,8 +361,17 @@ func has_map(id: String) -> bool:
 	return false
 
 
-## Downloads and mounts one map: its own pack when one is published, else the pack that lists it.
+## Downloads and mounts one map, with the progress bar up: its own pack when one is published, else the pack that lists it.
 func fetch_map(id: StringName) -> GSResult:
+	if follower:
+		return await _fetch(id)
+	_show_pick(true, id)
+	var got: GSResult = await _fetch(id)
+	_show_pick(false)
+	return got
+
+
+func _fetch(id: StringName) -> GSResult:
 	var row: Dictionary = {}
 	for one: Dictionary in available:
 		if str(one.get("id", "")) == String(id):
@@ -361,7 +390,8 @@ func fetch_map(id: StringName) -> GSResult:
 	return got
 
 
-## Downloads and mounts every declared pack; returns how many were new. A second call while one runs does nothing.
+## Downloads and mounts every declared pack, with the progress bar up in play while one is missing; returns how many were
+## new. A second call while one runs does nothing.
 func download_all() -> int:
 	if _busy:
 		return 0
@@ -370,12 +400,15 @@ func download_all() -> int:
 	for i in packs.size():
 		_report("Downloading maps", i, packs.size())
 		var pack := packs[i]
+		if not _held.has(ALL_SOURCE) and not map_keys.has("%s@%s" % [pack, await latest_version(pack)]):
+			_hold_bar(ALL_SOURCE, true, "Downloading maps")
 		var before := map_keys.size()
 		var got: GSResult = await _ensure(pack, _groups(String(start_map)))
 		if not got.ok:
 			GSLog.warn(CHANNEL, "a map pack could not be fetched", {"pack": pack, "why": str(got.error)})
 		added += map_keys.size() - before
 	GSLoadProgress.finish(PROGRESS_STAGE)
+	_hold_bar(ALL_SOURCE, false)
 	_busy = false
 	if added > 0:
 		maps_changed.emit()
@@ -556,11 +589,13 @@ func _begin() -> void:
 	if answer() == ANSWER_NO or available.is_empty():
 		return
 	if answer() == "":
-		if not await _wait_uncovered() or on_demand:
-			return
-		var yes: bool = await _ask()
-		set_answer(ANSWER_YES if yes else ANSWER_NO)
-		if not yes:
+		var said := ""
+		while said == "":
+			if not await _wait_uncovered() or on_demand or _busy:
+				return
+			said = await _ask()
+		set_answer(said)
+		if said == ANSWER_NO:
 			return
 	elif not await _wait_uncovered():
 		return  # Not under the cover: a download there would hold it.
@@ -626,33 +661,37 @@ func _list() -> void:
 	maps_changed.emit()
 
 
+## Waits until the game is on screen and no picked map is on its way; false when this left the tree.
 func _wait_uncovered() -> bool:
 	var frames := 0
 	while is_inside_tree() and frames < ASK_AFTER_FRAMES:
 		await get_tree().process_frame
 		var covered: bool = gate != null and is_instance_valid(gate) and not bool(gate.call(&"is_open"))
-		frames = 0 if covered else frames + 1
+		var picking := _held.has(PICK_SOURCE) or (_pick_ended_msec >= 0 and Time.get_ticks_msec() - _pick_ended_msec < int(ASK_AFTER_PICK_SEC * 1000.0))
+		frames = 0 if covered or picking else frames + 1
 	return is_inside_tree()
 
 
-func _ask() -> bool:
+## The answer, or "" when a picked map took the question down.
+func _ask() -> String:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "More maps"
 	dialog.dialog_text = "Download all %d maps for %s? They download in the background while you play. You can change this later in the menu, under Maps." % [available.size(), _game()]
 	dialog.ok_button_text = "Yes, download"
 	dialog.cancel_button_text = "Not now"
-	dialog.confirmed.connect(func() -> void: _answered.emit(true))
-	dialog.canceled.connect(func() -> void: _answered.emit(false))
+	dialog.confirmed.connect(func() -> void: _answered.emit(ANSWER_YES))
+	dialog.canceled.connect(func() -> void: _answered.emit(ANSWER_NO))
 	add_child(dialog)
 	var mode := Input.mouse_mode
 	asking = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	dialog.popup_centered()
-	var yes: bool = await _answered
+	var said: String = await _answered
 	asking = false
 	Input.mouse_mode = mode
+	dialog.hide()
 	dialog.queue_free()
-	return yes
+	return said
 
 
 func _build_page(body: VBoxContainer) -> void:
