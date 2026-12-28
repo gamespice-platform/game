@@ -66,9 +66,7 @@ FC is the first user (`game-fatal-contact/tools/real_match.gd`; its docs/real-ma
 
 ## Menu background stills
 
-The start menu's background is a still of each game's own live match. `tools/menu_background_shot.sh` in a game (a two-line preset of
-`gs_game_menu_background_shot.sh`) boots the same client the real match does, offline with bots, and runs the harness with
-`--background`: a spectator camera, no HUD, no name tags, no view model. It runs on a GPU box:
+The start menu's background is a still of each game's own live match. `tools/menu_background_shot.sh` in a game (a two-line preset of `gs_game_menu_background_shot.sh`) boots the same client the real match does, offline with bots, and runs the harness with `--background`: a spectator camera, no HUD, no name tags, no view model. It runs on a GPU box:
 
 ```bash
 SHOT_DIR=$PWD gs-bootstrap/tools/gpu.sh shot <game> xvfb-run -a bash tools/menu_background_shot.sh [--maps=<id>,<id>]
@@ -82,8 +80,6 @@ SHOT_DIR=$PWD gs-bootstrap/tools/gpu.sh shot <game> xvfb-run -a bash tools/menu_
 | `--background-limit=S` | 180 | Most seconds spent per map; 0 = unlimited |
 | `--background-distance=X` | 1 | Stretches the camera spots, for subjects far bigger than a player |
 
-Frames land in `screenshots/menu_background/<item>/bg_<score>_<n>.png`. The score (players in view and open room) only sorts them:
-a person picks the frame, scales it to 1920x1080 JPG and puts it in gs-server-deploy `client/backgrounds/<slug>.jpg`.
+Frames land in `screenshots/menu_background/<item>/bg_<score>_<n>.png`. The score (players in view and open room) only sorts them: a person picks the frame, scales it to 1920x1080 JPG and puts it in gs-server-deploy `client/backgrounds/<slug>.jpg`.
 
-`--maps` needs a map picker, or a `_change_map()` override in the game's `real_match.gd`. A game without the harness writes its own `tools/menu_background.gd`, which the preset prefers. Hooks: `_background_actors()` (who
-may be framed) and `_background_hide()` (what is not drawn).
+`--maps` needs a map picker, or a `_change_map()` override in the game's `real_match.gd`. A game without the harness writes its own `tools/menu_background.gd`, which the preset prefers. Hooks: `_background_actors()` (who may be framed) and `_background_hide()` (what is not drawn).

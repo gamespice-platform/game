@@ -84,10 +84,7 @@ static func connected(cells: Dictionary, spawns: Array[Vector3], nav: Variant) -
 	return out
 
 
-## The points of [param cells] under the map's terrain ([constant TERRAIN]) with no ceiling of their own between. The terrain is one
-## sheet, solid from above and open from beneath, so the links' rays pass up through it, and floor below it (a clip slab's top) reads
-## as reached: gm_valley's camera stood there in the black. Other one-sided shapes hide nothing; a map's awnings can be part of the
-## terrain too (rp_southside), so the caller keeps what [method drawn_floor] finds.
+## The points of [param cells] under the map's terrain ([constant TERRAIN]) with no ceiling of their own between. The terrain is one sheet, solid from above and open from beneath, so the links' rays pass up through it, and floor below it (a clip slab's top) reads as reached: gm_valley's camera stood there in the black. Other one-sided shapes hide nothing; a map's awnings can be part of the terrain too (rp_southside), so the caller keeps what [method drawn_floor] finds.
 static func under_ground(cells: Array, space: PhysicsDirectSpaceState3D) -> Dictionary:
 	var out := {}
 	var up := PhysicsRayQueryParameters3D.new()

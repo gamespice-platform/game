@@ -1,8 +1,5 @@
 extends Node
-## The content side of a native game's start menu: every map its packs and collections publish, a preview of each, and
-## the download of the one picked. Added under the tree's root by the start menu and kept while the game runs, so the
-## game that loads next finds the content client and the `gs_solo` host with the picked map already mounted, exactly as
-## it does under the client shell. Found by path and used by shape, so gs-menu does not depend on this addon.
+## The content side of a native game's start menu: every map its packs and collections publish, a preview of each, and the download of the one picked. Added under the tree's root by the start menu and kept while the game runs, so the game that loads next finds the content client and the `gs_solo` host with the picked map already mounted, exactly as it does under the client shell. Looked up by path and used by shape, so gs-menu does not depend on this addon.
 
 const CHANNEL := "game.start_content"
 const NODE_NAME := "GSStartContent"

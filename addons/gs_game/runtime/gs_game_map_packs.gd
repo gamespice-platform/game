@@ -1,13 +1,6 @@
 class_name GSGameMapPacks
 extends Node
-## Map packs for a game no shell runs (a native build, a run from the project): it lists every map the game's packs
-## publish, downloads them through GameSpice Cloud and mounts them. It registers as [constant SERVICE] with the same
-## members the client shell's solo session has, so a game wired for the shell works unchanged; under a shell that
-## already registered one, this is never made. A game names its packs in [constant PACKS_SETTING]; see [method follow].
-## A player is asked once whether to download them all (a game that downloads each map when picked is not asked), and
-## the menu's Maps page lists every map with a button.
-## A hosted solo session has two processes and both need the maps: the game's own host lists and downloads them, and the
-## server process's [member follower] host mounts what that one recorded.
+## Map packs for a game no shell runs (a native build, a run from the project): it lists every map the game's packs publish, downloads them through GameSpice Cloud and mounts them. It registers as [constant SERVICE] with the same members the client shell's solo session has, so a game wired for the shell works unchanged; under a shell that already registered one, this is never made. A game names its packs in [constant PACKS_SETTING]; see [method follow]. A player is asked once whether to download them all (a game that downloads each map when picked is not asked), and the menu's Maps page lists every map with a button. A hosted solo session has two processes and both need the maps: the game's own host lists and downloads them, and the server process's [member follower] host mounts what that one recorded.
 
 signal maps_changed()
 ## The answer to keep, or "" when a pick put the question off.

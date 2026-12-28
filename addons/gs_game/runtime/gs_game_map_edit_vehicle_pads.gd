@@ -1,17 +1,6 @@
 extends "res://addons/gs_game/runtime/gs_game_map_edit_provider.gd"
 
-## The map editor's Vehicles tab: vehicle spawn pads, saved beside the world document as
-## `<id>.pads.json` (GameSpice Vehicle's gs_vehicle_pads.gd reads it). The game registers it
-## and says which vehicles there are; without a world document or a vehicle there is no tab.
-## A pad is {id, vehicle, pos, yaw, team, respawn_sec, abandon_sec, enabled, min_players,
-## max_players, category}: GameSpice Vehicle's docs/pads.md. No class_name.
-##
-## [codeblock]
-## var pads := VehiclePads.new(world_doc_fn, func() -> Array: return ["tank", "jet"])
-## pads.teams_fn = func() -> Array: return ["red", "blue"]
-## pads.applied.connect(running_pads.apply)
-## mode.register_provider(pads)
-## [/codeblock]
+## The map editor's Vehicles tab: vehicle spawn pads, saved beside the world document as `<id>.pads.json` (GameSpice Vehicle's gs_vehicle_pads.gd reads it). The game registers it and says which vehicles there are; without a world document or a vehicle there is no tab. A pad is {id, vehicle, pos, yaw, team, respawn_sec, abandon_sec, enabled, min_players, max_players, category}: GameSpice Vehicle's docs/pads.md. No class_name. [code]var pads := VehiclePads.new(world_doc_fn, func() -> Array: return ["tank", "jet"])[/code] [code]pads.teams_fn = func() -> Array: return ["red", "blue"][/code] [code]pads.applied.connect(running_pads.apply)[/code] [code]mode.register_provider(pads)[/code]
 
 ## The pads as they now are, after every edit, and the saved ones when the editor closes
 ## with edits it discards (not when the map has changed under it): what a running game puts in force.

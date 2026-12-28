@@ -78,10 +78,7 @@ static func _skeleton_of(mi: MeshInstance3D) -> Skeleton3D:
 	return sk
 
 
-## The geometry measure: {coverage, near, min_depth, on_screen} of [param nodes] seen by [param cam]. Rays from a GRID over the view hit
-## each rigid mesh's box (in its own space, so a rotated gun is not its world box) and each skinned figure's bones (capsules from parent to
-## child, radius BONE_RADIUS times the bone's world scale). Within near_m a box is not trusted (a gun's box can hold the eye while no part of
-## it comes close): there the depth is that of the mesh's triangles ([method _near_depths]). on_screen: some box corner or bone sits in front of the eye inside the view.
+## The geometry measure: {coverage, near, min_depth, on_screen} of [param nodes] seen by [param cam]. Rays from a GRID over the view hit each rigid mesh's box (in its own space, so a rotated gun is not its world box) and each skinned figure's bones (capsules from parent to child, radius BONE_RADIUS times the bone's world scale). Within near_m a box is not trusted (a gun's box can hold the eye while no part of it comes close): there the depth is that of the mesh's triangles ([method _near_depths]). on_screen: some box corner or bone sits in front of the eye inside the view.
 func geometry(cam: Camera3D, nodes: Array[Node3D]) -> Dictionary:
 	var size := cam.get_viewport().get_visible_rect().size
 	var rigid: Array[MeshInstance3D] = []
@@ -272,10 +269,7 @@ static func _differ(p: Color, q: Color) -> bool:
 	return absf(p.r - q.r) > PIXEL_DIFF or absf(p.g - q.g) > PIXEL_DIFF or absf(p.b - q.b) > PIXEL_DIFF
 
 
-## The layer's size: the largest world scale of any mesh, the largest world scale of any bone, and the summed bone length (a figure whose
-## bones grow without a scale reads as longer). Each is divided by the world pull of the nearest ancestor that reports one
-## ([method pull_share]): a view model pulled out of a wall is scaled about the eye, which keeps every pixel where it was, so it is not drift.
-## Nor is the hands' own lens ([method unlens]), which follows a zooming camera for the same reason and is taken out first.
+## The layer's size: the largest world scale of any mesh, the largest world scale of any bone, and the summed bone length (a figure whose bones grow without a scale reads as longer). Each is divided by the world pull of the nearest ancestor that reports one ([method pull_share]): a view model pulled out of a wall is scaled about the eye, which keeps every pixel where it was, so it is not drift. Nor is the hands' own lens ([method unlens]), which follows a zooming camera for the same reason and is taken out first.
 static func signature(nodes: Array[Node3D]) -> Dictionary:
 	var mesh_scale := 0.0
 	for mi in meshes(nodes):

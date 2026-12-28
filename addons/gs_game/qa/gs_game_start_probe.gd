@@ -1,10 +1,5 @@
 extends Node
-## Whether a game takes what its start menu offers. Reads `game/start.json`, moves every option off its default, starts
-## the game the way a native build does, and reads each value back out of the running game. Exits 1 when one was ignored.
-##   <scene> [-- --host] [--map ID] [--mode ID] [--patience N] [--look KEY=member.member,...]
-## --pack-map ID: start on a published map the way the menu does, downloading it; `any` for the first not here yet.
-## --look: where a node of the game holds an option that no console binder owns, such as a rules object.
-## Solo by default; `--host` boots the self-hosted server instead. Tool only: no game loads it.
+## Whether a game takes what its start menu offers. Reads `game/start.json`, moves every option off its default, starts the game the way a native build does, and reads each value back out of the running game. Exits 1 when one was ignored. [code]<scene> [-- --host] [--map ID] [--mode ID] [--patience N] [--look KEY=member.member,...][/code] --pack-map ID: start on a published map the way the menu does, downloading it; `any` for the first not here yet. --look: where a node of the game holds an option that no console binder owns, such as a rules object. Solo by default; `--host` boots the self-hosted server instead. Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
 const START := "res://game/start.json"

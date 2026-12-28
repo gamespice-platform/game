@@ -1,10 +1,6 @@
 extends RefCounted
 
-## Start-menu background stills (--background N): a spectator camera in the live match of [code]gs_game_real_match.gd[/code], no HUD.
-## Every [member interval] seconds it looks for a framing with players in view (behind one of them, or facing him), renders it at
-## [member size] and saves <out>/<item>/bg_<score>_<n>.png; a person picks the best. Tool-only.
-## A game whose players are not plain physics bodies defines `_background_actors()` in its real_match.gd; one with more to
-## hide defines `_background_hide()` (nodes).
+## Start-menu background stills (--background N): a spectator camera in the live match of [code]gs_game_real_match.gd[/code], no HUD. Every [member interval] seconds it looks for a framing with players in view (behind one of them, or facing him), renders it at [member size] and saves <out>/<item>/bg_<score>_<n>.png; a person picks the best. Tool-only. A game whose players are not plain physics bodies defines `_background_actors()` in its real_match.gd; one with more to hide defines `_background_hide()` (nodes).
 
 ## How far (metres, times the body scale) behind the subject the camera tries, with the side step and height of each.
 const SPOTS: Array[Vector3] = [

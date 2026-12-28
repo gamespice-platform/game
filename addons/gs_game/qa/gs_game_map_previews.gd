@@ -1,18 +1,5 @@
 extends Node
-## Candidate stills for a map's start-menu picture. Starts the game on one map through the start menu's own options, waits
-## until it has a camera, then photographs the spot from around and above it, without the HUD.
-##   <scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS] [--ahead METRES,METRES]
-## --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot.
-## --along NODE: and the same ring along that node's `points` (a road, a course), for games that start away from the map.
-## `*` matches anything and `{map}` is the map's id: `--along "Route_*{map}"`.
-## --member NAME: the game is on the map when a node's NAME holds it, for a game that has the map before it draws it.
-## Without --map: every map in game/start.json, each in a process of its own.
-##   <scene> -- --packs [--maps ID,ID] [--jobs N] [--size 480x270]
-## --packs: every published map the game has no picture of, downloaded and started the way the menu does. `--list` only names them.
-## On a GPU box, from gs-bootstrap:
-##   gpu.sh shot <game> xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 <scene>
-## A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270), or for a pack map a 320x180 `<id>.jpg` with
-## an import marker of type "keep". Tool only: no game loads it.
+## Candidate stills for a map's start-menu picture. Starts the game on one map through the start menu's own options, waits until it has a camera, then photographs the spot from around and above it, without the HUD. [code]<scene> -- [--map ID] [--mode ID] [--out DIR] [--settle SECONDS] [--ahead METRES,METRES][/code] --ahead: the same ring again that far along the way the player faces, for maps that all start on the same spot. --along NODE: and the same ring along that node's `points` (a road, a course), for games that start away from the map. `*` matches anything and `{map}` is the map's id: `--along "Route_*{map}"`. --member NAME: the game is on the map when a node's NAME holds it, for a game that has the map before it draws it. Without --map: every map in game/start.json, each in a process of its own. [code]<scene> -- --packs [--maps ID,ID] [--jobs N] [--size 480x270][/code] --packs: every published map the game has no picture of, downloaded and started the way the menu does. `--list` only names them. On a GPU box, from gs-bootstrap: [code]gpu.sh shot <game> xvfb-run -a -s "-screen 0 960x540x24" godot --path . --resolution 960x540 <scene>[/code] A person picks one per map; it becomes `game/map_previews/<id>.webp` (480x270), or for a pack map a 320x180 `<id>.jpg` with an import marker of type "keep". Tool only: no game loads it.
 
 const OPTIONS := preload("../runtime/gs_game_start_options.gd")
 const PROBE := preload("gs_game_start_probe.gd")

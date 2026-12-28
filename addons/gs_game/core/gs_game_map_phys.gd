@@ -186,10 +186,7 @@ static func bounds_of(row: Dictionary) -> AABB:
 	return AABB(_vec(box["centre"]) - half, half * 2.0)
 
 
-## The rows a game spawns: [param base] (its document's phys_props) with [param layer]'s edits of the map's own props
-## and its placed physics props. [param solids] is the document's static collision as [x, y, z, sx, sy, sz, yaw] rows,
-## which "drop" indexes; [param box_of] gives a placed prop's box at scale one from its name.
-## Returns [param base] itself when nothing touched it. Both ends compute the same rows, in the same order.
+## The rows a game spawns: [param base] (its document's phys_props) with [param layer]'s edits of the map's own props and its placed physics props. [param solids] is the document's static collision as [x, y, z, sx, sy, sz, yaw] rows, which "drop" indexes; [param box_of] gives a placed prop's box at scale one from its name. Returns [param base] itself when nothing touched it. Both ends compute the same rows, in the same order.
 static func rows(base: Array, layer: RefCounted, box_of: Callable, solids: Array) -> Array:
 	if layer == null:
 		return base

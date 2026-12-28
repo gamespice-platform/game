@@ -1,9 +1,6 @@
 class_name GSGameSimHost
 extends Node
-## Solo play with the server tick off the client's main thread: a loopback dedicated server in a second process
-## ([GSGameSimServer]) that this process starts and joins, only predicting its own player and drawing. The scene tree
-## cannot tick on a thread, so a process is the other thread. On by default for the launched game where the platform
-## allows it; [method unavailable_reason] says why not, and [method warn_main_thread] logs it. A game extends this.
+## Solo play with the server tick off the client's main thread: a loopback dedicated server in a second process ([GSGameSimServer]) that this process starts and joins, only predicting its own player and drawing. The scene tree cannot tick on a thread, so a process is the other thread. On by default for the launched game where the platform allows it; [method unavailable_reason] says why not, and [method warn_main_thread] logs it. A game extends this.
 
 const CHANNEL := "gs_game.sim_host"
 ## The user arg that makes a started game the server: the child runs the main scene, which hands over to the game's

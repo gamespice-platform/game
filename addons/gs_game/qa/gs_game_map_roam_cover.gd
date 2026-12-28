@@ -1,8 +1,5 @@
 extends RefCounted
-## The map roam's camera plan (gs_game_map_roam.gd, by path: no class_name, so no consumer needs a re-import): which shots see the most of
-## the walkable samples. Spawns and chokepoints that see each other share one spin and spins take at most SPIN_SHARE of the frames; every
-## other frame goes to the view that shows the most samples nothing showed yet, until TARGET of them are seen, no view adds anything worth
-## a frame, or the frames are used up. Reads the roam's `_spin`, `_step`, `_max_frames`, `_space`, `_cam`, `_eye_pos`, `_off_ledges` and `_clear`.
+## The map roam's camera plan (gs_game_map_roam.gd, by path: no class_name, so no consumer needs a re-import): which shots see the most of the walkable samples. Spawns and chokepoints that see each other share one spin and spins take at most SPIN_SHARE of the frames; every other frame goes to the view that shows the most samples nothing showed yet, until TARGET of them are seen, no view adds anything worth a frame, or the frames are used up. Reads the roam's `_spin`, `_step`, `_max_frames`, `_space`, `_cam`, `_eye_pos`, `_off_ledges` and `_clear`.
 
 const VIEWS := preload("res://addons/gs_game/qa/gs_game_map_roam_views.gd")
 ## Share of the samples after which the plan is done.

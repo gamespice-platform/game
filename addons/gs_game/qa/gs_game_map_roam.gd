@@ -73,11 +73,7 @@ func _default_maps() -> PackedStringArray:
 	return PackedStringArray()
 
 
-## Builds the map under holder (scene, lighting, collision) and returns {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3],
-## "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake),
-## "ladders": optional Array[AABB] (ladder volumes; floor only a ladder leads to is left out without them),
-## "teleports": optional Array of {"box": AABB, "to": Vector3}, "doors": optional Array[CollisionShape3D], shut for the camera
-## and off for the bake: a door that opens in play is no wall, and baked shut it cuts off every room behind it}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
+## Builds the map under holder (scene, lighting, collision) and returns {"scene": Node (the visible meshes to sweep), "body": Node3D (collision, for the raycast grid), "spawns": Array[Vector3], "nav_source": Node3D or null (what GSBotNav bakes; the body when null; freed after the bake), "ladders": optional Array[AABB] (ladder volumes; floor only a ladder leads to is left out without them), "teleports": optional Array of {"box": AABB, "to": Vector3}, "doors": optional Array[CollisionShape3D], shut for the camera and off for the bake: a door that opens in play is no wall, and baked shut it cuts off every room behind it}. An empty dictionary: no such map. May be a coroutine; the roam awaits it.
 func _load_map(_id: String, _holder: Node3D) -> Dictionary:
 	return {}
 

@@ -1,9 +1,5 @@
 extends RefCounted
-## What the start menu chose for the match about to start: the map, the game mode and every option, keyed by cvar name
-## (`dr_round_seconds`, `bot_difficulty`). It travels in one environment variable, so the solo game in this process,
-## the simulation child some games play solo in, and a hosted server all read the same thing the same way.
-## The start menu and the client shell write the variable; they do not depend on this addon, so the name is the contract.
-## A game's config takes its keys through [GSGameConfigBinder]; a game reads its map with [method start_map].
+## What the start menu chose for the match about to start: the map, the game mode and every option, keyed by cvar name (`dr_round_seconds`, `bot_difficulty`). It travels in one environment variable, so the solo game in this process, the simulation child some games play solo in, and a hosted server all read the same thing the same way. The start menu and the client shell write the variable; they do not depend on this addon, so the name is the contract. A game's config takes its keys through [GSGameConfigBinder]; a game reads its map with [method start_map].
 
 const ENV := "GS_START_OPTIONS"
 const SERVICE := &"gs_solo"

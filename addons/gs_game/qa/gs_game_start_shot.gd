@@ -1,11 +1,5 @@
 extends Node
-## Screenshots of a game's Play Solo and Self-Host pages, one per game mode, as the native build opens them.
-## Takes no user arguments: the native start scene goes straight into the game when it is given any.
-##   gpu.sh shot <game> xvfb-run -a -s "-screen 0 1152x648x24" godot --path . --resolution 1152x648 \
-##       res://addons/gs_game/qa/gs_game_start_shot.tscn
-## Saves screenshots/start_pages/<solo|host>_<mode>[_options].png, the second with the page scrolled to its end, and
-## solo_<mode>_maps_<n>.png down a map list longer than its view, and prints
-## what each page offers and the maps without a picture of the game's own. Tool only: no game loads it.
+## Screenshots of a game's Play Solo and Self-Host pages, one per game mode, as the native build opens them. Takes no user arguments: the native start scene goes straight into the game when it is given any. [code]gpu.sh shot <game> xvfb-run -a -s "-screen 0 1152x648x24" godot --path . --resolution 1152x648 res://addons/gs_game/qa/gs_game_start_shot.tscn[/code] Saves screenshots/start_pages/<solo|host>_<mode>[_options].png, the second with the page scrolled to its end, and solo_<mode>_maps_<n>.png down a map list longer than its view, and prints what each page offers and the maps without a picture of the game's own. Tool only: no game loads it.
 
 const START := "res://addons/gs_menu/launch/gs_native_start.tscn"
 const CONTENT := preload("../runtime/gs_game_start_content.gd")
