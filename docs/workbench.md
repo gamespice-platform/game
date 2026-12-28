@@ -37,7 +37,7 @@ Export builds need `*.html` in the preset's `include_filter` for the HTTP page. 
 
 ## NPC level of detail
 
-`GSGameModule.attach_npc_lod(spawner)` (a game calls it once, from its `_follow_npc_threads`) hands the horde spawner to `GSGameNpcLod`, which each tick copies `sv_threads_npc` into `sense_workers`, applies `npc_sense_quiet` to the spawner limits and, when `npc_lod` is 1, advances GameSpice NPC AI's scheduler. All cvars default off and appear in the workbench as "NPC level of detail". Requires GameSpice NPC and GameSpice NPC AI in the game.
+`GSGameModule.attach_npc_lod(spawner)` (a game calls it once, from its `_follow_npc_threads`) hands the horde spawner to `GSGameNpcLod`, which each tick copies `sv_threads_npc` into `path_workers`, applies `npc_sense_quiet` to the spawner limits and, when `npc_lod` is 1, advances GameSpice NPC AI's scheduler. All cvars default off and appear in the workbench as "NPC level of detail". Requires GameSpice NPC and GameSpice NPC AI in the game.
 
 ## Remote admin of a running server (API level 30)
 

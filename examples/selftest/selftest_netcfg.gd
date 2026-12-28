@@ -104,7 +104,7 @@ class FakeNpcLimits:
 
 class FakeNpcSpawner:
 	extends Node
-	var sense_workers := 0
+	var path_workers := 0
 	var limits := FakeNpcLimits.new()
 
 
@@ -127,7 +127,7 @@ func _test_npc_lod_cvars() -> void:
 	sc.threads_npc = true
 	sc.worker_threads = 3
 	var lod := GSGameNpcLod.attach(self, console, spawner, sc)
-	_check(lod != null and spawner.sense_workers == sc.npc_workers(), "attach hands the sense workers sv_threads_npc gives (%d)" % spawner.sense_workers)
+	_check(lod != null and spawner.path_workers == sc.npc_workers(), "attach hands the path workers sv_threads_npc gives (%d)" % spawner.path_workers)
 	_check(spawner.limits.sense_quiet_mult == 1 and lod.scheduler == null, "with the cvars at rest nothing changes and no scheduler is built")
 
 	console.set_cvar("npc_sense_quiet", "3")
