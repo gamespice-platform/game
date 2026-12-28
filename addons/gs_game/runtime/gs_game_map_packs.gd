@@ -17,6 +17,8 @@ const CHANNEL := "game.map_packs"
 const SERVICE := &"gs_solo"
 const CLOUD_SERVICE := &"gs_cloud_client"
 const PROGRESS_STAGE := &"map_packs"
+## The source a picked map holds on [GSBusyIndicator] until it can be played.
+const PICK_SOURCE := &"map_pick"
 ## `PackedStringArray` of `<owner>/<maps repo>`: what the shell's `client/solo.json` lists for this game.
 const PACKS_SETTING := "gamespice/maps/packs"
 const PAGE_ID := &"map_packs"
@@ -67,12 +69,28 @@ var latest_fn: Callable = Callable()
 
 var _busy := false
 var _latest: Dictionary = {}
+## Picked maps being downloaded or waited for.
+var _picks := 0
 
 
 ## Names the background step on whatever shows [GSLoadProgress] (the start menu's bar).
 func _report(what: String, done: int, total: int) -> void:
 	GSLoadProgress.set_label(PROGRESS_STAGE, what)
 	GSLoadProgress.report(PROGRESS_STAGE, done, total)
+
+
+## Keeps the bottom-right bar up in play while a map the player picked downloads and the server mounts it: the bar hides
+## background downloads there, and a pick of hundreds of MB is not one. Every call with true needs one with false.
+func _show_pick(on: bool, id: StringName = &"") -> void:
+	_picks = maxi(_picks + (1 if on else -1), 0)
+	var bar := GSBusyIndicator.current()
+	if bar == null:
+		return
+	bar.blocks_play = _picks > 0
+	if on:
+		bar.begin(PICK_SOURCE, "Getting %s ready" % id)
+	elif _picks == 0:
+		bar.end(PICK_SOURCE)
 
 
 ## The packs the project declares.
@@ -175,10 +193,13 @@ static func wire_hosted_menu(maps: Object, say: Callable = Callable()) -> void:
 			return GSResult.success(id)
 		if say.is_valid():
 			say.call("Downloading %s…" % id)
+		host._show_pick(true, id)
 		var got: GSResult = await host.fetch_map(id)
+		var served_now: bool = got.ok and await host.wait_server_mounted(str(got.value))
+		host._show_pick(false)
 		if not got.ok:
 			return got
-		if not await host.wait_server_mounted(str(got.value)):
+		if not served_now:
 			return GSResult.fail(GSError.CODE_STATE, "The server has not loaded %s yet. Try again." % id, str(got.value))
 		return GSResult.success(id)
 	maps.set(&"server_rows_fn", add_rows)
@@ -240,9 +261,14 @@ static func menu_change(rows: Callable, change: Callable, say: Callable = Callab
 			return GSResult.success(id)  # Not ours to fetch: the game's own change says why it cannot.
 		if say.is_valid():
 			say.call("Downloading %s…" % id)
-		var got: GSResult = await host.call(&"fetch_map", id)
 		var packs := host as GSGameMapPacks
-		if got.ok and server_mounts and packs != null and not await packs.wait_server_mounted(str(got.value)):
+		if packs != null:
+			packs._show_pick(true, id)
+		var got: GSResult = await host.call(&"fetch_map", id)
+		var late: bool = got.ok and server_mounts and packs != null and not await packs.wait_server_mounted(str(got.value))
+		if packs != null:
+			packs._show_pick(false)
+		if late:
 			return GSResult.fail(GSError.CODE_STATE, "The server has not loaded %s yet. Try again." % id, str(got.value))
 		return got
 	if two:
@@ -282,6 +308,9 @@ static func provided_maps(provides: Dictionary, pack: String) -> Array:
 
 
 func _exit_tree() -> void:
+	if _picks > 0:
+		_picks = 1
+		_show_pick(false)
 	GSRegistry.unregister_instance(SERVICE, self)
 
 
