@@ -16,7 +16,23 @@ var net_count: int = 0
 var _seen: bool = false
 
 
+## `GSSimBodyMirror`: reads every toy into its behaviour and poses a client's from it (a toy that overrides [code]show_state[/code] or [code]state_transform[/code] still has its own called). Null without gs-sim.
+static var _mirror: Object = null
+
+
+static func mirror() -> Object:
+	if _mirror == null and ClassDB.class_exists(&"GSSimBodyMirror"):
+		_mirror = ClassDB.instantiate(&"GSSimBodyMirror")
+
+	return _mirror
+
+
 func _register_net_vars() -> void:
+	var native := mirror()
+
+	if native != null:
+		native.call(&"bind", self, "gs_game_toy_net.gd", &"toy")  # perf-lint: allow dynamic_call once per toy
+
 	replicate(&"net_position", GSNetVar.Type.VECTOR3_POSITION).interpolated()
 	# Nine bits an element, under a degree: nobody lines a ball up to a degree.
 	replicate(&"net_rotation", GSNetVar.Type.QUATERNION).bits(9).interpolated()
@@ -24,35 +40,17 @@ func _register_net_vars() -> void:
 	replicate(&"net_count", GSNetVar.Type.UINT).bits(8)
 
 
-## Authority only: the toy's state into the replicated fields.
+## Authority only: the toy's state into the replicated fields, once on registration. A bridge reads all of its toys every tick with [method pull_list].
 func pull() -> void:
-	# Out of the tree is a stage rebuilt inside the netcode's own tick: the manager is still
-	# walking the list it took before, and a toy taken out has no transform to give.
-	if toy == null or not is_instance_valid(toy) or not (toy as Node).is_inside_tree():
-		return
-	var at: Transform3D = toy.state_transform()
-	net_position = at.origin
-	net_rotation = at.basis.get_rotation_quaternion()
-	net_on = toy.on
-	net_count = toy.count
+	var native := mirror()
+
+	if native != null:
+		native.call(&"pull", self)  # perf-lint: allow dynamic_call once per toy
 
 
-func _net_simulate(_tick: int, _delta: float) -> void:
-	if identity != null and identity.is_authoritative:
-		pull()
+## Every toy in [param nets], in one call before the snapshot. A script that overrides [method pull] still has its own called.
+static func pull_list(nets: Array) -> void:
+	var native := mirror()
 
-
-func _net_state_applied(_tick: int) -> void:
-	_seen = true
-	_draw()
-
-
-## Every frame between snapshots, or a ball steps at the snapshot rate.
-func _net_interpolated(_tick: int) -> void:
-	_draw()
-
-
-func _draw() -> void:
-	if not _seen or toy == null or not is_instance_valid(toy) or (identity != null and identity.is_authoritative):
-		return
-	toy.show_state(net_position, net_rotation, net_on, net_count)
+	if native != null:
+		native.call(&"pull_list", nets)  # perf-lint: allow dynamic_call one call a tick

@@ -41,6 +41,13 @@ func _run() -> void:
 	toy.on = true
 	toy.count = 7
 	var net := GSGameToyNet.new()
+
+	if GSGameToyNet.mirror() == null:
+		print("FAIL: this gs-sim has no GSSimBodyMirror")
+		get_tree().quit(1)
+		return
+
+	GSGameToyNet.mirror().call(&"bind", net, "gs_game_toy_net.gd", &"toy")
 	net.toy = toy
 	net.pull()
 	_check(net.net_count == 0, "a toy outside the tree is not read")
@@ -50,15 +57,15 @@ func _run() -> void:
 	_check(net.net_position.is_equal_approx(Vector3(1, 2, 3)), "pull copies the position")
 	_check(net.net_rotation.is_equal_approx(Quaternion(Vector3.UP, 0.5)), "pull copies the rotation")
 	_check(net.net_on and net.net_count == 7, "pull copies on and the count")
-	net._net_interpolated(1)
+	GSGameToyNet.mirror().call(&"draw", net)
 	_check(toy.shown.is_empty(), "nothing is posed before a state has arrived")
-	net._net_state_applied(1)
+	GSGameToyNet.mirror().call(&"applied", net, 1)
 	_check(toy.shown.size() == 4 and toy.shown[3] == 7, "a state arriving poses the toy")
 	toy.shown = []
-	net._net_interpolated(2)
+	GSGameToyNet.mirror().call(&"draw", net)
 	_check(toy.shown.size() == 4, "interpolation poses it every frame")
 	net.toy = null
-	net._net_interpolated(3)
+	GSGameToyNet.mirror().call(&"draw", net)
 	_check(true, "a null toy is ignored")
 	toy.free()
 	net.toy = toy if is_instance_valid(toy) else null
