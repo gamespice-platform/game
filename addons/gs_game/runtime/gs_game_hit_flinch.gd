@@ -17,10 +17,7 @@ var aim_fn: Callable = Callable()
 var tunables_fn: Callable = Callable()
 
 var _aim_break: RefCounted = null
-var _wobble_applied := Vector2.ZERO
-var _last_base := Transform3D.IDENTITY
-var _last_result := Transform3D.IDENTITY
-var _have_result := false
+var _sim: Object = ClassDB.instantiate(&"GSSimHitFlinch") if ClassDB.class_exists(&"GSSimHitFlinch") else null
 
 
 func _init() -> void:
@@ -53,50 +50,18 @@ func blocked() -> bool:
 func clear() -> void:
 	if _aim_break != null:
 		_aim_break.call(&"clear")
-	_wobble_applied = Vector2.ZERO
+	if _sim != null:
+		_sim.call(&"forget")  # perf-lint: allow dynamic_call a native class reached by name
 
 
-## Applies this frame's shake and wobble; the client calls it every frame.
+## Applies this frame's shake and wobble; the client calls it every frame. The game's hooks are asked here, the frame's work is native.
 func drive() -> void:
-	if _aim_break == null:
+	if _aim_break == null or _sim == null:
 		return
-	var now := _now()
-	_apply_wobble(now)
-	_apply_shake(now)
-
-
-func _apply_wobble(now: float) -> void:
 	var sampler: Variant = sampler_fn.call() if sampler_fn.is_valid() else null
-	if not (sampler is Object) or not (sampler as Object).has_method(&"look_at_angles"):
-		_wobble_applied = Vector2.ZERO
-		return
+	var camera: Variant = camera_fn.call() if camera_fn.is_valid() else null
 	var aiming: bool = aim_fn.is_valid() and bool(aim_fn.call())
-	var target: Vector2 = _aim_break.call(&"wobble", now) if aiming else Vector2.ZERO
-	var step := target - _wobble_applied
-	_wobble_applied = target
-	if step != Vector2.ZERO:
-		var s := sampler as Object
-		s.call(&"look_at_angles", float(s.get(&"yaw")) + step.x, float(s.get(&"pitch")) + step.y)
-
-
-# Undoes last frame's shake when the camera still holds exactly what was written, so a game that sets the transform only now and then does not accumulate it.
-func _apply_shake(now: float) -> void:
-	var cam: Variant = camera_fn.call() if camera_fn.is_valid() else null
-	if not (cam is Camera3D) or not (cam as Camera3D).is_inside_tree():
-		_have_result = false
-		return
-	var camera := cam as Camera3D
-	var base := camera.transform
-	if _have_result and base.is_equal_approx(_last_result):
-		base = _last_base
-	var shake: Vector3 = _aim_break.call(&"shake", now)
-	var result := base
-	if shake != Vector3.ZERO:
-		result = Transform3D(base.basis * Basis(Vector3.BACK, deg_to_rad(shake.x)), base.origin + base.basis * Vector3(0.0, shake.y, shake.z))
-	camera.transform = result
-	_last_base = base
-	_last_result = result
-	_have_result = true
+	_sim.call(&"drive", _aim_break, _now(), sampler, camera, aiming)  # perf-lint: allow dynamic_call a native class reached by name
 
 
 func _tunables() -> Variant:
