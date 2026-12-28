@@ -8,16 +8,8 @@ const CHANNEL := "game.native"
 
 ## [code][cvar, script path, static name, help][/code] per switch.
 const SWITCHES: Array[Array] = [
-	["motor_native", "res://addons/gs_player_controller/fp/motion/gs_fps_physics_body_native.gd", "native_enabled",
-		"1: the players' movement collision queries (sweep, rest contact, overlap) run in gs-sim when its library is installed (bit-identical to the script, so web and native clients still agree; cheaper); 0: in script. Without the library it is script either way"],
-	["motor_native_tick", "res://addons/gs_player_controller/fp/motion/gs_fps_motor_base.gd", "native_tick",
-		"1: a plain ground or air tick's start and end (ground check, friction, acceleration, gravity, collide-and-slide) run in gs-sim as one call each when its library has the motor tick (bit-identical to the script); 0: in script. Needs motor_native; without the library it is script either way"],
-	["motor_native_full", "res://addons/gs_player_controller/fp/motion/gs_fps_motor_base.gd", "native_full",
-		"1: with motor_native_tick, the whole tick (jumps, slides, launches, dashes, wall runs and wall jumps too) runs in gs-sim as one call when its library has it (bit-identical to the script); 0: only the start and end"],
 	["ragdoll_native", "res://addons/gs_player_char/nodes/gs_player_ragdoll.gd", "native_pose",
 		"1: a skinned ragdoll's bones follow its parts in gs-sim when its library is installed (the same bone poses as the script, to the bit; cheaper); 0: in script. Client-side looks only; without the library it is script either way"],
-	["net_pack_native", "res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd", "native_pack",
-		"1: the server packs each player's replicated flags, timers and stamina in gs-sim when its library is installed (the same integers as the script, to the bit; cheaper); 0: in script. Without the library it is script either way"],
 	["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native",
 		"1: the NPCs' crowd separation and the steer brain's gather read one grid a tick in gs-sim (GSSimCrowdGrid) when its library is installed (the same push to the bit); 0: the script grid. Takes effect at the next refill; needs gs-npc-ai API 7"],
 	["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native",

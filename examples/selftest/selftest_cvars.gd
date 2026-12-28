@@ -66,23 +66,10 @@ func _test_native_cvars() -> void:
 	for row: Array in GSGameNativeCvars.SWITCHES:
 		var owner_script := GSGameNativeCvars.script_at(String(row[1]))
 		present += 1 if owner_script != null and owner_script.get(StringName(String(row[2]))) is bool else 0
-	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["motor_native"]))
-	var has_motor := GSGameNativeCvars.script_at("res://addons/gs_player_controller/fp/motion/gs_fps_physics_body_native.gd") != null
-	_check(made.size() == present - (1 if has_motor else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
-	_check(console.find_cvar("motor_native") == null, "a skipped name is left to the caller")
-	var net := GSGameNativeCvars.script_at("res://addons/gs_player_controller/fp/net/gs_fps_net_sync.gd")
-	var cv := console.find_cvar("net_pack_native")
-	_check((net == null) == (cv == null), "net_pack_native exists exactly when gs-player-controller does")
-	# Without gs-player-controller there is nothing to flip, and each check below holds trivially.
-	var linked := net != null and cv != null
-	var was: bool = net.get(&"native_pack") if linked else true
-	_check(not linked or cv.get_string() == ("1" if was else "0"), "it starts at the addon's own default")
-	var _r := console.set_cvar("net_pack_native", "0") if linked else GSResult.success()
-	_check(not linked or net.get(&"native_pack") == false, "0 sends the addon to its script path")
-	_r = console.set_cvar("net_pack_native", "1") if linked else GSResult.success()
-	_check(not linked or net.get(&"native_pack") == true, "1 brings the fast path back")
-	if linked:
-		net.set(&"native_pack", was)
+	var made := GSGameNativeCvars.register(Callable(console, "cvar"), GSConVar.FLAG_ARCHIVE, PackedStringArray(["ragdoll_native"]))
+	var has_ragdoll := GSGameNativeCvars.script_at("res://addons/gs_player_char/nodes/gs_player_ragdoll.gd") != null
+	_check(made.size() == present - (1 if has_ragdoll else 0), "every switch whose addon is linked, less the skipped one", "%d of %d" % [made.size(), present])
+	_check(console.find_cvar("ragdoll_native") == null, "a skipped name is left to the caller")
 	var npc_ok := true
 	for pair: PackedStringArray in [PackedStringArray(["npc_native_crowd", "res://addons/gs_npc_ai/steer/gs_npc_ai_crowd.gd", "native"]),
 			PackedStringArray(["figure_native_clips", "res://addons/gs_player_char/nodes/gs_humanoid_native_clips.gd", "native"]),
