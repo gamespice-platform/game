@@ -415,6 +415,17 @@ func download_all() -> int:
 	return added
 
 
+## Whether every declared pack is mounted at its newest version, so a "Download all" has nothing to fetch: off the web one picked map
+## brings its whole pack. On web a held pack may hold only some of its maps.
+func _all_held() -> bool:
+	if GSPlatform.is_web():
+		return false
+	for pack in packs:
+		if not map_keys.has("%s@%s" % [pack, _latest.get(pack, "")]):
+			return false
+	return true
+
+
 ## The version `<id>/latest.json` names (following `moved_to` once), or "" when unknown.
 func latest_version(id: String) -> String:
 	if _latest.has(id):
@@ -591,7 +602,7 @@ func _begin() -> void:
 	if answer() == "":
 		var said := ""
 		while said == "":
-			if not await _wait_uncovered() or on_demand or _busy:
+			if not await _wait_uncovered() or on_demand or _busy or _all_held():
 				return
 			said = await _ask()
 		set_answer(said)

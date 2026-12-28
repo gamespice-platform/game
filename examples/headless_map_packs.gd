@@ -217,6 +217,13 @@ func _question(cloud: Cloud) -> void:
 	var _none: int = await host.download_all()
 	_check(cloud.bar_up == [false], "maps that are all here show none: %s" % str(cloud.bar_up))
 	host.free()
+	host = GSGameMapPacks.install(self, gate)
+	host.latest_fn = func(_id: String) -> String: return "1.0.0"
+	host.set_answer("")
+	await _frames(GSGameMapPacks.ASK_AFTER_FRAMES * 3)
+	_check(host.settled and host._all_held() and not host.asking, "and nobody is asked to download what is all here")
+	host.set_answer(GSGameMapPacks.ANSWER_YES)
+	host.free()
 	bar.free()
 	gate.free()
 
