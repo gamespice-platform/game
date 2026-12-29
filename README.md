@@ -4,6 +4,14 @@ The shared wiring for a multiplayer Godot 4 game. Every server game in the famil
 
 > This is a [GameSpice](https://gamespice.net) addon (MIT, built with Claude Code) and it ships a headless suite, `examples/game_selftest.tscn`. Every game in [Zee's Games](https://zeesgames.com) starts from it. Those games run on live servers, so the code here gets real use.
 
+## In game
+
+The client platform layer in a game. The menu screens come from [GameSpice Menu](https://github.com/gamespice-platform/menu), wired up by this addon.
+
+| ![start menu](https://raw.githubusercontent.com/zees-games/game-fatal-contact/main/docs/screenshots/start_menu.jpg) | ![in-game menu, shown with sample servers](https://raw.githubusercontent.com/zees-games/game-fatal-contact/main/docs/screenshots/server_browser.jpg) |
+| --- | --- |
+| Fatal Contact: start menu | Fatal Contact: in-game menu, shown with sample servers |
+
 ## Install / Getting started
 
 Copy `addons/gs_game/` into your project with [GameSpice Core](https://github.com/gamespice-platform/core), [GameSpice Server](https://github.com/gamespice-platform/server) and [GameSpice Net](https://github.com/gamespice-platform/net) (all three are required), and enable gs-game under **Project > Project Settings > Plugins**. [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap) does this for a whole project.
