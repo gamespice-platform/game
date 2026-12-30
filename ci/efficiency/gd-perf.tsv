@@ -93,6 +93,7 @@ addons/gs_game/runtime/gs_game_screen_fit.gd::fit_buttons::dynamic_call	1
 addons/gs_game/runtime/gs_game_screen_fit.gd::fit_buttons::untyped_array	1
 addons/gs_game/runtime/gs_game_screen_fit.gd::plan_for::alloc	2
 addons/gs_game/runtime/gs_game_screen_fit.gd::plan_for::untyped_array	1
+addons/gs_game/runtime/gs_game_screen_fit.gd::safe_insets::untyped_array	1
 addons/gs_game/runtime/gs_game_slide_sounds.gd::<members>::untyped_array	3
 addons/gs_game/runtime/gs_game_slide_sounds.gd::_sliding::dynamic_call	2
 addons/gs_game/runtime/gs_game_slide_sounds.gd::_start_surf::dynamic_call	1

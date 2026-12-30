@@ -448,6 +448,7 @@ func _physics_process(delta: float) -> void:
 
 
 ## Called when the server's worker settings changed, never per tick.
+# hot-script: rules when a server setting changed, never per tick
 func _follow_server_threads() -> void:
 	GSGameNetcode.follow_server_threads(net.config, server.config)
 

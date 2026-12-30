@@ -247,15 +247,16 @@ func _process(_delta: float) -> void:
 
 
 ## Called after a controller entered or left the tree, never every frame.
+# hot-script: rules when a controller came or went, never per frame
 func _keep_followed() -> void:
 	_followed_dirty = false
 	_kept_slide = slide
 	_kept_surf = surf
 	var followed := bodies()
 	_bind_states(followed)
-	slide.call(&"keep", followed, _sliding)
+	slide.call(&"keep", followed, _sliding)  # perf-lint: allow dynamic_call when a controller came or went
 	if surf != null:
-		surf.call(&"keep_surfers", followed)
+		surf.call(&"keep_surfers", followed)  # perf-lint: allow dynamic_call when a controller came or went
 
 
 ## [member link_fn] answered another link.

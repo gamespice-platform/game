@@ -660,6 +660,7 @@ func _process(_delta: float) -> void:
 
 
 ## The leave-site prompt should now be armed ([param want]) or not.
+# hot-script: rules when the leave prompt flips, never per frame
 func _guard_changed(want: bool) -> void:
 	GSGamePageGuard.changed(self, want)
 

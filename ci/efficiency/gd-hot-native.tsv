@@ -126,16 +126,7 @@ addons/gs_game/qa/gs_load_probe.gd::_shot_path::hot_gdscript	1
 addons/gs_game/qa/gs_load_probe.gd::_shot_wanted::hot_gdscript	1
 addons/gs_game/runtime/gs_game_avatar_action_client.gd::_ask::hot_gdscript	6
 addons/gs_game/runtime/gs_game_avatar_action_client.gd::_fetch_clip::hot_gdscript	24
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::_learn::hot_gdscript	31
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::_live_net::hot_gdscript	6
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::_play::hot_gdscript	28
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::_play_waiting::hot_gdscript	10
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::_set_actions::hot_gdscript	10
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::apply_to_input::hot_gdscript	5
 addons/gs_game/runtime/gs_game_avatar_action_client.gd::entry_of::hot_gdscript	4
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::fetch_clip::hot_gdscript	9
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::wear::hot_gdscript	31
-addons/gs_game/runtime/gs_game_avatar_action_client.gd::wear_model::hot_gdscript	4
 addons/gs_game/runtime/gs_game_chat_client.gd::is_typing::hot_gdscript	1
 addons/gs_game/runtime/gs_game_client.gd::_connect_menu_state::hot_gdscript	1
 addons/gs_game/runtime/gs_game_client.gd::_ensure_scoreboard_action::hot_gdscript	1

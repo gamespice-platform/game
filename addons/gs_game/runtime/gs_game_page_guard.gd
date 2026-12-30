@@ -30,6 +30,7 @@ static func install(c: Node) -> void:
 
 
 ## Arms the prompt while online with a live link, or offline (a solo round lost to Ctrl+W is lost all the same).
+# hot-script: rules when the leave prompt flips, never per frame
 static func changed(c: Node, want: bool) -> void:
 	c._guard_armed = want
 	run(c, ARM if want else DISARM)

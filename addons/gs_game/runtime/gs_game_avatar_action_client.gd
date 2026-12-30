@@ -166,6 +166,7 @@ func _exit_tree() -> void:
 
 ## [member net], or null offline and once its owner has freed it: this never owns the manager, and
 ## may be handed one by [method GSGameAvatarActionMessage.register] that another client's teardown frees.
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func _live_net() -> GSNetManager:
 	if is_instance_valid(net):
 		return net
@@ -250,6 +251,7 @@ func _on_model(message: GSNetMessage) -> void:
 
 ## Draws [param peer_id]'s uploaded avatar on their figure, once per figure; a figure not drawn yet or a file
 ## still on its way is tried again later. True when there is nothing left to do.
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func wear_model(peer_id: int) -> bool:
 	if userids.has(peer_id):
 		_learn(peer_id)
@@ -260,6 +262,7 @@ func wear_model(peer_id: int) -> bool:
 ## A game's [member figure_fn] maps peer to player through its bridge (`player_for_peer` or `key_of_peer`),
 ## whose map add_player fills on the server only; a client's is filled here from [member userids].
 ## A bridge with `learn_peer(peer, userid)` does it itself (userid 0: forget).
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func _learn(peer_id: int) -> void:
 	if _live_net() == null or net.is_server or not figure_fn.is_valid():
 		return
@@ -323,6 +326,7 @@ func _on_loadout(message: GSNetMessage) -> void:
 ## Makes the local keys play what the server says is equipped, keeping the rows [member input] has
 ## for an id so their names and urls survive; otherwise a re-equip or a failed read leaves the keys
 ## different from what the server accepts.
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func apply_to_input(entries: Array) -> bool:
 	if input == null or not input.get(&"actions") is Object:
 		return false
@@ -331,6 +335,7 @@ func apply_to_input(entries: Array) -> bool:
 	return _set_actions(GSGameAvatarActionSupport.input_rows(entries, current, url_fn, _flags))
 
 
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func _set_actions(rows: Dictionary) -> bool:
 	var read: Variant = null
 	if actions_fn.is_valid():
@@ -346,6 +351,7 @@ func _set_actions(rows: Dictionary) -> bool:
 
 ## Fetches an uploaded entry's clip once, in the background. False when it is kept, on its way,
 ## or cannot be (no [member content_fn], or [member max_scenes] all in use).
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func fetch_clip(entry: Dictionary) -> bool:
 	var id := String(entry.get("id", ""))
 	if id == "" or _scenes.has(id) or _fetching.has(id) or not content_fn.is_valid():
@@ -445,6 +451,7 @@ func has_clip(id: String) -> bool:
 
 
 ## Plays what [param peer_id] waits for as far in as it would be by now; one that is over by then draws nothing.
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func _play_waiting(peer_id: int) -> void:
 	if not _waiting.has(peer_id):
 		return
@@ -458,6 +465,7 @@ func _play_waiting(peer_id: int) -> void:
 		_waiting[peer_id] = asked  # still not here: the wait counts from the first ask, or it would never end
 
 
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
 	var _w := _waiting.erase(peer_id)  # the newest action is the one to see
 	if userids.has(peer_id):
@@ -492,6 +500,7 @@ func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
 ## Hangs [param peer_id]'s wearables on their figure's skeleton once per figure; a figure not drawn
 ## yet or a library not yet read is tried again later. Items are fetched through [member content_fn].
 ## True when something is hung, or nothing is to be.
+# hot-script: rules once per action, clip or figure that appears, never per tick
 func wear(peer_id: int) -> bool:
 	var ids: PackedStringArray = worn.get(peer_id, PackedStringArray())
 	if userids.has(peer_id):
