@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Map packs
 
 Every game gets its external maps through this addon. The maps are never part of the game's import or native build (gs-bootstrap leaves map-pack links out).

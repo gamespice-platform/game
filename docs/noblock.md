@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # GSGameNoblock: teammates pass through, enemies stop, for every game
 
 gs-team's `GSTeamBlockRules` decides per pair whether two players collide; gs-player-controller's `GSPlayerBodyRules.pair_fn` is where a body asks. `GSGameNoblock` is the wiring between them that every game would otherwise repeat. gs-team is loaded by path and named nowhere, so a build without it runs with players blocking each other and one WARN line.

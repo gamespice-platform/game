@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Visual judge rubric
 
 A fresh judge reads this before it looks at any frame. It answers one question: **would this ship in a modern FPS (CS:S, CS2, Valorant, Apex) without a player noticing something wrong?** The default answer is **no**. `production_ready: true` must be earned by the frames. A metric PASS, an author's note or "it is better than before" earns nothing.

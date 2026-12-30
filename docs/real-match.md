@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Real match
 
 The shipped client playing a real map with bots, captured for the fresh visual judge ([visual-qa](visual-qa.md), [rubric](visual-judge-rubric.md)). One implementation for every game: `GSGameRealMatch` (`qa/gs_game_real_match.gd`, a `SceneTree`) and `tools/gs_game_real_match.sh`. Tool-only: no API level.

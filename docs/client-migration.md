@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Moving a game client onto `GSGameClient`
 
 `GSGameClient` (GameSpice Game API level 8) is the platform layer a client root adds: the loading cover, the settings and Escape menu, the console, the HUD's theme, Tab, M, the pointer, the input block and the browser's filesystem flush. Why it is a child node and not a base class is in [design.md](design.md#gsgameclient-the-platform-layer-every-client-wires). GameSpice Game Template (`game/tpl_client.gd`) and mg-look-at-me (`game/lm_client.gd`) are the two converted clients to copy from.

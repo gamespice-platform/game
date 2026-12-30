@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Asset audit
 
 `tools/rsi_asset_audit.py` audits every 3D asset (GLB/glTF) of the sources registered in Nightly Assets: weapons, props, avatars, pickups, grenades, vehicles, viewmodel arms, buildings, anything else. It has no built-in pack, game or budget list; all of that comes from Nightly's database.

@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Performance adoption across Zee's Games
 
 Which of Fatal Contact's performance techniques each game uses, where each technique lives, and what is left. FC (game-fatal-contact) is the reference. Survey of every repository's origin/main on 2026-11-29, after the perf-adoption landing (gs-sim pin, gs-ci tag, check-gd-perf, perf.sh); pins, runtime switches and shader warm updated 2026-11-30. game-g2gfast is a second checkout of game-airdrift, mg-deathrun of game-deathrun and mg-prop-hunt of game-prop-hunt, so each is one row.

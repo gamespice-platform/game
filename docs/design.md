@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Design
 
 Why `GSGameModule`, `GSGameNetcode` and `GSGameRoster` are shaped this way. `GSGameServices` and the hooks are [services.md](services.md); the bugs are [history.md](history.md).

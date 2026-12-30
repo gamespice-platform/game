@@ -141,6 +141,33 @@ These games ship a copy of it:
 
 The whole collection is at [zeesgames.com](https://zeesgames.com).
 
+## Documentation
+
+- [`docs/api-levels.md`](docs/api-levels.md): What each GSGameApi.LEVEL added.
+- [`docs/avatar-actions.md`](docs/avatar-actions.md): Emotes, poses and gestures: the server checks a request and tells everybody, and each client plays the clip on that player's figure.
+- [`docs/client-migration.md`](docs/client-migration.md): GSGameClient (GameSpice Game API level 8) is the platform layer a client root adds: the loading cover, the settings and Escape menu, the console,...
+- [`docs/config-binder.md`](docs/config-binder.md): A game's GSConfig subclass holds 40 to 177 tunables that only env, argv and a JSON file reached.
+- [`docs/design.md`](docs/design.md): Why GSGameModule, GSGameNetcode and GSGameRoster are shaped this way.
+- [`docs/history.md`](docs/history.md): Bugs worth recognising if they come back.
+- [`docs/map-config.md`](docs/map-config.md): Every game gets gs-map's per-map settings (GSMapConfig, gs-map's docs/map-config.md: files, wildcards, precedence, the whitelist) from gs-game.
+- [`docs/map-edit.md`](docs/map-edit.md): The runtime edit layer (props, spawns, zones, points over the base map, synced to clients) is map-layer.md.
+- [`docs/map-layer.md`](docs/map-layer.md): One file per map that loads over the base map at runtime: player and weapon spawns, zones, control points, regen volumes, entities, props placed...
+- [`docs/map-packs.md`](docs/map-packs.md): Every game gets its external maps through this addon.
+- [`docs/map-roam.md`](docs/map-roam.md): A walk through a whole map the way a player could, captured for the fresh judge (visual-qa) plus a programmatic material sweep that needs no judge.
+- [`docs/noblock.md`](docs/noblock.md): gs-team's GSTeamBlockRules decides per pair whether two players collide; gs-player-controller's GSPlayerBodyRules.pair_fn is where a body asks.
+- [`docs/perf-adoption.md`](docs/perf-adoption.md): Which of Fatal Contact's performance techniques each game uses, where each technique lives, and what is left.
+- [`docs/qa.md`](docs/qa.md): Five tools that every game wants and that were one game's copy until 2026-10-25.
+- [`docs/real-match.md`](docs/real-match.md): The shipped client playing a real map with bots, captured for the fresh visual judge (visual-qa, rubric).
+- [`docs/rsi-asset-audit.md`](docs/rsi-asset-audit.md): tools/rsi_asset_audit.py audits every 3D asset (GLB/glTF) of the sources registered in Nightly Assets: weapons, props, avatars, pickups, grenades,...
+- [`docs/services.md`](docs/services.md): The second extraction: five services layers of 557 to 718 lines, differing in their channels, their rules and a voice range.
+- [`docs/touch-controls.md`](docs/touch-controls.md): A phone game needs on-screen buttons for what the keyboard and mouse give a desktop player; the look and move halves of the screen are not buttons.
+- [`docs/touch-layout.md`](docs/touch-layout.md): GSGameTouchLayout (addons/gs_game/runtime/gs_game_touch_layout.gd) is the one place a touch button's id, place and size are decided.
+- [`docs/visual-judge-brief.md`](docs/visual-judge-brief.md): The one brief every agent that touches a model, animation, texture, grip, muzzle, effect, avatar, NPC, weapon or map look is pointed to (nightly...
+- [`docs/visual-judge-rubric.md`](docs/visual-judge-rubric.md): A fresh judge reads this before it looks at any frame.
+- [`docs/visual-qa-root-cause.md`](docs/visual-qa-root-cause.md): The FC battle_rifle reload on review game-fatal-contact-anim-2026-11-19 was posted with blown-out frames, a magazine larger than the receiver and...
+- [`docs/visual-qa.md`](docs/visual-qa.md): The family's loop for weapons, avatars and NPCs: one test scene per item, a first-person camera and two outside cameras (a teammate behind-right,...
+- [`docs/workbench.md`](docs/workbench.md): GSGameWorkbench (runtime/gs_game_workbench.gd) mounts GameSpice Workbench's in-game window and, when asked, its loopback HTTP page.
+
 ## Status
 
 GameSpice is still a big work in progress and in active development. A lot of it works, but it is not ready yet.

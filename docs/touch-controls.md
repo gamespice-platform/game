@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Touch controls
 
 A phone game needs on-screen buttons for what the keyboard and mouse give a desktop player; the look and move halves of the screen are not buttons. Two classes do the work: `GSTouchButtons` (a full-rect Control that draws circular buttons from a layout and emits `button_down(id)` and `button_up(id)`) and `GSFpsTouchSampler` (the left half of the screen moves, the right half looks, jump and crouch are held through its `hold(bit, down)`). The game supplies only the layout and the routing.

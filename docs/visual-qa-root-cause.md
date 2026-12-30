@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Why the visual QA loop passed bad frames (2026-11-19)
 
 The FC battle_rifle reload on review `game-fatal-contact-anim-2026-11-19` was posted with blown-out frames, a magazine larger than the receiver and the support hand off the gun, and nobody flagged it. This doc records what was verified. The fix is the judge loop in [visual-judge-rubric.md](visual-judge-rubric.md) and `addons/gs_game/tools/gs_game_visual_judge.sh`.

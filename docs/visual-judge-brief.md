@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Visual judge brief
 
 The one brief every agent that touches a model, animation, texture, grip, muzzle, effect, avatar, NPC, weapon or map look is pointed to (nightly prompt, polish briefs, CLAUDE.md files). Link it; do not paraphrase it. `gs_game_visual_judge.sh` sends the judge its prompt itself, so the judge never shares the author's context. Rubric: [visual-judge-rubric.md](visual-judge-rubric.md). Loop details: [visual-qa.md](visual-qa.md#the-judge-loop).

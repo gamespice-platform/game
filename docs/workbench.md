@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Hosting GameSpice Workbench in a game
 
 `GSGameWorkbench` (`runtime/gs_game_workbench.gd`) mounts GameSpice Workbench's in-game window and, when asked, its loopback HTTP page. GameSpice Workbench, GameSpice Menu and GameSpice UI are reached by path: a build without them logs one line and has no workbench.

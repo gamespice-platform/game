@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # GSGameServices, and the hooks
 
 The second extraction: five services layers of 557 to 718 lines, differing in their channels, their rules and a voice range. The relay was identical in all five, comments included; so were the admission check, the peer fan-out, the punishment subject, and the ORDER, which is the part with a bug behind it.

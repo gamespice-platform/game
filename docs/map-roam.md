@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Map roam
 
 A walk through a whole map the way a player could, captured for the fresh judge ([visual-qa](visual-qa.md)) plus a programmatic material sweep that needs no judge. One implementation for every game: `GSGameMapRoam` (`qa/gs_game_map_roam.gd`, a `SceneTree`) and `tools/gs_game_map_roam.sh`. Tool-only: no API level. Its sibling for the shipped client playing a map is [real-match](real-match.md).

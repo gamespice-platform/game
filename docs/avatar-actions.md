@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Avatar actions
 
 Emotes, poses and gestures: the server checks a request and tells everybody, and each client plays the clip on that player's figure.

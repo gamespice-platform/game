@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # QA tools shared by every game
 
 Five tools that every game wants and that were one game's copy until 2026-10-25. Each is a script in `tools/` that a game's own `tools/<name>.sh` reaches with `cd "$(dirname "$0")/.." && exec ../gs-game/tools/<name>.sh "$@"`, and the game-specific part is a small file. Nothing here is delivered in a pack, so none of it bumps the API level.

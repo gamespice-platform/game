@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # GSGameConfigBinder: a game's `*Config` as an operator surface
 
 A game's `GSConfig` subclass holds 40 to 177 tunables that only env, argv and a JSON file reached. The binder makes every exported field (bool, int, float, String, PackedStringArray) reachable like a cvar and like a profile, with no per-field code.

@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Visual QA: does it look like a real game?
 
 The family's loop for weapons, avatars and NPCs: one test scene per item, a first-person camera and two outside cameras (a teammate behind-right, an opponent in front), every frame captured at 60 fps, contact sheets, a clip per animation that plays every frame in the nightly viewer, a numeric pre-filter per clip, and a fresh judge (below) whose verdict is the only thing that says a clip is done. Findings go to nightly notes and items; re-capture until the judge says production_ready. FC (Fatal Contact) ran the pilot (game-fatal-contact `docs/anim-review.md`) and now runs on this harness.

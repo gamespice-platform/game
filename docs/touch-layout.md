@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Touch layout: GSGameTouchLayout
 
 `GSGameTouchLayout` (`addons/gs_game/runtime/gs_game_touch_layout.gd`) is the one place a touch button's id, place and size are decided. Eleven touch branches had each written their own: jump in five places at four radii, fire called `fire`, `attack` and `swing`, crouch called `crouch`, `duck` and `gs_fps_crouch`, the layout in a `*_touch.gd` static, a client const or a `GSTouchButtons` subclass, and three near-copies differing in one offset. It is data only: it never names gs-ui's `GSTouchButtons`, and it sizes through `GSGameClient.fit_touch_buttons` (`GSGameScreenFit`), so it is a layer under the routing proposal (`GSTouchControls`), not a replacement for it.

@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Map layers
 
 One file per map that loads over the base map at runtime: player and weapon spawns, zones, control points, regen volumes, entities, props placed from installed assets, and edits to the map's own items. Nothing is republished: the server keeps `user://map_layers/<map>.json`, and clients get it on joining and on every change.
@@ -44,7 +46,7 @@ Points, volumes and entities are read when the map is built, so an edit to them 
 
 Any prop can be static or physics, with kind, material, mass, health and an optional explosion (`core/gs_game_map_phys.gd`). A placed prop keeps it in its own `phys`; a change to a converted map's own prop is a `map_props` item, `prop-<index>`, whose `phys` is an object or `false` (static). Both sync, save, load and undo like any other edit, and the world editor exports the second as `props` operations, which the converter keeps over a regen.
 
-A game spawns them with [GameSpice Props](../../../gs-props/docs/phys-props.md)' `GSPropPhysField` and three calls:
+A game spawns them with [GameSpice Props](../../gs-props/docs/phys-props.md)' `GSPropPhysField` and three calls:
 
 1. `var rows := GSGameMapLayers.phys_rows(doc_rows, map_id, solids, authoritative)`: the document's `phys_props` with the edits on them. `solids` is the document's static boxes `[x,y,z,sx,sy,sz,yaw]`, which `drop` counts; use the returned rows everywhere the game reads `phys_props`, its static collision included. An untouched map gets `doc_rows` itself. A server process without a layer node reads the saved file.
 2. `GSGameMapLayers.carry_phys(field, rows, map_id, authoritative)` after `field.build(...)`: placed props move with their bodies. They come back as static props when the field leaves the tree.

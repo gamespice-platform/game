@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Per-map settings in a game
 
 Every game gets gs-map's per-map settings (`GSMapConfig`, gs-map's docs/map-config.md: files, wildcards, precedence, the whitelist) from gs-game. A game declares two things, the keys a map may set and (optionally) their defaults; it copies no loading code. gs-map is found by path (`res://addons/gs_map/config/gs_map_config.gd`) and never named, so a build without it applies nothing and logs that once. It needs gs-core API level 19 (`GSAddonConfig.tier_dirs`).
