@@ -30,12 +30,7 @@ static func install(c: Node) -> void:
 
 
 ## Arms the prompt while online with a live link, or offline (a solo round lost to Ctrl+W is lost all the same).
-static func refresh(c: Node) -> void:
-	if not c._guard_installed:
-		return
-	var want: bool = c.offline or c.is_in_live_game()
-	if want == c._guard_armed:
-		return
+static func changed(c: Node, want: bool) -> void:
 	c._guard_armed = want
 	run(c, ARM if want else DISARM)
 	GSLog.debug(CHANNEL, "leave-site prompt armed" if want else "leave-site prompt disarmed")

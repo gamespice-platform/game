@@ -32,8 +32,6 @@ var wearable_row_fn: Callable = Callable()
 ## func(rows: Dictionary) -> GSResult of the input's actions; default GameSpice User Avatar's `from_backbone`, by path.
 var actions_fn: Callable = Callable()
 
-## Seconds between looks at whether a figure has appeared, or been rebuilt, since its wearables were last hung.
-const WEAR_RETRY_SEC := 1.0
 ## A looping action this far in that the figure already plays was told twice (at the join and to our ask): left alone.
 const RETOLD_SEC := 1.0
 
@@ -69,6 +67,7 @@ var _waiting: Dictionary = {}
 var worn: Dictionary = {}
 var _wearers: Dictionary = {}
 var _worn_on: Dictionary = {}
+## Seconds until the next look at whether a figure appeared, or was rebuilt, since its wearables were hung.
 var _wear_wait := 0.0
 ## Which peer wears which uploaded avatar model.
 var models := Models.new()
@@ -82,6 +81,7 @@ var _account: Object = null
 var _server_fn: Callable = Callable()
 ## Uploaded actions from the last own read, by id: what plays locally on a server that relays no loadout.
 var _own: Dictionary = {}
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "avatar actions are not asked for and a late figure stays unworn")
 
 
 ## [param p_net] is null offline: the action plays locally and goes nowhere.
@@ -175,26 +175,20 @@ func _live_net() -> GSNetManager:
 	return null
 
 
+# native-twin: GSSimGameFrame.actions
 func _process(delta: float) -> void:
-	if _ask_tries > 0 and _live_net() != null and net.messages.is_sealed():
-		_ask_wait -= delta
-		if _ask_wait <= 0.0:
-			_ask()
-	if input != null and blocked_fn.is_valid():
-		# Written when it changes: a property set by name every frame for a flag that flips a few times a match.
-		var enabled := 0 if bool(blocked_fn.call()) else 1
-		if enabled != _told_enabled:
-			_told_enabled = enabled
-			input.set(&"enabled", enabled == 1)  # perf-lint: allow dynamic_call the input is duck-typed; only on a change
-	_wear_wait -= delta
-	if _wear_wait <= 0.0 and not (worn.is_empty() and models.ids.is_empty() and _waiting.is_empty()):
-		_wear_wait = WEAR_RETRY_SEC
-		for peer: int in models.ids.keys():
-			var _m := wear_model(peer)
-		for peer: int in worn:
-			var _w := wear(peer)
-		for peer: int in _waiting.keys():
-			_play_waiting(peer)
+	if _frame != null:
+		_frame.actions(self, delta)
+
+
+## Called once a second while anything is worn or waited for.
+func _wear_again() -> void:
+	for peer: int in models.ids.keys():
+		var _m := wear_model(peer)
+	for peer: int in worn:
+		var _w := wear(peer)
+	for peer: int in _waiting.keys():
+		_play_waiting(peer)
 
 
 ## Asks the server for every loadout: the ones told at the join reached no handler if this attached late.

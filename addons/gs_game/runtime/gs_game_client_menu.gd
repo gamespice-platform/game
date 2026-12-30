@@ -112,39 +112,6 @@ static func unwire(c: Node) -> void:
 	c._menu_open = false
 
 
-static func is_open(c: Node) -> bool:
-	var settings: Node = c.settings
-	var menu: Object = c.menu
-	if settings != null and is_instance_valid(settings):
-		if c._settings_probe_of != settings:
-			c._settings_probe_of = settings
-			c._settings_probe = Callable(settings, &"is_open") if settings.has_method(&"is_open") else Callable()
-		if c._settings_probe.is_valid():
-			if bool(c._settings_probe.call()):
-				return true
-			var own: Object = c._settings_menu()
-			if menu != null and menu != own and is_instance_valid(menu):
-				return _menu_answer(c, menu, false)
-			return false
-	# A menu adopted without settings: its own answer, else what its signal last said.
-	if settings == null and menu != null and is_instance_valid(menu):
-		return _menu_answer(c, menu, c._menu_open)
-	return c._menu_open
-
-
-static func _menu_answer(c: Node, menu: Object, fallback: bool) -> bool:
-	if c._menu_probe_of != menu:
-		c._menu_probe_of = menu
-		c._menu_probe = Callable()
-		for method: StringName in [&"any_open", &"is_open"]:
-			if menu.has_method(method):
-				c._menu_probe = Callable(menu, method)
-				break
-	if c._menu_probe.is_valid():
-		return bool(c._menu_probe.call())
-	return fallback
-
-
 static func ensure_scoreboard_action(c: Node) -> void:
 	var action: StringName = c.scoreboard_action
 	if action != c.SCOREBOARD_ACTION or InputMap.has_action(action):

@@ -24,6 +24,7 @@ var crosshair_cvars: RefCounted = null
 
 
 var _tunables: Array = []
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the crosshair does not open with the spread")
 
 
 ## [param with_sprint] false for a game with no sprint (its dash, say), so no sv_sprint* cvars appear.
@@ -119,12 +120,7 @@ func bind_console(console: Object, crosshair: Control = null) -> bool:
 
 
 ## Opens [param crosshair] to the cone of [param arsenal]'s weapon; no-op when the rules are off.
+# native-twin: GSSimGameFrame.crosshair
 func drive(crosshair: Control, arsenal: Object, fov: float = 75.0) -> void:
-	if crosshair == null or arsenal == null or spread == null or not bool(spread.get(&"enabled")):
-		return
-	if not crosshair.has_method(&"set_spread"):
-		return
-	crosshair.set(&"fov_degrees", clampf(fov, 10.0, 170.0))
-	if arsenal.has_method(&"crosshair_scale"):
-		crosshair.set(&"gap_scale", clampf(float(arsenal.call(&"crosshair_scale")), 0.1, 4.0))
-	crosshair.call(&"set_spread", float(arsenal.call(&"spread_now")))
+	if _frame != null:
+		_frame.crosshair(self, crosshair, arsenal, fov)

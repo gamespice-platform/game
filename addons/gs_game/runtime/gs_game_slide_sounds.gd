@@ -38,6 +38,7 @@ var _watch: Object = null
 var _controllers: Dictionary[int, WeakRef] = {}
 var _bound_link: Object = null
 var _bound_settings: Object = null
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "slides make no sound")
 
 
 ## The server cvar's name, value, description and flags, for the module that binds it.
@@ -239,14 +240,14 @@ func _bind_states(followed: Array[Node3D]) -> void:
 	_states = states
 
 
+# native-twin: GSSimGameFrame.slides
 func _process(_delta: float) -> void:
-	if slide == null:
-		return
-	_bind()
-	slide.set(&"enabled", enabled)
-	# The followed set only changes when a controller enters or leaves the tree: walk and keep then, not every frame.
-	if not _followed_dirty and slide == _kept_slide and surf == _kept_surf:
-		return
+	if _frame != null:
+		_frame.slides(self)
+
+
+## Called after a controller entered or left the tree, never every frame.
+func _keep_followed() -> void:
 	_followed_dirty = false
 	_kept_slide = slide
 	_kept_surf = surf
@@ -257,29 +258,30 @@ func _process(_delta: float) -> void:
 		surf.call(&"keep_surfers", followed)
 
 
-func _bind() -> void:
-	var l: Object = link_fn.call() if link_fn.is_valid() else null
-	if l != _bound_link and l != null and is_instance_valid(l):
-		_bound_link = l
-		if l.has_method(&"replicated_cvar") and l.has_signal(&"replicated_cvar_changed"):
-			var held := String(l.call(&"replicated_cvar", CVAR, ""))
-			if held != "":
-				enabled = held != "0"
-			if surf_rules != null:
-				for spec: Dictionary in _surf_specs:
-					var v := String(l.call(&"replicated_cvar", String(spec["name"]), ""))
-					if v != "":
-						surf_rules.call(&"apply_cvar", String(spec["name"]), v)
-			if not l.is_connected(&"replicated_cvar_changed", _on_cvar):
-				l.connect(&"replicated_cvar_changed", _on_cvar)
-	var s: Object = settings_fn.call() if settings_fn.is_valid() else null
-	if s != _bound_settings and s != null and is_instance_valid(s):
-		_bound_settings = s
-		if s.has_signal(&"changed"):
-			if not s.is_connected(&"changed", _on_setting):
-				s.connect(&"changed", _on_setting)
-		if s.has_method(&"get_float"):
-			slide.set(&"volume", float(s.call(&"get_float", SETTING, 1.0)))
+## [member link_fn] answered another link.
+func _bind_link(l: Object) -> void:
+	_bound_link = l
+	if l.has_method(&"replicated_cvar") and l.has_signal(&"replicated_cvar_changed"):
+		var held := String(l.call(&"replicated_cvar", CVAR, ""))
+		if held != "":
+			enabled = held != "0"
+		if surf_rules != null:
+			for spec: Dictionary in _surf_specs:
+				var v := String(l.call(&"replicated_cvar", String(spec["name"]), ""))
+				if v != "":
+					surf_rules.call(&"apply_cvar", String(spec["name"]), v)
+		if not l.is_connected(&"replicated_cvar_changed", _on_cvar):
+			l.connect(&"replicated_cvar_changed", _on_cvar)
+
+
+## [member settings_fn] answered another settings node.
+func _bind_settings(s: Object) -> void:
+	_bound_settings = s
+	if s.has_signal(&"changed"):
+		if not s.is_connected(&"changed", _on_setting):
+			s.connect(&"changed", _on_setting)
+	if s.has_method(&"get_float"):
+		slide.set(&"volume", float(s.call(&"get_float", SETTING, 1.0)))
 
 
 func _on_cvar(cvar_name: String, value: String) -> void:

@@ -105,3 +105,4 @@ What each `GSGameApi.LEVEL` added. The bump rule is on `GSAddonApi`.
 - 102: `GSGameSimHost` and `GSGameSimServer` (`net/`): a solo game's server tick in its own process, on by default for the launched game; a fallback to the main thread logs why.
 - 103: `GSGameWorkbenchRemote.nav_fn` and `nav_flag`: the `nav` request, a map's `nav_*` commands run for an editor.
 - 104: physics props in the map editor ([map layers](map-layer.md#physics-props)): the layer kind `map_props`, `phys` on a placed prop, `GSGameMapLayers.phys_rows` / `carry_phys`, and the group call `map_phys_changed`.
+- 105: the module tick, client frame, screen fit, NPC dials, loadouts, talk key and slide sounds run in `GSSimGameFrame`, `GSSimScreenFit` and `GSSimNpcLodDials` (gs-sim API 329). Gone: `GSGameClientMenu.is_open`, `GSGameClientFeel.drive`, `GSGameMapThreads.follow` (the cvar signals its change).

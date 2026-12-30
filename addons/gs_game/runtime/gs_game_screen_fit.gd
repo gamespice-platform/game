@@ -35,6 +35,7 @@ var _buttons: Array[Dictionary] = []
 ## Content scale factor and DPI the buttons were last sized for.
 var _inputs: Vector2 = Vector2.ZERO
 var _safe_seen: Dictionary = {}
+var _native: RefCounted = GSNativeHooks.make(&"GSSimScreenFit", "touch buttons do not follow the screen")
 
 
 ## The canvas for a window [param window_px] real pixels on a project laid out at [param base]: the short side is [param short] units (never more than the base's), the long side follows the window, so nothing is pillarboxed.
@@ -168,13 +169,9 @@ func refit() -> bool:
 
 
 ## Refits when the content scale factor, DPI or safe area changed without the window resizing; the client calls it each frame. True when it refit.
+# native-twin: GSSimScreenFit.poll
 func poll() -> bool:
-	if window == null or not is_instance_valid(window) or plan.is_empty():
-		return false
-	if _scale_inputs() == _inputs and safe_insets() == _safe_seen:
-		return false
-	refit()
-	return true
+	return _native != null and _native.poll(self)
 
 
 ## The display's DPI, or [member dpi_override].
@@ -201,26 +198,14 @@ func fit_buttons(buttons_in: Variant, layout: Array) -> float:
 
 
 ## The display's unsafe borders (notch, rounded corners, gesture bar) in canvas units: left, top, right, bottom, all zero when the safe area is the whole screen. Only a window that fills its screen has any.
+# native-twin: GSSimScreenFit.insets
 func safe_insets() -> Dictionary:
-	var none := {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
-	if plan.is_empty() or window == null or not is_instance_valid(window):
-		return none
-	var px := size_override if size_override != Vector2.ZERO else Vector2(window.size)
-	var safe := safe_area_override
-	if safe.size == Vector2i.ZERO:
-		if size_override != Vector2.ZERO or DisplayServer.screen_get_size(window.current_screen) != window.size:
-			return none
-		safe = DisplayServer.get_display_safe_area()
-	if safe.size == Vector2i.ZERO:
-		return none
-	var factor := window.content_scale_factor if window.content_scale_factor > 0.0 else 1.0
-	var per_unit := float(plan["stretch"]) * factor
-	return {"left": maxf(0.0, safe.position.x) / per_unit, "top": maxf(0.0, safe.position.y) / per_unit,
-		"right": maxf(0.0, px.x - safe.end.x) / per_unit, "bottom": maxf(0.0, px.y - safe.end.y) / per_unit}
+	return _native.insets(self) if _native != null else {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
 
 
+# native-twin: GSSimScreenFit.inputs
 func _scale_inputs() -> Vector2:
-	return Vector2(window.content_scale_factor if window != null and is_instance_valid(window) else 1.0, dpi())
+	return _native.inputs(self) if _native != null else Vector2(1.0, dpi())
 
 
 func _refit_buttons() -> void:

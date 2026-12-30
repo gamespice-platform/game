@@ -8,8 +8,6 @@ addons/gs_game/core/gs_game_map_layer.gd::arr::unported_gdscript	1
 addons/gs_game/core/gs_game_map_layer.gd::change::unported_gdscript	9
 addons/gs_game/core/gs_game_map_layer.gd::is_empty::unported_gdscript	1
 addons/gs_game/core/gs_game_map_layer.gd::item::unported_gdscript	1
-addons/gs_game/core/gs_game_map_layer.gd::move::unported_gdscript	8
-addons/gs_game/core/gs_game_map_layer.gd::scale::unported_gdscript	6
 addons/gs_game/core/gs_game_map_layer.gd::table::unported_gdscript	1
 addons/gs_game/core/gs_game_map_layer.gd::to_dict::unported_gdscript	7
 addons/gs_game/core/gs_game_module_wiring.gd::advertise_content::unported_gdscript	7
@@ -185,7 +183,6 @@ addons/gs_game/runtime/gs_game_client_extras.gd::add_slide_sounds::unported_gdsc
 addons/gs_game/runtime/gs_game_client_extras.gd::collect_audio_scripts::unported_gdscript	3
 addons/gs_game/runtime/gs_game_client_extras.gd::watch_latency_net::unported_gdscript	5
 addons/gs_game/runtime/gs_game_client_extras.gd::wire_chat::unported_gdscript	7
-addons/gs_game/runtime/gs_game_client_life.gd::chat_typing::unported_gdscript	7
 addons/gs_game/runtime/gs_game_client_life.gd::hit_flinch::unported_gdscript	6
 addons/gs_game/runtime/gs_game_client_life.gd::run_piece::unported_gdscript	26
 addons/gs_game/runtime/gs_game_client_life.gd::stepped::unported_gdscript	16
@@ -257,11 +254,9 @@ addons/gs_game/runtime/gs_game_map_edit_spawns.gd::shown::unported_gdscript	11
 addons/gs_game/runtime/gs_game_map_edit_spawns.gd::sites::unported_gdscript	17
 addons/gs_game/runtime/gs_game_map_edit_spawns.gd::spawn_list::unported_gdscript	9
 addons/gs_game/runtime/gs_game_map_edit_world.gd::_after_edit::unported_gdscript	10
-addons/gs_game/runtime/gs_game_map_edit_world.gd::_apply::unported_gdscript	6
 addons/gs_game/runtime/gs_game_map_edit_world.gd::_refuse::unported_gdscript	2
 addons/gs_game/runtime/gs_game_map_edit_world.gd::aim::unported_gdscript	4
 addons/gs_game/runtime/gs_game_map_edit_world.gd::click::unported_gdscript	5
-addons/gs_game/runtime/gs_game_map_edit_world.gd::name_of::unported_gdscript	6
 addons/gs_game/runtime/gs_game_map_edit_world.gd::run_check::unported_gdscript	9
 addons/gs_game/runtime/gs_game_map_edit_world.gd::select::unported_gdscript	3
 addons/gs_game/runtime/gs_game_map_edit_world.gd::selected_item::unported_gdscript	3

@@ -74,15 +74,10 @@ static func attach(p_host: Node, p_console: GSConsole, p_spawner: Object, p_serv
 
 
 ## Advances the scheduler by [param delta] and, after a cvar changed, writes the dials; call once per server tick, before the NPCs are ticked (the scheduler's own frame hook would run at the engine's rate, not the server's).
+# native-twin: GSSimNpcLodDials.follow
 func follow(delta: float = 0.0) -> void:
-	if spawner == null or not is_instance_valid(spawner):
-		return
-	if server_config != null and server_config.has_method(&"npc_workers"):
-		spawner.set(&"path_workers", int(server_config.call(&"npc_workers")))
-	if _dirty:
-		_apply()
-	if delta > 0.0 and scheduler != null and _lod_on:
-		scheduler.call(&"advance", delta)
+	if _dials != null:
+		_dials.follow(self, delta)
 
 
 # native-twin: GSSimNpcLodDials.apply

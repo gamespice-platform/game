@@ -126,16 +126,6 @@ static func unwire_chat(c: Node) -> void:
 			c.chat.disconnect(signal_name, c._refresh_blocked)
 
 
-static func chat_typing(chat: Node) -> bool:
-	if chat == null or not is_instance_valid(chat):
-		return false
-	if chat.has_method(&"is_typing"):
-		return bool(chat.call(&"is_typing"))
-	if chat.has_method(&"is_open"):
-		return bool(chat.call(&"is_open"))
-	return false
-
-
 static func touch_board(c: Node, down: bool) -> void:
 	var board_node: Object = c.board
 	if board_node == null or not is_instance_valid(board_node):

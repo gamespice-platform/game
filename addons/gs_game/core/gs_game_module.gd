@@ -91,6 +91,7 @@ var map_scripts: GSGameMapScripts = null
 
 ## The map [method report_map] last reported; a different one re-marks every seat loading.
 var _reported_map := ""
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the game module does not tick")
 
 ## Whether this module put its handler on the server's envelope, and the game's property.
 var _handles_cover := false
@@ -240,6 +241,7 @@ func _module_load() -> GSResult:
 				_game_missing_hint()
 			)
 
+	GSGameNetcode.follow_map_threads(console)
 	var config := _net_config()
 
 	if config != null:
@@ -253,7 +255,6 @@ func _module_load() -> GSResult:
 		_wiring().adapt_snapshot_rate(self, config)
 
 		GSGameNetcode.follow_server_threads(config, server.config if server != null else null)
-		GSGameNetcode.follow_map_threads(console)
 
 		var built := GSGameNetcode.build(
 			self, server, game, config, _make_bridge()
@@ -440,31 +441,15 @@ func _on_client_spawn(event: GSEvent) -> void:
 
 
 ## One authoritative tick.
+# native-twin: GSSimGameFrame.module
 func _physics_process(delta: float) -> void:
-	if not loaded or Engine.is_editor_hint():
-		return
+	if _frame != null:
+		_frame.module(self, delta)
 
-		# Before the tick gate: a timeout is wall-clock.
-	if roster != null:
-		roster.poll_loading()
 
-	if not _can_tick():
-		return
-
-	tick += 1
-
-	# The cvars are live; the game's own net config is left alone.
-	GSGameNetcode.follow_map_threads(console)
-	if net != null and server != null and net.config != null:
-		GSGameNetcode.follow_server_threads(net.config, server.config)
-
-	if npc_lod != null:
-		npc_lod.follow(delta)
-
-	if bridge != null and bridge.has_method("server_tick"):
-		bridge.call("server_tick", tick)
-
-	_game_tick(tick, delta)
+## Called when the server's worker settings changed, never per tick.
+func _follow_server_threads() -> void:
+	GSGameNetcode.follow_server_threads(net.config, server.config)
 
 
 ## Whether this frame may tick at all, asked before the counter moves. A game whose world can vanish under a loaded module answers false instead of overriding `_physics_process`.

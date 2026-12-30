@@ -121,6 +121,7 @@ var self_mute_enabled: bool = true
 var self_mute: Object = null
 
 var _talking: bool = false
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the talk key does nothing")
 
 
 func _ready() -> void:
@@ -393,15 +394,14 @@ func is_talking() -> bool:
 ## Push to talk. Held, never toggled.
 ##
 ## Polled, not evented: a frame is not a tick, and what matters is whether the key is down now.
+# native-twin: GSSimGameFrame.talk
 func _process(_delta: float) -> void:
-	if voice == null or talk_key == KEY_NONE:
-		return
+	if _frame != null:
+		_frame.talk(self)
 
-	var wanted := _talk_held() and not is_typing()
 
-	if wanted == _talking:
-		return
-
+## The talk key went down or up ([param wanted]).
+func _talk(wanted: bool) -> void:
 	_talking = wanted
 
 	if not voice.has_method(&"update_talk"):
@@ -415,12 +415,6 @@ func _process(_delta: float) -> void:
 		# Not fatal, and said once a press. A machine with no microphone is a legitimate
 		# client and the player can still hear and read everything.
 		GSLog.info(CHANNEL, "no microphone on this machine", {"why": started.error.message})
-
-
-func _talk_held() -> bool:
-	if InputMap.has_action(TALK_ACTION):
-		return Input.is_action_pressed(TALK_ACTION)
-	return Input.is_physical_key_pressed(talk_key)
 
 
 ## Creates the talk action on [member talk_key] if nothing has: a key table that binds it

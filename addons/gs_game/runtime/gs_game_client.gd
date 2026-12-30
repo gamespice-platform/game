@@ -287,13 +287,10 @@ var _prepared_boards: Array[int] = []
 var _wired_menu: Object = null
 var _wired_signal: StringName = &""
 var _blocked: bool = false
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the client does not drive its crosshair, input blocking or leave prompt")
 var _menu_open: bool = false
-var _settings_probe_of: Object = null  # is_open probes, resolved once per instance
-var _settings_probe: Callable = Callable()
 ## The map packs this game downloads itself (no shell), or null. See [GSGameMapPacks].
 var map_packs: GSGameMapPacks = null
-var _menu_probe_of: Object = null
-var _menu_probe: Callable = Callable()
 
 ## Test seam: when valid, the page-guard commands ("install", "arm", "disarm") go here and the client acts as if on the web.
 var web_guard_fn: Callable = Callable()
@@ -656,15 +653,15 @@ func _pointer_wanted() -> bool:
 	return not pointer_fn.is_valid() or bool(pointer_fn.call())
 
 
+# native-twin: GSSimGameFrame.client
 func _process(_delta: float) -> void:
-	if screen_fit != null:
-		screen_fit.poll()
-	GSGameClientFeel.drive(self)
-	if _hit_flinch != null:
-		_hit_flinch.drive()
-	# Polled as well as signalled: busy_fn is the game's and says nothing when it changes.
-	_refresh_blocked()
-	GSGamePageGuard.refresh(self)
+	if _frame != null:
+		_frame.client(self)
+
+
+## The leave-site prompt should now be armed ([param want]) or not.
+func _guard_changed(want: bool) -> void:
+	GSGamePageGuard.changed(self, want)
 
 
 ## Opts this client into [GSGameCombatFeel]: follows the server's sv_spread_* / sv_recoil_* values, adds cl_crosshair_* to the console once it exists, and opens [param crosshair] with the cone of the arsenal [param arsenal_fn] returns each frame. Call after [method setup]; [param link] defaults to this client's.
@@ -685,10 +682,9 @@ func note_hit(amount: float = 0.0, weapon_scale: float = 1.0) -> void:
 
 
 ## True while this client is online with the link connected; the main menu, a normal leave and a dropped link are false.
+# native-twin: GSSimGameFrame.live
 func is_in_live_game() -> bool:
-	if offline or link == null or not is_instance_valid(link):
-		return false
-	return link.has_method(&"is_connected_to_server") and bool(link.call(&"is_connected_to_server"))
+	return _frame != null and _frame.live(self)
 
 
 ## Drops the leave-site prompt now, for code that deliberately navigates the page. The next frame re-arms it if the link is live, so call it in the same frame.
@@ -701,16 +697,16 @@ func refresh_blocked() -> void:
 	_refresh_blocked()
 
 
+# native-twin: GSSimGameFrame.refresh
 func _refresh_blocked(_unused: Variant = null) -> void:
-	var now := is_input_blocked()
-	if now != _blocked:
-		_blocked = now
-		input_blocked_changed.emit(now)
+	if _frame != null:
+		_frame.refresh(self)
 
 
 ## True while the player's input should be off: covered, a menu open, typing, or busy.
+# native-twin: GSSimGameFrame.blocked
 func is_input_blocked() -> bool:
-	return not is_shown() or is_menu_open() or _chat_typing() or _busy()
+	return _frame != null and _frame.blocked(self)
 
 
 ## Follows the server's `mp_teamblock` family so this client predicts against the same pairs: the game's `block_rules` feeds `body_rules.pair_fn`. Call after [method setup]; fails when GameSpice Team is absent or the link cannot replicate cvars.
@@ -749,16 +745,19 @@ func is_shown() -> bool:
 
 
 ## True while the Escape menu, one of its screens or the console is open.
+# native-twin: GSSimGameFrame.menu_open
 func is_menu_open() -> bool:
-	return GSGameClientMenu.is_open(self)
+	return _frame != null and _frame.menu_open(self)
 
 
+# native-twin: GSSimGameFrame.typing
 func _chat_typing() -> bool:
-	return _Life.chat_typing(chat)
+	return _frame != null and _frame.typing(self)
 
 
+# native-twin: GSSimGameFrame.busy
 func _busy() -> bool:
-	return not _pointer_holds.is_empty() or (map_packs != null and map_packs.asking) or (busy_fn.is_valid() and bool(busy_fn.call()))
+	return _frame != null and _frame.busy(self)
 
 
 ## A game's own modal (a shop, a loadout) frees the pointer and blocks input until [method release_pointer] with the same [param key]. Keyed, not counted, so two modals cannot underflow it and a second menu closing cannot recapture under the first.

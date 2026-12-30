@@ -11,21 +11,20 @@ const HELP := "Worker threads for map loading: 0 inline (default), N workers, -1
 static var client_value: int = 0
 
 
-## Registers the server cvar on [param console] (once), applies it, and returns it.
+## Registers the server cvar on [param console] (once), applies it now and on every change, and returns it.
 static func ensure_cvar(console: GSConsole) -> GSConVar:
 	var cv := console.find_cvar(CVAR)
 	if cv == null:
 		cv = console.cvar(CVAR, "0", HELP, GSConVar.FLAG_ARCHIVE)
 		cv.with_range(-1, 64)
+	if not cv.changed.is_connected(_on_changed):
+		cv.changed.connect(_on_changed)
 	apply(cv.get_int())
 	return cv
 
 
-## Per tick on the server: copies the cvar again when it changed, so `map_load_threads` is live.
-static func follow(console: GSConsole) -> void:
-	var cv := console.find_cvar(CVAR) if console != null else null
-	if cv != null and cv.get_int() != current():
-		apply(cv.get_int())
+static func _on_changed(_old: String, value: String) -> void:
+	apply(int(value))
 
 
 ## Sets GameSpice Map's default worker count; false when GameSpice Map is not in this build.

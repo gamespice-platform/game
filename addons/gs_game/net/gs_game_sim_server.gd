@@ -6,9 +6,6 @@ extends Node
 
 const CHANNEL := "gs_game.sim_server"
 const REPORT_SEC := 5.0
-## How long the server outlives its player, and how long it waits for one that never comes.
-const GONE_SEC := 5.0
-const NEVER_SEC := 120.0
 
 var _server: GSServer = null
 var _joined := false
@@ -16,6 +13,7 @@ var _alone_sec := 0.0
 var _since_check := 0.0
 var _proof := ""
 var _module: GSGameModule = null
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "a hosted server does not end with its player")
 
 
 ## Creates the game's world, loads its module and returns it; null after [method _die].
@@ -234,25 +232,11 @@ func _apply_cvars(server: GSServer) -> bool:
 	return true
 
 
+## Ends the server once its one remote player is gone for a while, or when none ever came: a crashed client cannot tell it to stop.
+# native-twin: GSSimGameFrame.sim_host
 func _process(delta: float) -> void:
-	# A solo client that crashed cannot tell its server to stop: the server ends once its one remote player is gone
-	# for a while, or when none ever came. (A process cannot ask after its parent.)
-	_since_check += delta
-	if _since_check < 1.0 or _server == null:
-		return
-	_alone_sec = 0.0 if _remote_players() > 0 else _alone_sec + _since_check
-	_since_check = 0.0
-	_joined = _joined or _alone_sec == 0.0
-	if _alone_sec >= (GONE_SEC if _joined else NEVER_SEC):
-		get_tree().quit(0)
-
-
-func _remote_players() -> int:
-	var count := 0
-	for session: GSClientSession in _server.sessions():
-		if not session.local:
-			count += 1
-	return count
+	if _frame != null:
+		_frame.sim_host(self, delta)
 
 
 ## Every few seconds, one line: the tick rate held and what a tick cost (gs-net server counters).

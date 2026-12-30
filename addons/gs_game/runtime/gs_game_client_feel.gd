@@ -13,13 +13,3 @@ static func add(c: Node, feel: GSGameCombatFeel, crosshair: Control, arsenal_fn:
 		feel.follow_cvars(c.link)
 	if c.console != null:
 		var _bound := feel.bind_console(c.console, crosshair)
-
-
-static func drive(c: Node) -> void:
-	if c._feel == null or not c._feel_arsenal_fn.is_valid():
-		return
-	if not c._feel_console_bound and c.console != null:
-		c._feel_console_bound = c._feel.bind_console(c.console, c._feel_crosshair)
-	var cam: Variant = c._feel_camera_fn.call() if c._feel_camera_fn.is_valid() else null
-	var fov: float = float((cam as Camera3D).fov) if cam is Camera3D else 75.0
-	c._feel.drive(c._feel_crosshair, c._feel_arsenal_fn.call() as Object, fov)

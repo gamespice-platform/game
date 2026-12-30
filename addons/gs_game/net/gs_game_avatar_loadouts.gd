@@ -83,9 +83,9 @@ var _queue: Array[int] = []
 var _in_flight := 0
 var _http: GSHttp = null
 var _idle := 0.0
-## How often the relay looks for players who walked out of a looping action.
-const MOVED_CHECK_SEC := 0.25
+## Until the relay looks again for players who walked out of a looping action.
 var _moved_wait := 0.0
+var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "loadouts are not read again and a walked-out pose does not end")
 var _asked_at: Dictionary = {}
 static var _key_re: RegEx = null
 static var _content_re: RegEx = null
@@ -93,18 +93,14 @@ static var _wearable_re: RegEx = null
 static var _model_re: RegEx = null
 
 
+# native-twin: GSSimGameFrame.loadouts
 func _process(delta: float) -> void:
-	_moved_wait -= delta
-	if _moved_wait <= 0.0:
-		_moved_wait = MOVED_CHECK_SEC
-		if relay != null and relay.has_method(&"drop_moved"):  # perf-lint: allow dynamic_call four times a second
-			relay.call(&"drop_moved")  # perf-lint: allow dynamic_call four times a second
-	if auto_refresh_sec <= 0.0 or _peers.is_empty():
-		return
-	_idle += delta
-	if _idle < auto_refresh_sec:
-		return
-	_idle = 0.0
+	if _frame != null:
+		_frame.loadouts(self, delta)
+
+
+## Called each [member auto_refresh_sec].
+func _refresh_all() -> void:
 	for peer: int in _peers:
 		var _q := refresh(peer)
 

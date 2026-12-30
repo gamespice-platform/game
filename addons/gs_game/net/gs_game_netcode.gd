@@ -155,7 +155,7 @@ static func attach_visibility(net: Object, world: Object, bounds: AABB = AABB())
 
 ## Copies the server's snapshot worker count ([method GSServerConfig.net_snapshot_workers]) into [member GSNetConfig.snapshot_workers], unless the game set one itself.
 ##
-## An explicit game value wins (0 is "not set"). Returns whether [param config] follows the server, so the caller re-calls it each tick only for a config that does. [param server_config] is duck-typed.
+## An explicit game value wins (0 is "not set"). Returns whether [param config] follows the server, and the module calls it again when the server's setting changed. [param server_config] is duck-typed.
 static func follow_server_threads(config: GSNetConfig, server_config: Object) -> bool:
 	if config == null:
 		return false
@@ -171,13 +171,10 @@ static func follow_server_threads(config: GSNetConfig, server_config: Object) ->
 const _MapThreads := preload("res://addons/gs_game/runtime/gs_game_map_threads.gd")
 
 
-## Registers `map_load_threads` on [param console] when it is missing, then copies its value into GameSpice Map's default worker count; call it before the first world loads and every tick after. A no-op without a console or GameSpice Map.
+## Registers `map_load_threads` on [param console] when it is missing, then copies its value into GameSpice Map's default worker count, now and on every change; call it before the first world loads. A no-op without a console or GameSpice Map.
 static func follow_map_threads(console: GSConsole) -> void:
-	if console == null:
-		return
-	if console.find_cvar(_MapThreads.CVAR) == null:
+	if console != null:
 		var _cv := _MapThreads.ensure_cvar(console)
-	_MapThreads.follow(console)
 
 
 ## Marks a [GSNetConfig] whose snapshot_workers this addon wrote, so a later call knows the
