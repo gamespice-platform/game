@@ -546,66 +546,10 @@ func _services_name() -> String:
 ## Not what [method _key_of] gives GameSpice Chat: a punishment must survive a reconnect, or a gag ends when the player reconnects.
 ## The key a chat line is attributed to. The session's userid, as a string.
 ##
-## Not the account uid: two guests behind one device id share it, putting one's words under the other's name.
-func _key_of(peer_id: int) -> String:
-	var session := _session_for(peer_id)
-	return str(session.userid) if session != null else ""
-
-
-func _name_of(peer_id: int) -> String:
-	var session := _session_for(peer_id)
-	return session.display_name if session != null else "player %d" % peer_id
-
-
-func _is_admin(peer_id: int) -> bool:
-	var session := _session_for(peer_id)
-	return session != null and session.is_admin()
-
-
-## Everybody who is actually in the game, which is GameSpice Server's own answer.
-func _chat_peers() -> PackedInt32Array:
-	var out := PackedInt32Array()
-
-	if server == null:
-		return out
-
-	for session in server.playing_sessions():
-		out.append(session.peer_id)
-
-	return out
-
-
 ## One accepted line, to whoever may hear it.
 ##
-## Through the game's own link, since chat rides the game's wire; a second path would be a second set of rules.
-func _send_chat(wire: Dictionary, recipients: PackedInt32Array) -> void:
-	if link == null or not link.has_method("send_chat"):
-		return
-
-	for peer_id in recipients:
-		link.call("send_chat", int(peer_id), wire)
-
-
-func _session_for(peer_id: int) -> GSClientSession:
-	return server.session_of(peer_id) if server != null else null
-
-
 func _scoped(base: StringName) -> StringName:
 	return base if service_scope == &"" else StringName("%s:%s" % [base, service_scope])
-
-
-func _on_command_entered(
-	peer_id: int, command: String, args: PackedStringArray, _raw: String
-) -> void:
-	command_entered.emit(peer_id, command, args)
-
-
-func _on_message_accepted(message: Object, _recipients: PackedInt32Array) -> void:
-	if message == null:
-		return
-
-	var wire: Variant = message.call("to_dictionary") if message.has_method("to_dictionary") else {}
-	said.emit(int(message.get("sender_peer")), wire if wire is Dictionary else {})
 
 
 ## Whether this person may join at all. GameSpice Server's admission runs first; this is the second gate.
@@ -619,15 +563,6 @@ func check_admission(session: GSClientSession) -> GSResult:
 	)
 
 	return checked if checked is GSResult else GSResult.success(null)
-
-
-## Somebody typed a line. Everything about what it means is GameSpice Chat's.
-func say(peer_id: int, channel_id: StringName, text: String) -> GSResult:
-	if chat == null:
-		return GSResult.fail(GSError.CODE_UNSUPPORTED, "This server has no chat.")
-
-	var sent: Variant = chat.call("submit", peer_id, channel_id, text)
-	return sent if sent is GSResult else GSResult.success(null)
 
 
 ## A client is in the game: it may be heard, and — if it can receive yet — it is handed
