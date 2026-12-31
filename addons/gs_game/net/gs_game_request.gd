@@ -22,12 +22,12 @@ func _kind_count() -> int:
 	return 0
 
 
-func _write(writer: GSNetWriter) -> void:
+func _write(writer: GSSimNetWriter) -> void:
 	writer.write_uint(kind, KIND_BITS)
 	writer.write_bytes(body)
 
 
-func _read(reader: GSNetReader) -> void:
+func _read(reader: GSSimNetReader) -> void:
 	kind = reader.read_uint(KIND_BITS)
 	body = reader.read_bytes(MAX_BODY)
 

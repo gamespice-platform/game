@@ -569,8 +569,10 @@ class FakePointerModal extends Node:
 ## A client whose pointer is a flag, because a headless display server keeps no captured mode.
 class FakePointerClient extends GSGameClient:
 	var captured: bool = false
+	@warning_ignore("native_method_override")
 	func _pointer_captured() -> bool:
 		return captured
+	@warning_ignore("native_method_override")
 	func _free_pointer() -> void:
 		captured = false
 

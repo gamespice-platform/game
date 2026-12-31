@@ -12,6 +12,7 @@ var _failures := PackedStringArray()
 class Ask:
 	extends GSGameRequest
 
+	@warning_ignore("native_method_override")
 	func _type_name() -> StringName:
 		return &"test.request"
 

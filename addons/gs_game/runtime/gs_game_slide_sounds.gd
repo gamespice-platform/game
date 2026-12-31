@@ -182,5 +182,5 @@ var _spare_states: Dictionary = {}
 
 
 ## Resolves the bodies again on the next frame: for a host that gives a controller another `state` after it entered the tree.
-func refresh() -> void:
+func refresh_followed() -> void:
 	_followed_dirty = true

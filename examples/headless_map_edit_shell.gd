@@ -54,12 +54,14 @@ class Boxes extends Provider:
 			out.append({"id": k, "name": "box " + k, "kind": objects[k]["kind"], "team": objects[k]["team"], "pos": objects[k]["pos"], "disabled": false, "tag": "tag " + k})
 		return out
 
+	@warning_ignore("native_method_override")
 	func placement(object_id: String) -> Dictionary:
 		if not objects.has(object_id):
 			return {}
 		var o: Dictionary = objects[object_id]
 		return {"pos": o["pos"], "yaw": o["yaw"], "size": o["size"], "turns": true, "resizes": true}
 
+	@warning_ignore("native_method_override")
 	func outline(object_id: String) -> AABB:
 		var s: Vector3 = objects[object_id]["size"]
 		return AABB(Vector3(-s.x * 0.5, 0.0, -s.z * 0.5), s)
