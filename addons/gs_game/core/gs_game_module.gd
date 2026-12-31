@@ -311,16 +311,14 @@ func _module_load() -> GSResult:
 func _attach_board() -> void:
 	if server == null or not ("scoreboard_fields" in server):
 		return
-	server.set(&"scoreboard_fields", func(session: Object) -> Dictionary:
-		var own := _game_board_fields(session)
-		if stats_board != null and session is GSClientSession:
-			own.merge(stats_board.fields(session as GSClientSession))
-		return own)
-	server.set(&"scoreboard_extra", func() -> Dictionary:
-		var own := _game_board_extra()
-		if stats_board != null:
-			own.merge(stats_board.extra())
-		return own)
+	if stats_board == null:
+		server.set(&"scoreboard_fields", _game_board_fields)
+		server.set(&"scoreboard_extra", _game_board_extra)
+		return
+	# Straight into gs-sim, which asks the two hooks only when the game has them.
+	stats_board.module_id = get_instance_id()
+	server.set(&"scoreboard_fields", Callable(stats_board, &"row"))
+	server.set(&"scoreboard_extra", Callable(stats_board, &"head"))
 
 
 ## Takes them back. The server outlives this game, and the next one is not asked about it.
@@ -328,7 +326,7 @@ func _detach_board() -> void:
 	if server == null or not ("scoreboard_fields" in server):
 		return
 	var fields: Callable = server.get(&"scoreboard_fields")
-	if fields.is_valid() and fields.get_object() == self:
+	if fields.is_valid() and (fields.get_object() == self or fields.get_object() == stats_board):
 		server.set(&"scoreboard_fields", Callable())
 		server.set(&"scoreboard_extra", Callable())
 

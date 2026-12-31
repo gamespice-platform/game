@@ -41,9 +41,9 @@ var max_scenes := 64
 
 ## peer id -> session userid, as the server told; what the figure's bridge map is filled from.
 var userids: Dictionary = {}
-## peer id -> the games' player key for it (`u<userid>`), built once when told: [method _learn] runs per frame.
+## peer id -> the games' player key for it (`u<userid>`), built once when told.
 var _keys: Dictionary = {}
-## peer id -> what [method _learn] wrote into the bridge's map, so it never touches the game's own entries.
+## peer id -> what `_learn` (gs-sim's `avatar/client.rs`) wrote into the bridge's map, so it never touches the game's own entries.
 var _seeded: Dictionary = {}
 
 ## peer id -> the entries the server said they have equipped.
@@ -173,44 +173,6 @@ func wear_model(peer_id: int) -> bool:
 		_learn(peer_id)
 	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
 	return models.wear(peer_id, figure, _scenes, fetch_clip)
-
-
-## A game's [member figure_fn] maps peer to player through its bridge (`player_for_peer` or `key_of_peer`),
-## whose map add_player fills on the server only; a client's is filled here from [member userids].
-## A bridge with `learn_peer(peer, userid)` does it itself (userid 0: forget).
-# hot-script: rules once per action, clip or figure that appears, never per tick
-func _learn(peer_id: int) -> void:
-	if _live_net() == null or net.is_server or not figure_fn.is_valid():
-		return
-	var owner := figure_fn.get_object()
-	var found: Variant = owner.get(&"bridge") if owner != null else null  # perf-lint: allow dynamic_call the figure's owner is duck-typed; once a lookup
-	if not (found is Object and is_instance_valid(found)):
-		return
-	var bridge: Object = found
-	var userid: int = userids.get(peer_id, 0)
-	if bridge.has_method(&"learn_peer"):  # perf-lint: allow dynamic_call duck-typed bridge
-		bridge.call(&"learn_peer", peer_id, userid)  # perf-lint: allow dynamic_call duck-typed bridge
-		return
-	var keyed: bool = bridge.has_method(&"key_of_peer")  # perf-lint: allow dynamic_call duck-typed bridge
-	if not keyed and not bridge.has_method(&"player_for_peer"):  # perf-lint: allow dynamic_call duck-typed bridge
-		return
-	var map: Variant = bridge.get(&"_key_of_peer") if keyed else null  # perf-lint: allow dynamic_call duck-typed bridge
-	if not map is Dictionary:
-		map = bridge.get(&"_player_of_peer")  # perf-lint: allow dynamic_call duck-typed bridge
-	if not map is Dictionary:
-		return
-	var table: Dictionary = map
-	if table.has(peer_id) and not (_seeded.has(peer_id) and table[peer_id] == _seeded[peer_id]):
-		return
-	if userid <= 0:
-		var _t := table.erase(peer_id)
-		var _s := _seeded.erase(peer_id)
-		return
-	var value: Variant = userid
-	if keyed:
-		value = bridge.call(&"session_key", userid) if bridge.has_method(&"session_key") else _keys[peer_id]  # perf-lint: allow dynamic_call duck-typed bridge
-	table[peer_id] = value
-	_seeded[peer_id] = value
 
 
 ## Makes the local keys play what the server says is equipped, keeping the rows [member input] has
