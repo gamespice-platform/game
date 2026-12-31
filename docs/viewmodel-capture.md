@@ -25,6 +25,10 @@ bash tools/viewmodel_capture.sh --only ak47     # some; the others' clips and en
 
 Output is `screenshots/viewmodel/`: `<weapon>/<clip>.mp4`, `manifest.json`, `capture.log`. A clip the weapon cannot play
 is listed under `skipped` with the reason. `peakDb` near -90 means the clip recorded no sound.
+`build` is the game version and gs-sim release the weapon was recorded from; Nightly shows it.
+
+GameSpice Audio plays into the movie only from the version whose `GSAudioSink.device_present()` counts a movie as a device;
+older ones leave out shots, swings, footsteps and ambience.
 
 The run needs a GPU box (it fails with exit 76 rather than record on software rendering).
 

@@ -21,5 +21,7 @@ extra=()
 rc=0
 bash addons/gs_game/tools/gs_game_visual_qa.sh --shot "$shot" --out "$out" --fps 30 --fresh "${only:-all}" --no-report \
   --require-gpu --timeout "$limit" -- "${extra[@]}" || rc=$?
-python3 -I addons/gs_game/tools/gs_game_viewmodel_manifest.py "$out" "$game"
+build=$(git -c safe.directory='*' describe --tags --always 2> /dev/null || true)
+sim=$(cut -d' ' -f1 addons/gs_sim/bin/.natives-linux-x86_64 2> /dev/null || true)
+python3 -I addons/gs_game/tools/gs_game_viewmodel_manifest.py "$out" "$game" "$build${sim:+, gs-sim $sim}"
 exit $rc
