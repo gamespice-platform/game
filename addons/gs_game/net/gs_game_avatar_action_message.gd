@@ -15,16 +15,6 @@ var loop: bool = false
 var start_tick: int = 0
 
 
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if id == "" or id.length() > 32:
-		return GSResult.fail(GSError.CODE_INVALID, "avatar action id out of range")
-	return GSResult.success(true)
-
-
 ## Registers the type on [param net]'s manager: call on both ends, before the schema is sealed; a peer without it still plays.
 ## Also registers [GSGameAvatarLoadoutMessage], [GSGameAvatarLoadoutAsk], the peer identity and uploaded model
 ## messages, so every caller hears other players' loadouts, finds their figures and draws the avatar they uploaded.

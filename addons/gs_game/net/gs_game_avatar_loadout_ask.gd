@@ -6,7 +6,3 @@ extends GSNetMessage
 ## Client to server only; the server answers at most once per [constant GSGameAvatarLoadouts.ASK_MIN_SEC].
 
 const NAME := &"game.avatar_loadout_ask"
-
-
-func _type_name() -> StringName:
-	return NAME

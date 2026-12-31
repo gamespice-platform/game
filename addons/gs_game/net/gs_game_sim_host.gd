@@ -1,5 +1,5 @@
 class_name GSGameSimHost
-extends Node
+extends GSSimGameHost
 ## Solo play with the server tick off the client's main thread: a loopback dedicated server in a second process
 ## ([GSGameSimServer]) that this process starts and joins, only predicting its own player and drawing. The scene tree
 ## cannot tick on a thread, so a process is the other thread. On by default for the launched game where the platform
@@ -322,29 +322,13 @@ static func owns(link_of: Object) -> bool:
 func call_server(op: String, args: Dictionary = {}) -> GSResult:
 	if not up or link == null:
 		return GSResult.fail(GSError.CODE_STATE, "no server process is up")
-	_last_call += 1
-	var id := _last_call
-	_answers[id] = null
-	if not link.send_kind(CALL_KIND, {"id": id, "proof": proof, "op": op, "args": args}):
-		var _unsent := _answers.erase(id)
+	var id := _begin_call(op, args)
+	if id <= 0:
 		return GSResult.fail(GSError.CODE_STATE, "the server process takes no calls")
 	var t0 := Time.get_ticks_msec()
-	while _answers.get(id) == null and up and is_inside_tree() and not _late(t0, call_limit_sec):
+	while _waiting_call(id, t0, call_limit_sec):
 		await get_tree().create_timer(POLL_SEC).timeout
-	var answer: Variant = _answers.get(id)
-	var _done := _answers.erase(id)
-	if not (answer is Dictionary):
-		return GSResult.fail(GSError.CODE_STATE, "the server process did not answer %s" % op)
-	var reply: Dictionary = answer
-	if not bool(reply.get("ok", false)):
-		return GSResult.fail(GSError.CODE_INVALID, str(reply.get("why", "refused")))
-	return GSResult.success(reply.get("value"))
-
-
-func _on_reply(_peer_id: int, payload: Dictionary) -> void:
-	var id := int(payload.get("id", 0))
-	if _answers.has(id):
-		_answers[id] = payload
+	return _finish_call(id, op) as GSResult
 
 
 ## The bottom-right bar for the boot: the wait is tens of seconds on a slow box, and the client has no loading screen yet.

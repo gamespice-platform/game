@@ -24,16 +24,6 @@ var flags: String = ""
 var text: String = ""
 
 
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if kind > KIND_ACCESS:
-		return GSResult.fail(GSError.CODE_INVALID, "workbench frame kind out of range")
-	return GSResult.success(true)
-
-
 ## Registers the type on [param net]'s manager, both ends, before the schema seals. Not required, so an old peer still connects.
 static func register(net: GSNetManager) -> GSResult:
 	if net.messages.type_names().has(String(NAME)):

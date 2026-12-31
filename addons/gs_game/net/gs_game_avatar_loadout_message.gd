@@ -28,22 +28,6 @@ var entries: Array = []
 var wearables: PackedStringArray = PackedStringArray()
 
 
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if actor <= 0 or wearables.size() > MAX_WEARABLES:
-		return GSResult.fail(GSError.CODE_INVALID, "avatar loadout out of range")
-	if max_entries > 0 and entries.size() > max_entries:
-		return GSResult.fail(GSError.CODE_QUOTA, "avatar loadout has more entries than max_entries", "%d > %d" % [entries.size(), max_entries])
-	for e: Dictionary in entries:
-		var id := String(e.get("id", ""))
-		if id == "" or id.length() > MAX_ID or int(e.get("kind", 0)) > 2 or String(e.get("clip", "")).length() > MAX_CLIP:
-			return GSResult.fail(GSError.CODE_INVALID, "avatar loadout entry out of range")
-	return GSResult.success(true)
-
-
 ## The equipped ids, in order.
 func ids() -> PackedStringArray:
 	var out := PackedStringArray()

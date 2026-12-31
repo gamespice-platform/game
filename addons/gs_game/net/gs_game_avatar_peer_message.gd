@@ -8,13 +8,3 @@ const NAME := &"game.avatar_peer"
 
 var actor: int = 0
 var userid: int = 0
-
-
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if actor <= 0 or userid < 0:
-		return GSResult.fail(GSError.CODE_INVALID, "avatar peer out of range")
-	return GSResult.success(true)

@@ -11,13 +11,3 @@ const MAX_ID := 32
 
 var actor: int = 0
 var id: String = ""
-
-
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if actor <= 0 or id.length() > MAX_ID or (id != "" and not id.begins_with("avatar/")):
-		return GSResult.fail(GSError.CODE_INVALID, "avatar model out of range")
-	return GSResult.success(true)

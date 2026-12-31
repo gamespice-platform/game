@@ -38,18 +38,6 @@ var ok: bool = false
 var text: String = ""
 
 
-func _type_name() -> StringName:
-	return NAME
-
-
-func _validate() -> GSResult:
-	if kind > KIND_RESULT:
-		return GSResult.fail(GSError.CODE_INVALID, "map layer frame kind out of range")
-	if BODIES.has(kind) and (data.is_empty() or offset < 0 or offset + data.size() > total):
-		return GSResult.fail(GSError.CODE_INVALID, "map layer piece outside its body")
-	return GSResult.success(true)
-
-
 ## Registers the type on [param net]'s manager, both ends, before the schema seals. Not required, so an old peer still connects.
 static func register(net: GSNetManager) -> GSResult:
 	if net.messages.type_names().has(String(NAME)):
