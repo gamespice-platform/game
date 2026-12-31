@@ -65,33 +65,3 @@ func permit(actor: Variant, flag: String) -> bool:
 ## Requests still waiting for their turn.
 func waiting() -> int:
 	return _queue.size()
-
-
-## Applies a decoded frame; also the entry point of a suite.
-func handle_message(m: GSGameWorkbenchMessage) -> void:
-	match m.kind:
-		GSGameWorkbenchMessage.KIND_ACCESS:
-			var was := allowed
-			allowed = m.allowed
-			owner = allowed and m.text == GSGameWorkbenchMessage.OWNER
-			if not allowed:
-				_queue.clear()
-			flags = PackedStringArray(m.flags.split(",", false)) if allowed else PackedStringArray()
-			if was != allowed:
-				access_changed.emit(allowed)
-		GSGameWorkbenchMessage.KIND_REPLY:
-			var json := JSON.new()
-			var parsed: Variant = json.data if json.parse(m.text) == OK else null
-			if not (parsed is Dictionary):
-				return
-			replied.emit(m.seq, parsed)
-			if not bool((parsed as Dictionary).get("ok", false)):
-				refused.emit(m.seq, str(((parsed as Dictionary).get("error", {}) as Dictionary).get("message", "refused")))
-
-
-func _on_message(message: GSNetMessage) -> void:
-	var m := message as GSGameWorkbenchMessage
-	if m != null:
-		handle_message(m)
-
-

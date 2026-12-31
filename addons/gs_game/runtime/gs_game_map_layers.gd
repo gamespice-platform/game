@@ -38,6 +38,9 @@ var world_fn: Callable = Callable()
 ## func(peer_id: int, op: String) -> bool, op "set" or "save"; unset asks the remote workbench ([method GSGameWorkbenchRemote.permits_peer]).
 var permit_fn: Callable = Callable()
 
+var _layer_type: Script = _M
+var _layer_result: Script = GSResult
+var _wire_doc: Script = GSWireDoc
 var _net: GSNetManager = null
 var _pipe: GSGameMapLayerPipe = null
 var _rev := 0
@@ -383,52 +386,6 @@ func _save_soon() -> void:
 	_save_timer.start(maxf(save_delay, 0.01))
 
 
-func _send(peer: int, m: GSGameMapLayerMessage) -> void:
-	_pipe.push(peer, m)
-	set_process(true)
-
-
-func _on_message(message: GSNetMessage) -> void:
-	var m := message as GSGameMapLayerMessage
-	if m == null:
-		return
-	if _net.is_server:
-		_serve(m)
-	else:
-		_follow(m)
-
-
-func _serve(m: GSGameMapLayerMessage) -> void:
-	var peer := m.sender_peer_id
-	match m.kind:
-		_M.KIND_ASK:
-			# A new connection may carry an old one's peer id: nothing of that one is owed to it, and the flush must not announce as well.
-			_forget(peer)
-			_flush()
-			_viewers[peer] = true
-			_announce(peer)
-		_M.KIND_WANT:
-			if _viewers.has(peer):
-				_flush()
-				_owed[peer] = true
-				set_process(true)
-		_M.KIND_EDIT, _M.KIND_PUT:
-			if not _may(peer, "set"):
-				# Told once, with the first piece.
-				if m.offset == 0:
-					_answer(peer, m.seq, GSResult.fail(GSError.CODE_FORBIDDEN, "you may not edit this map"))
-				return
-			var body := _pipe.take(m)
-			if not body.is_empty():
-				_answer(peer, m.seq, _edit_from(peer, m, body))
-		_M.KIND_SAVE:
-			if not _may(peer, "save"):
-				_answer(peer, m.seq, GSResult.fail(GSError.CODE_FORBIDDEN, "you may not save this map"))
-				return
-			var wrote := save()
-			_answer(peer, m.seq, wrote, "saved")
-
-
 func _edit_from(peer: int, m: GSGameMapLayerMessage, body: PackedByteArray) -> GSResult:
 	if m.map != layer.map_id or layer.map_id.is_empty():
 		return GSResult.fail(GSError.CODE_STATE, "the server is on another map")
@@ -476,32 +433,6 @@ func _answer(peer: int, seq: int, res: GSResult, done := "") -> void:
 	_send(peer, m)
 
 
-func _announce(peer: int) -> void:
-	if _text_rev != _rev:
-		_text = JSON.stringify(layer.to_dict(), "", true) if not layer.is_empty() else ""
-		_text_rev = _rev
-	var m := _M.new()
-	m.kind = _M.KIND_ANNOUNCE
-	m.seq = _rev
-	m.map = layer.map_id
-	m.size = _text.to_utf8_buffer().size()
-	m.hash = GSHash.sha256_text(_text) if not _text.is_empty() else ""
-	_send(peer, m)
-
-
-func _drop_gone() -> void:
-	var here := _net.peers()
-	for peer: int in _viewers.keys():
-		if not here.has(peer):
-			_forget(peer)
-
-
-func _forget(peer: int) -> void:
-	_viewers.erase(peer)
-	_owed.erase(peer)
-	_pipe.forget(peer)
-
-
 func _on_server_known(_peer: int) -> void:
 	if not _net.messages.peer_has(_peer, GSGameMapLayerMessage.NAME):
 		return
@@ -511,42 +442,6 @@ func _on_server_known(_peer: int) -> void:
 	var m := _M.new()
 	m.kind = _M.KIND_ASK
 	_send(0, m)
-
-
-func _follow(m: GSGameMapLayerMessage) -> void:
-	match m.kind:
-		_M.KIND_ANNOUNCE:
-			_announced = m
-			_unacked.clear()
-			_take_announced()
-		_M.KIND_DOC:
-			var body := _pipe.take(m)
-			if not body.is_empty():
-				_wanted = -1
-			if not body.is_empty() and _announced != null and m.map == _announced.map:
-				var text := GSWireDoc.decode_text(body, "map layer", layer.max_bytes)
-				if text.ok:
-					# An edit since the announcement makes another text; only the announced one is worth keeping.
-					if m.seq == _announced.seq:
-						if GSHash.sha256_text(str(text.value)) != _announced.hash:
-							GSLog.warn(CHANNEL, "map layer is not the one announced", {"map": m.map})
-							return
-						_cache_put(_announced.hash, str(text.value))
-					_replace(m.map, str(text.value), m.seq)
-		_M.KIND_OPS:
-			var body := _pipe.take(m)
-			if not body.is_empty() and _synced:
-				_follow_ops(m, body)
-		_M.KIND_RESULT:
-			for key: String in _unacked.keys():
-				if int(_unacked[key]) <= m.seq:
-					_unacked.erase(key)
-			if m.ok:
-				if m.text == "saved":
-					saved.emit(layer.map_id)
-			else:
-				refused.emit(m.text)
-				_want()
 
 
 func _take_announced() -> void:
@@ -569,15 +464,6 @@ func _take_announced() -> void:
 		return
 	_want()
 	_wanted = a.seq
-
-
-func _want() -> void:
-	_synced = false
-	_dirty.clear()
-	_whole = false
-	var m := _M.new()
-	m.kind = _M.KIND_WANT
-	_send(0, m)
 
 
 func _replace(map_id: String, text: String, rev: int) -> void:

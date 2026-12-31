@@ -168,26 +168,6 @@ func flags_text(peer: int) -> String:
 	return flags_of(_uid(peer))
 
 
-## Handles one decoded frame; also the entry point of a suite.
-func handle_message(m: GSGameWorkbenchMessage) -> void:
-	var peer := m.sender_peer_id
-	if peer <= 0:
-		return
-	match m.kind:
-		GSGameWorkbenchMessage.KIND_ASK:
-			if not owner_proof.is_empty() and not m.text.is_empty():
-				_claim(peer, m.text)
-			_tell_access(peer)
-		GSGameWorkbenchMessage.KIND_REQUEST:
-			_reply(peer, m.seq, _serve_request(peer, m.text))
-
-
-func _on_message(message: GSNetMessage) -> void:
-	var m := message as GSGameWorkbenchMessage
-	if m != null:
-		handle_message(m)
-
-
 func _serve_request(peer: int, text: String) -> GSResult:
 	var uid := _uid(peer)
 	var owner := uid == OWNER_UID
