@@ -1,4 +1,4 @@
-extends RefCounted
+extends GSSimMapEditProvider
 
 ## One family of objects in the map editor (spawns, world items, timer zones, props). The editor owns the list, the selection, the handles, the inspector, grouped undo and the keys; a provider owns the objects and how they are stored.
 ##
@@ -63,22 +63,9 @@ func rows() -> Array[Dictionary]:
 	return []
 
 
-## Where an object is: {pos: Vector3, yaw: float (degrees), size: Vector3 (ZERO = no size), turns: bool, resizes: bool}; {} for an unknown id. `pos` is the middle of the object's base.
-func placement(_id: String) -> Dictionary:
-	return {}
-
-
 ## Moves, turns or resizes in one stored edit; [param to] holds only what changes of `pos`, `yaw` and `size`. The editor calls it once, when a drag ends.
 func place(_id: String, _to: Dictionary) -> bool:
 	return false
-
-
-## The box the editor outlines and clicks on, around `pos` before the yaw is applied.
-func outline(object_id: String) -> AABB:
-	var size: Vector3 = placement(object_id).get("size", Vector3.ZERO)
-	if size == Vector3.ZERO:
-		size = Vector3(0.8, 1.8, 0.8)
-	return AABB(Vector3(-size.x * 0.5, 0.0, -size.z * 0.5), size)
 
 
 ## Adds an object of palette entry [param kind] standing at [param pos], facing along [param facing]; its id, or "" when refused.

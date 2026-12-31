@@ -1,5 +1,5 @@
 class_name GSGameMapEditMode
-extends Node
+extends GSSimMapEditMode
 
 ## The in-game map editor as a mode of a game: one key (InputMap action [constant TOGGLE_ACTION], F9 unless something bound it) opens one window (gs_game_map_edit_shell.gd) with a tab per kind of object: gs-workbench's spawns, weapons and zones, the converted map's own objects, and what other addons register with [method register_provider]. The same key closes it. Everything the point tabs write goes through [member workbench]'s api, so the workbench's permit, rate limit and save apply: solo and listen hosts write as the local actor, a connected admin as the remote client (and the server checks it again). The game hands over a camera, a physics ray, the map id and the points shown; after an edit it applies them to the running match. Use: `add_child`, set the callables, `workbench` and `world`.
 
@@ -51,6 +51,7 @@ var map_id_fn: Callable = Callable()
 var shown_fn: Callable = Callable()
 ## Callable() -> bool: the player is typing in a box; the key is ignored.
 var typing_fn: Callable = Callable()
+var _log_script: Script = GSLog
 ## Callable() -> Array of {id, pos, yaw, weapon, respawn_sec, enabled}: the map's weapon points. Empty (unset) keeps the editor on player spawns.
 var weapon_shown_fn: Callable = Callable()
 ## The weapon ids W lets the editor place.
@@ -214,25 +215,6 @@ func is_active() -> bool:
 ## Whether the window is open, on any tab.
 func is_open() -> bool:
 	return shell != null
-
-
-## In [method Node._input] so a menu or pointer-capture layer cannot swallow the key.
-func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey):
-		return
-	var world_key := event.is_action_pressed(world_toggle_action, false, true)
-	if not world_key and not event.is_action_pressed(toggle_action, false, true):
-		return
-	if typing_fn.is_valid() and bool(typing_fn.call()):
-		return
-	if GSGameWorkbench.text_has_focus(get_viewport().gui_get_focus_owner()):
-		return
-	var res: GSResult = toggle_world() if world_key else toggle()
-	if res != null and not res.ok:
-		var why := str(res.error.message) if res.error != null else "refused"
-		GSLog.warn(CHANNEL, "map editor key refused", {"reason": why})
-		refused.emit(why)
-	get_viewport().set_input_as_handled()
 
 
 func toggle() -> GSResult:

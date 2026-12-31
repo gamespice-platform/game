@@ -1,5 +1,5 @@
 class_name GSGameMapEditPlane
-extends Node
+extends GSSimMapEditPlane
 ## Lets the map editor work in a 2D game: a transparent SubViewport over the screen holds the editor's 3D markers, seen through an orthographic camera that follows the game's Camera2D, so a click lands where the 2D cursor is. Points live on the plane z = 0 as (x, -y, 0): 2D y grows downward, the plane's up is +y. Convert a game's own positions with [method to_plane] and [method from_plane].
 
 const CAMERA_HEIGHT := 50.0
@@ -62,34 +62,6 @@ func _ready() -> void:
 	follow()
 
 
-func _process(_delta: float) -> void:
-	follow()
-	fit_gizmos()
-
-
 ## How much the editor's markers (about 2 units tall) grow for a view [param extent] units tall: they stay about 6 percent of the screen, never below their own size.
 static func gizmo_scale(extent: float) -> float:
 	return maxf(1.0, extent / 30.0)
-
-
-## Scales each marker under [member gizmo_host] by [method gizmo_scale] of the current view.
-func fit_gizmos() -> void:
-	if camera == null or gizmo_host == null or not is_instance_valid(gizmo_host):
-		return
-	var k := Vector3.ONE * gizmo_scale(camera.size)
-	for g in gizmo_host.get_children():
-		if g is Node3D and not (g as Node3D).scale.is_equal_approx(k):
-			(g as Node3D).scale = k
-
-
-## Puts the orthographic camera where the game's Camera2D looks.
-func follow() -> void:
-	if camera == null or not camera2d_fn.is_valid():
-		return
-	var cam2d := camera2d_fn.call() as Camera2D
-	if cam2d == null:
-		return
-	var zoom := maxf(cam2d.zoom.y, 0.0001)
-	var view := view_of(cam2d.get_screen_center_position(), get_viewport().get_visible_rect().size.y / zoom)
-	camera.position = view["position"]
-	camera.size = view["size"]

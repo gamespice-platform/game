@@ -1,4 +1,4 @@
-extends RefCounted
+extends GSSimMapEditModel
 
 ## The map editor's state without its window: which provider's tab is open, the filtered object list, the selection, the snap, the armed palette brush, and every action on the selection as one undo step. The shell (gs_game_map_edit_shell.gd) draws it and feeds it; a suite can drive it alone.
 
@@ -110,39 +110,9 @@ func any_dirty() -> bool:
 
 # --- the list ---
 
-## The rows that pass the search and both filters.
-func rows() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var words := search.to_lower().split(" ", false)
-	for row in _rows:
-		if kind_filter != "" and str(row.get("kind", "")) != kind_filter:
-			continue
-		if team_filter != "" and str(row.get("team", "")) != team_filter:
-			continue
-		var text := ("%s %s %s" % [row.get("name", ""), row.get("kind", ""), row.get("team", "")]).to_lower()
-		var hit := true
-		for word in words:
-			hit = hit and text.contains(word)
-		if hit:
-			out.append(row)
-	return out
-
 
 func total() -> int:
 	return _rows.size()
-
-
-func row(object_id: String) -> Dictionary:
-	return _by_id.get(object_id, {})
-
-
-func label_of(object_id: String) -> String:
-	return str(row(object_id).get("name", object_id))
-
-
-## What a box being drawn with the brush says: its kind and its size on the ground.
-func box_label(box: AABB) -> String:
-	return "%s %.1f x %.1f m" % [brush, box.size.x, box.size.z]
 
 
 ## The values of [param field] ("kind", "team") the objects have, for a filter.
@@ -225,37 +195,6 @@ func select_all() -> void:
 	select(ids)
 
 
-## The object a ray hits first, "" for none; [param after] picks the next one behind it, so repeated clicks go through a stack. Objects the list filters out cannot be hit.
-func pick(from: Vector3, dir: Vector3, after: String = "") -> String:
-	var hits: Array[Dictionary] = []
-	if active == null:
-		return ""
-	for r in rows():
-		var object_id := str(r["id"])
-		var spot := active.placement(object_id)
-		if spot.is_empty():
-			continue
-		var box := active.outline(object_id)
-		var turned := Basis(Vector3.UP, deg_to_rad(float(spot.get("yaw", 0.0))))
-		var at: Vector3 = spot["pos"]
-		var local_from := (from - at) * turned
-		var local_dir := dir * turned
-		# Standing inside a zone, a click means what is in front, so the box around the eye comes last.
-		if box.has_point(local_from):
-			hits.append({"id": object_id, "far": 100000.0 + box.size.length()})
-			continue
-		var hit: Variant = box.intersects_ray(local_from, local_dir)
-		if hit is Vector3:
-			hits.append({"id": object_id, "far": local_from.distance_to(hit as Vector3)})
-	if hits.is_empty():
-		return ""
-	hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["far"]) < float(b["far"]))
-	for i in hits.size():
-		if str(hits[i]["id"]) == after:
-			return str(hits[(i + 1) % hits.size()]["id"])
-	return str(hits[0]["id"])
-
-
 # --- actions: each is one undo step ---
 
 ## Runs [param action] (Callable() -> bool) on the active provider and makes everything it stored undo together.
@@ -316,16 +255,6 @@ func _step(from: Dictionary[String, Array], to: Dictionary[String, Array], back:
 	return ok
 
 
-func snapped_pos(at: Vector3) -> Vector3:
-	return at.snapped(Vector3.ONE * grid) if snap_on and grid > 0.0 else at
-
-
-## A point on a surface: snapped along the ground only, so the object stays on the floor it was put on.
-func snapped_on_ground(at: Vector3) -> Vector3:
-	var to := snapped_pos(at)
-	return to if flat else Vector3(to.x, at.y, to.z)
-
-
 ## Places the armed brush and selects what it made.
 func create(at: Vector3, facing: Vector3) -> String:
 	if active == null or brush.is_empty():
@@ -357,19 +286,6 @@ func create_area(a: Vector3, b: Vector3) -> String:
 	else:
 		status.emit("%s could not be placed here" % brush)
 	return made[0]
-
-
-## The box two corners make: `position` is the middle of its base (as [method GSGameMapEditProvider.placement] has it), `size` its extent.
-func area_box(a: Vector3, b: Vector3) -> AABB:
-	var from := snapped_on_ground(a)
-	var to := snapped_on_ground(b)
-	var low := from.min(to)
-	var high := from.max(to)
-	var tall := 3.0
-	if active != null and active.has_method(&"area_height"):
-		tall = float(active.call(&"area_height", brush))
-	var size := Vector3(maxf(high.x - low.x, 0.5), maxf(high.y - low.y, tall), maxf(high.z - low.z, 0.5))
-	return AABB(Vector3((low.x + high.x) * 0.5, low.y, (low.z + high.z) * 0.5), size)
 
 
 ## Moves the whole selection by [param delta].

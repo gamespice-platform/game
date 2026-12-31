@@ -1,4 +1,4 @@
-extends Control
+extends GSSimMapEditShell
 
 ## The one map editor window: header, object list and palette, the world with its handles, the inspector and the status bar. It edits through providers (gs_game_map_edit_provider.gd), one per tab, and knows no kind of object itself. The mode (gs_game_map_edit_mode.gd) opens it and adds the tabs.
 
@@ -102,17 +102,6 @@ func owns_escape() -> bool:
 	return true
 
 
-func _process(delta: float) -> void:
-	if flying and looking:
-		_move_fly(delta)
-	if looking and OS.has_feature("web") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
-			and Time.get_ticks_msec() - _looking_since > LOCK_GRACE_MS:
-		set_looking(false)
-	if (looking or _corner != null) and gizmo != null and gizmo.ready_camera():
-		var at := size * 0.5 if looking else _cursor
-		_hover(at, gizmo.ray_at(at))
-
-
 func _exit_tree() -> void:
 	_land()
 	if frees_pointer:
@@ -161,21 +150,6 @@ func _land() -> void:
 	if is_instance_valid(_fly):
 		_fly.queue_free()
 	_fly = null
-
-
-func _move_fly(delta: float) -> void:
-	var held := func(code: Key) -> float: return 1.0 if Input.is_physical_key_pressed(code) else 0.0
-	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
-		return
-	var way := Vector3(held.call(KEY_D) - held.call(KEY_A), 0.0, held.call(KEY_S) - held.call(KEY_W))
-	var move: Vector3 = _fly.global_transform.basis * way + Vector3.UP * (held.call(KEY_SPACE) - held.call(KEY_C))
-	if move.length_squared() > 0.0:
-		_fly.global_position += move.normalized() * FLY_SPEED * (FLY_BOOST if Input.is_key_pressed(KEY_SHIFT) else 1.0) * delta
-
-
-func turn_fly(by: Vector2) -> void:
-	var at := _fly.global_rotation
-	_fly.global_rotation = Vector3(clampf(at.x - by.y * FLY_TURN, -1.55, 1.55), at.y - by.x * FLY_TURN, 0.0)
 
 
 # --- layout ---
@@ -279,84 +253,11 @@ func show_shapes() -> void:
 	_clear_hover()
 
 
-func _shape_of(object_id: String) -> Dictionary:
-	var spot := model.active.placement(object_id) if model.active != null else {}
-	if spot.is_empty():
-		return {}
-	var extent: Vector3 = spot.get("size", Vector3.ZERO)
-	return {"pos": spot["pos"], "yaw": float(spot.get("yaw", 0.0)), "box": model.active.outline(object_id), "primary": false,
-		"turns": bool(spot.get("turns", false)), "resizes": bool(spot.get("resizes", false)), "size": extent}
-
-
 func _clear_hover() -> void:
 	gizmo.hover_shape = {}
 	gizmo.hover_text = ""
 	gizmo.hot = ""
 	gizmo.queue_redraw()
-
-
-func _gui_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if click != null:
-		_cursor = click.position
-		if click.button_index == MOUSE_BUTTON_LEFT and gizmo.ready_camera():
-			if click.pressed:
-				press(click.position, click.shift_pressed or click.ctrl_pressed)
-			else:
-				release(click.position, click.shift_pressed or click.ctrl_pressed)
-			accept_event()
-		elif click.button_index == MOUSE_BUTTON_RIGHT and click.pressed and frees_pointer:
-			if _corner != null:
-				_drop_corner()
-			else:
-				set_looking(true)
-			accept_event()
-		return
-	var motion := event as InputEventMouseMotion
-	if motion != null and gizmo.ready_camera():
-		_cursor = motion.position
-		drag_to(motion.position)
-
-
-## Aim mode's mouse and keys arrive here (a captured mouse reaches no control), and so does Tab, which would otherwise hold up the scoreboard.
-func _input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key != null:
-		if key.keycode == KEY_TAB:
-			get_viewport().set_input_as_handled()
-		elif looking and key.physical_keycode == KEY_V and not key.is_command_or_control_pressed():
-			if key.pressed and not key.echo:
-				set_flying(not flying)
-			get_viewport().set_input_as_handled()
-		elif flying and looking and key.physical_keycode in FLY_KEYS and not key.is_command_or_control_pressed():
-			get_viewport().set_input_as_handled()
-		elif looking and key.pressed and (key.is_command_or_control_pressed() and key.keycode in [KEY_Z, KEY_Y, KEY_S] or key.keycode in AIM_KEYS):
-			if take_key(key):
-				get_viewport().set_input_as_handled()
-		return
-	var motion := event as InputEventMouseMotion
-	if motion != null and flying and looking:
-		turn_fly(motion.relative)
-		get_viewport().set_input_as_handled()
-		return
-	var click := event as InputEventMouseButton
-	if click == null or not looking or click.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		return
-	get_viewport().set_input_as_handled()
-	if not click.pressed:
-		return
-	match click.button_index:
-		MOUSE_BUTTON_LEFT:
-			aim_press(click.shift_pressed or click.ctrl_pressed)
-		MOUSE_BUTTON_RIGHT:
-			if Input.is_key_pressed(KEY_TAB):
-				set_looking(false)
-			elif _corner != null or not model.brush.is_empty() or not model.selection.is_empty():
-				_step_back()
-		MOUSE_BUTTON_WHEEL_UP:
-			cycle_brush(-1)
-		MOUSE_BUTTON_WHEEL_DOWN:
-			cycle_brush(1)
 
 
 ## A left click while walking: places the armed palette entry at the crosshair, or selects what is under it.
@@ -528,38 +429,7 @@ func _select_box(area: Rect2, adding: bool) -> void:
 	model.select(ids)
 
 
-func _hover(at: Vector2, ray: Array[Vector3]) -> void:
-	if Time.get_ticks_msec() - _hovered_at < HOVER_MS:
-		return
-	_hovered_at = Time.get_ticks_msec()
-	gizmo.hot = gizmo.handle_at(at) if model.brush.is_empty() else ""
-	gizmo.hover_shape = {}
-	gizmo.hover_text = ""
-	if _corner != null:
-		var far := _hit(ray)
-		if not far.is_empty():
-			var box := model.area_box(_corner, far["position"])
-			gizmo.hover_shape = {"pos": box.position, "yaw": 0.0, "box": AABB(Vector3(-box.size.x * 0.5, 0.0, -box.size.z * 0.5), box.size), "size": Vector3.ZERO}
-			gizmo.hover_text = model.box_label(box)
-	elif not model.brush.is_empty():
-		var hit := _hit(ray)
-		if not hit.is_empty():
-			gizmo.hover_shape = {"pos": model.snapped_on_ground(hit["position"]), "yaw": 0.0, "box": AABB(Vector3(-0.4, 0.0, -0.4), Vector3(0.8, 1.8, 0.8)), "size": Vector3.ZERO}
-			gizmo.hover_text = model.brush
-	elif gizmo.hot.is_empty():
-		var under := model.pick(ray[0], ray[1])
-		if not under.is_empty():
-			gizmo.hover_shape = _shape_of(under)
-			gizmo.hover_text = model.label_of(under)
-	gizmo.queue_redraw()
-
-
 # --- keys and buttons ---
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key != null and key.pressed and not looking and take_key(key):
-		get_viewport().set_input_as_handled()
 
 
 ## Runs the key; false leaves it to the game.

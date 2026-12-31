@@ -102,23 +102,6 @@ func rows() -> Array[Dictionary]:
 	return out
 
 
-func placement(object_id: String) -> Dictionary:
-	var item := _item(object_id)
-	if item.is_empty():
-		return {}
-	return {"pos": GSGameMapLayer.vec(item["pos"]), "yaw": GSGameMapLayer.vec(item["rot"]).y,
-		"size": (_box(str(item["prop"])).size * GSGameMapLayer.vec(item["scale"])).abs(), "turns": true, "resizes": true}
-
-
-func outline(object_id: String) -> AABB:
-	var item := _item(object_id)
-	if item.is_empty():
-		return NO_BOX
-	var box := _box(str(item["prop"]))
-	var scale := GSGameMapLayer.vec(item["scale"]).abs()
-	return AABB(box.position * scale, box.size * scale)
-
-
 func place(object_id: String, to: Dictionary) -> bool:
 	var item := _item(object_id)
 	if item.is_empty():
@@ -268,20 +251,6 @@ func _said(res: GSResult) -> bool:
 	if not res.ok:
 		status.emit(res.error.message)
 	return res.ok
-
-
-func _box(prop: String) -> AABB:
-	if _boxes.has(prop):
-		return _boxes[prop]
-	var node := layers.catalogue.instance(prop)
-	var box := NO_BOX
-	if node != null:
-		var found := Thumbs.bounds(node, node.transform)
-		if found.has_surface():
-			box = found
-		node.free()
-	_boxes[prop] = box
-	return box
 
 
 func _on_item_changed(_kind: String, _id: String, _item_now: Dictionary) -> void:

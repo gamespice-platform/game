@@ -1,4 +1,4 @@
-extends Node3D
+extends GSSimMapEditWorld
 
 ## The in-game world-doc editor: opens a converted map's world json (`worlds/<id>/<id>.json`, GameSpice Spawn's `GSSpawnWorldDoc`), draws its spawns, control points, regen volumes and entities (`GSSpawnCheckView`), and edits them from the crosshair with undo and redo; tags spawns with the modes they play; runs `GSSpawnWorldCheck` as an overlay; exports the change as the edits file a maps repo commits (`GSSpawnWorldPatch`). GameSpice Spawn is loaded by path, never named, so a build without it only reports that. [code]GSGameMapEditMode.start_world[/code] places it; the panel ([code]gs_game_map_edit_world_panel.gd[/code]) draws [method summary] on [signal changed]. Nothing runs per frame: every redraw follows an edit or a key.
 
@@ -498,20 +498,6 @@ func _describe_selected() -> PackedStringArray:
 
 
 # --- input ---
-
-func _unhandled_input(event: InputEvent) -> void:
-	if doc == null:
-		return
-	if typing_fn.is_valid() and bool(typing_fn.call()):
-		return
-	if event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		var a := aim()
-		if not a.is_empty():
-			click(a["from"], a["dir"])
-			get_viewport().set_input_as_handled()
-	elif event is InputEventKey and event.pressed:
-		if handle_key(event as InputEventKey):
-			get_viewport().set_input_as_handled()
 
 
 ## One key of the editor; true when it was the editor's. Repeats only move things.

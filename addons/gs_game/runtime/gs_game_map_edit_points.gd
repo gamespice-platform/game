@@ -114,20 +114,6 @@ func rows() -> Array[Dictionary]:
 	return out
 
 
-func placement(object_id: String) -> Dictionary:
-	var e: Dictionary = _points().get(object_id, {})
-	if e.is_empty():
-		return {}
-	var zone := profile == ZONES
-	return {"pos": _vector(e.get("pos")), "yaw": rad_to_deg(float(e.get("yaw", 0.0))), "size": _vector(e.get("size"), editor.get(&"place_size")) if zone else Vector3.ZERO, "turns": true, "resizes": zone}
-
-
-func outline(object_id: String) -> AABB:
-	if profile == WEAPONS:
-		return AABB(Vector3(-0.45, 0.0, -0.3), Vector3(0.9, 0.8, 0.6))
-	return super.outline(object_id)
-
-
 func place(object_id: String, to: Dictionary) -> bool:
 	var ok := _live()
 	if ok and to.has("pos"):
