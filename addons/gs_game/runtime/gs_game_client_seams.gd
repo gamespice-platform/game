@@ -4,12 +4,6 @@ extends GSSimGameClientNode
 
 
 # Two seams: a headless display server keeps no captured mode, so the suite overrides these.
-func _pointer_captured() -> bool:
-	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-
-
-func _free_pointer() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 ## Adds the site-store page (balance, what the player owns, Buy buttons) to the game's GameSpice Menu. It reads and buys with the player's own sign-in (the registry's `gs_auth_client`) and says so when nobody is signed in. [param player_key_fn] returns the player's key. Call after the menu is built.

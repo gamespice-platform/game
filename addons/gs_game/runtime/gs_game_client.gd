@@ -629,29 +629,6 @@ func _look_target() -> int:
 	return GSGameClientLook.target(self)
 
 
-func _on_menu_state(any_open: bool) -> void:
-	GSGameClientPointer.menu_state(self, any_open)
-
-
-func _input(event: InputEvent) -> void:
-	# Before the menu's own _unhandled_input, which would open on this same press.
-	if _release_pointer_on_escape(event):
-		get_viewport().set_input_as_handled()
-
-
-## Whether [param event] was an Escape that only freed the captured pointer; nothing is freed while a menu, the chat or the game's keyboard owner has the keys.
-func _release_pointer_on_escape(event: InputEvent) -> bool:
-	return GSGameClientPointer.escape_frees(self, event)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	GSGameClientPointer.click_captures(self, event)
-
-
-func _pointer_wanted() -> bool:
-	return not pointer_fn.is_valid() or bool(pointer_fn.call())
-
-
 ## The leave-site prompt should now be armed ([param want]) or not.
 # hot-script: rules when the leave prompt flips, never per frame
 func _guard_changed(want: bool) -> void:
