@@ -1,7 +1,7 @@
 class_name GSGameCrowdLod
-extends RefCounted
+extends GSSimCrowdLod
 
-## What each member of a non-humanoid crowd (zombies, critters) costs to draw by where it is from the camera: how often its clip advances, whether it casts a shadow and how far it is drawn. One per world view, shared by its member views; [method refresh] once a frame.
+## What each member of a non-humanoid crowd (zombies, critters) costs to draw by where it is from the camera: how often its clip advances, whether it casts a shadow and how far it is drawn. One per world view, shared by its member views. `refresh`, `judges`, `settings` and `classify` are the native base's (gs-sim); `refresh` once a frame.
 ## Humanoids get the same from GSHumanoidFigure. `cl_crowd_lod` 0 turns it off (every clip every frame, shadows always, no draw limit); a settings key (default `crowd_detail`) picks a preset: 0 low, 1 normal, 2 high.
 
 const CHANNEL := "gs.game.crowd_lod"
@@ -15,7 +15,7 @@ const PRESETS := [
 	[40.0, 80.0, 60.0, 160.0, 4],
 ]
 
-## The tiers of a [method classify] code (low three bits), and the bit set past the shadow range.
+## The tiers of a `classify` code (low three bits), and the bit set past the shadow range.
 const TIER_FAR := 3
 const TIER_FARTHEST := 4
 const TIER_OFF := 5
@@ -36,17 +36,6 @@ var offscreen_every := 8
 var detail := 1
 ## The settings key [method follow] reads.
 var detail_key := &"crowd_detail"
-
-var camera_at := Vector3.INF
-var _planes: Array[Plane] = []
-## The shared judge (`GSSimPresentLod`, gs-sim).
-var _native: RefCounted = ClassDB.instantiate(&"GSSimPresentLod")
-var _forward := Vector3.FORWARD
-var _settings := PackedFloat64Array()
-
-
-func _init() -> void:
-	_settings.resize(10)
 
 
 ## Picks preset [param level] (0 low, 1 normal, 2 high).
@@ -76,54 +65,12 @@ func _on_changed(key: StringName, _value: Variant, _why: StringName, store: Obje
 		apply_detail(store.call(&"get_int", detail_key, 1))
 
 
-## Where the camera is and what it sees this frame. Null (or `cl_crowd_lod 0`) keeps every member in view.
-func refresh(camera: Camera3D) -> void:
-	if not enabled or camera == null or not camera.is_inside_tree():
-		camera_at = Vector3.INF
-		_planes.clear()
-		return
-	camera_at = camera.global_position
-	_planes.assign(camera.get_frustum())
-	_forward = -camera.global_transform.basis.z
-
-
 ## How far a member is drawn ([member GeometryInstance3D.visibility_range_end]); 0 (no limit) with `cl_crowd_lod 0`.
 func draw_range() -> float:
 	return draw_until if enabled else 0.0
 
 
-## Whether there is a camera to judge from (see [method refresh]). Without one every code is 0: every frame, with a shadow.
-func judges() -> bool:
-	return camera_at != Vector3.INF and not _planes.is_empty()
-
-
-## The ten settings `GSSimPresentLod.classify` takes, from the ranges above; a whole-crowd batch passes the same.
-func settings() -> PackedFloat64Array:
-	# near2 below zero so every body is frustum-tested; the anim tiers are pushed out of reach.
-	_settings[0] = -1.0
-	_settings[1] = 0.0
-	_settings[2] = 1.5
-	_settings[3] = far * far
-	_settings[4] = near * near
-	_settings[5] = 1.0e30
-	_settings[6] = 1.0e30
-	_settings[7] = shadow_until * shadow_until
-	_settings[8] = 1.0
-	_settings[9] = 0.0
-	return _settings
-
-
-## One code per position of [param ats] in one native call: the tier ([constant TIER_OFF] unseen, else the clip rate
-## by distance) and [constant BEYOND_SHADOW]. All zero when nothing judges ([method judges]).
-func classify(ats: PackedVector3Array) -> PackedInt32Array:
-	if not judges():
-		var all := PackedInt32Array()
-		all.resize(ats.size())
-		return all
-	return _native.call(&"classify", ats, camera_at, _forward, _planes, settings())
-
-
-## Frames between clip advances for a member whose [method classify] code is [param code].
+## Frames between clip advances for a member whose `classify` code is [param code].
 func every_coded(code: int) -> int:
 	match code & TIER_MASK:
 		TIER_OFF:

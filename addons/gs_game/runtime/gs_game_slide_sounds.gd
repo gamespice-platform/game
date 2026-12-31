@@ -162,6 +162,7 @@ static func is_controller(node: Node) -> bool:
 	return false
 
 
+## The bodies being followed, one per live controller; gs-sim refills it when the followed set changes.
 var _bodies: Array[Node3D] = []
 ## Whether the followed set may have changed since the last keep pass: a controller entered or is leaving the tree.
 ## Clear (and the slide and surf nodes the same), the frame skips the controller walk and the two keeps.
@@ -174,40 +175,10 @@ func _on_controller_leaving() -> void:
 	_followed_dirty = true
 
 
-## The bodies being followed, one per live controller; the array is reused each call.
-func bodies() -> Array[Node3D]:
-	var out := _bodies
-	out.clear()
-	for id: int in _controllers.keys():
-		var controller: Node = (_controllers[id] as WeakRef).get_ref()
-		if controller == null or not is_instance_valid(controller) or not controller.is_inside_tree():
-			if controller == null or not is_instance_valid(controller):
-				var _gone := _controllers.erase(id)
-			continue
-		var body := controller.get_parent() as Node3D
-		if body != null:
-			out.append(body)
-	return out
-
-
 ## Followed body to its controller's movement state, resolved once per change of the followed set and held so a direct callable to one stays valid.
 ## Untyped on purpose: a player who leaves is a freed key, and a typed dictionary's loop stops at one with an engine error.
 var _states: Dictionary = {}
 var _spare_states: Dictionary = {}
-
-
-func _sliding(body: Node3D) -> bool:
-	var state: Object = _states.get(body)
-	return state != null and bool(state.call(&"is_sliding"))  # perf-lint: allow dynamic_call GSFpsState is not named here
-
-
-## The state behind [param body]'s first controller, or null when it cannot say whether it slides.
-func _state_of(body: Node3D) -> Object:
-	for child in body.get_children():
-		if _controllers.has(child.get_instance_id()):
-			var state: Object = child.get(&"state") as Object  # perf-lint: allow dynamic_call only when the followed set changes
-			return state if state != null and state.has_method(&"is_sliding") else null  # perf-lint: allow dynamic_call the same
-	return null
 
 
 ## Resolves the bodies again on the next frame: for a host that gives a controller another `state` after it entered the tree.

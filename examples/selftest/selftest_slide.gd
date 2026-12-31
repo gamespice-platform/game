@@ -161,7 +161,7 @@ func _test_slide_sounds() -> void:
 	_check(is_equal_approx(slide.volume, 0.2), "a settings change moves the volume live")
 	body.queue_free()
 	await _frames(2)
-	_check(node.bodies() == [idle], "a freed body is dropped", str(node.bodies()))
+	_check(node._bodies == [idle], "a freed body is dropped", str(node._bodies))
 
 	var schema := StubSchema.new()
 	Sounds.declare(schema)
