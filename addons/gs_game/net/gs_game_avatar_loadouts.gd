@@ -71,6 +71,11 @@ var now_fn: Callable = Callable(Time, &"get_ticks_msec")
 var reads: int = 0
 var refused: int = 0
 
+var _loadout_type: Script = GSGameAvatarLoadoutMessage
+var _model_type: Script = ModelMessage
+var _peer_type: Script = PeerMessage
+var _starter_kinds: Dictionary = STARTER_KINDS
+var _starter_loops: PackedStringArray = STARTER_LOOPS
 var _loadouts: Dictionary = {}
 ## peer id -> the wearable content ids they have equipped.
 var _wearing: Dictionary = {}
@@ -92,92 +97,6 @@ static var _wearable_re: RegEx = null
 static var _model_re: RegEx = null
 
 
-## Called each [member auto_refresh_sec].
-func _refresh_all() -> void:
-	for peer: int in _peers:
-		var _q := refresh(peer)
-
-
-## The roster's join: tell [param peer_id] everyone's loadout, then read theirs.
-func add_peer(peer_id: int) -> void:
-	_peers[peer_id] = true
-	_gen[peer_id] = int(_gen.get(peer_id, 0)) + 1
-	# Who is who goes first: a client needs it to find the figure a loadout or action is for.
-	for other: int in _peers:
-		if other != peer_id:
-			tell_peer(other, peer_id)
-	tell_peer(peer_id)
-	for other: int in _loadouts:
-		if other != peer_id:
-			_send(other, _loadouts[other], peer_id)
-	for other: int in _models:
-		if other != peer_id:
-			_send_model(other, peer_id)
-	_tell_playing(peer_id)
-	var _q := refresh(peer_id, true)
-
-
-## A client's ask: tells [param peer_id] every loadout already read, its own included. False when
-## they are not in the game or asked less than [constant ASK_MIN_SEC] ago.
-func answer(peer_id: int) -> bool:
-	if not _peers.has(peer_id):
-		return false
-	var now := int(now_fn.call())
-	if _asked_at.has(peer_id) and now - int(_asked_at[peer_id]) < int(ASK_MIN_SEC * 1000.0):
-		return false
-	_asked_at[peer_id] = now
-	for other: int in _peers:
-		tell_peer(other, peer_id)
-	for other: int in _loadouts:
-		_send(other, _loadouts[other], peer_id)
-	for other: int in _models:
-		_send_model(other, peer_id)
-	_tell_playing(peer_id)
-	return true
-
-
-## Last, so the client knows who the peer is and which clip an upload is.
-func _tell_playing(peer_id: int) -> void:
-	if relay != null and relay.has_method(&"tell_playing"):
-		relay.call(&"tell_playing", peer_id)
-
-
-## The roster's leave: forget them, and tell everybody to.
-func remove_peer(peer_id: int) -> void:
-	_peers.erase(peer_id)
-	_asked_at.erase(peer_id)
-	_gen[peer_id] = int(_gen.get(peer_id, 0)) + 1
-	_read_at.erase(peer_id)
-	_queue.erase(peer_id)
-	if relay != null and relay.has_method(&"forget"):
-		relay.call(&"forget", peer_id)
-	var _w := _wearing.erase(peer_id)
-	if _loadouts.erase(peer_id):
-		_send(peer_id, [], 0)
-	if _models.erase(peer_id):
-		_send_model(peer_id, 0)
-	tell_peer(peer_id, 0, 0)
-
-
-## Tells [param to_peer] (0: every player) which session [param actor] is. [param userid] -1 reads
-## it from the server (nothing is sent when unknown); 0 makes them forget the peer.
-func tell_peer(actor: int, to_peer: int = 0, userid: int = -1) -> void:
-	if net == null:
-		return
-	var m := PeerMessage.new()
-	m.actor = actor
-	m.userid = userid if userid >= 0 else _userid_of(actor)
-	if userid < 0 and m.userid <= 0:
-		return
-	var targets: Array = [to_peer] if to_peer > 0 else _peers.keys()
-	for p: int in targets:
-		if not net.messages.peer_has(p, PeerMessage.NAME):
-			continue
-		var sent := net.send(m, p)
-		if not sent.ok:
-			GSLog.debug(CHANNEL, "peer identity not sent", {"to": p, "why": sent.error.message})
-
-
 func _userid_of(peer_id: int) -> int:
 	if userid_fn.is_valid():
 		return int(userid_fn.call(peer_id))
@@ -186,41 +105,6 @@ func _userid_of(peer_id: int) -> int:
 	var session: Object = server.call(&"session_of", peer_id)
 	var id: Variant = session.get("userid") if session != null else null
 	return int(id) if id is int else 0
-
-
-## Reads [param peer_id]'s loadout again (they changed it on the site). False when refused: not
-## in the game, read less than [member refresh_min_sec] ago, or the queue is full.
-func refresh(peer_id: int, joining: bool = false) -> bool:
-	if not _peers.has(peer_id) or _queue.has(peer_id):
-		return false
-	var now := int(now_fn.call())
-	if not joining and _read_at.has(peer_id) and now - int(_read_at[peer_id]) < int(refresh_min_sec * 1000.0):
-		return false
-	if _queue.size() >= MAX_QUEUE:
-		GSLog.warn(CHANNEL, "loadout queue full; starter set", {"peer": peer_id})
-		return false
-	_read_at[peer_id] = now
-	_queue.append(peer_id)
-	_pump()
-	return true
-
-
-## The ids [param peer_id] may play, or null when nothing was read (the starter set).
-func ids_for(peer_id: int) -> Variant:
-	if not _loadouts.has(peer_id):
-		return null
-	var out: Array = []
-	for e: Dictionary in _loadouts[peer_id]:
-		out.append(e["id"])
-	return out
-
-
-## The entry for [param id] in [param peer_id]'s loadout, or empty.
-func entry_for(peer_id: int, id: String) -> Dictionary:
-	for e: Dictionary in _loadouts.get(peer_id, []):
-		if e["id"] == id:
-			return e
-	return {}
 
 
 ## The equipped wearables' content ids from the read (`WEARABLES`, the backbone's `wearables` rows): well-formed
@@ -311,13 +195,6 @@ static func parse(actions: Variant) -> Variant:
 	return out
 
 
-func _pump() -> void:
-	while _in_flight < max_concurrent and not _queue.is_empty():
-		var peer: int = _queue.pop_front()
-		_in_flight += 1
-		_read.call_deferred(peer, int(_gen.get(peer, 0)))
-
-
 func _read(peer_id: int, gen: int) -> void:
 	var key := _key_for(peer_id)
 	var res: GSResult = GSResult.success(null)
@@ -363,37 +240,6 @@ func _adopt_model(peer_id: int, id: String) -> void:
 	else:
 		_models[peer_id] = id
 	_send_model(peer_id, 0)
-
-
-func _send_model(actor: int, to_peer: int) -> void:
-	if net == null:
-		return
-	var m := ModelMessage.new()
-	m.actor = actor
-	m.id = model_of(actor)
-	var targets: Array = [to_peer] if to_peer > 0 else _peers.keys()
-	for p: int in targets:
-		if not net.messages.peer_has(p, ModelMessage.NAME):
-			continue
-		var sent := net.send(m, p)
-		if not sent.ok:
-			GSLog.debug(CHANNEL, "avatar model not sent", {"to": p, "why": sent.error.message})
-
-
-func _send(actor: int, entries: Array, to_peer: int) -> void:
-	if net == null:
-		return
-	var m := GSGameAvatarLoadoutMessage.new()
-	m.actor = actor
-	m.entries = entries
-	m.wearables = _wearing.get(actor, PackedStringArray())
-	var targets: Array = [to_peer] if to_peer > 0 else _peers.keys()
-	for p: int in targets:
-		if not net.messages.peer_has(p, GSGameAvatarLoadoutMessage.NAME):
-			continue
-		var sent := net.send(m, p)
-		if not sent.ok:
-			GSLog.debug(CHANNEL, "loadout not sent", {"to": p, "why": sent.error.message})
 
 
 func _key_for(peer_id: int) -> String:

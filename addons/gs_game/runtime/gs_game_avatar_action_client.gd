@@ -52,6 +52,8 @@ var loadouts: Dictionary = {}
 var _online := false
 ## Asks left for the loadouts; repeated, further apart each time, until one is answered (the first may
 ## leave before the connection is up).
+var _action_type: Script = GSGameAvatarActionMessage
+var _ask_type: Script = GSGameAvatarLoadoutAsk
 var _ask_tries := 0
 var _ask_wait := 0.0
 var _ask_gap := 1.0
@@ -163,85 +165,6 @@ func _exit_tree() -> void:
 	_scenes.clear()
 
 
-## [member net], or null offline and once its owner has freed it: this never owns the manager, and
-## may be handed one by [method GSGameAvatarActionMessage.register] that another client's teardown frees.
-# hot-script: rules once per action, clip or figure that appears, never per tick
-func _live_net() -> GSNetManager:
-	if is_instance_valid(net):
-		return net
-	net = null
-	_online = false
-	_ask_tries = 0
-	return null
-
-
-## Called once a second while anything is worn or waited for.
-func _wear_again() -> void:
-	for peer: int in models.ids.keys():
-		var _m := wear_model(peer)
-	for peer: int in worn:
-		var _w := wear(peer)
-	for peer: int in _waiting.keys():
-		_play_waiting(peer)
-
-
-## Asks the server for every loadout: the ones told at the join reached no handler if this attached late.
-func _ask() -> void:
-	_ask_tries -= 1
-	_ask_wait = _ask_gap
-	_ask_gap *= 2.0
-	var sent := net.send(GSGameAvatarLoadoutAsk.new())
-	if not sent.ok:
-		GSLog.debug(CHANNEL, "loadout ask not sent", {"why": sent.error.message})
-
-
-func _on_requested(entry: Dictionary) -> void:
-	var id := String(entry.get("id", ""))
-	var loop := bool(entry.get("loop", false))
-	_play(net.local_peer_id if _live_net() != null else 0, id, loop, 0.0)
-	if not _online:
-		return
-	var request := GSGameAvatarActionMessage.new()
-	request.id = id
-	request.loop = loop
-	var sent := net.send(request)
-	if not sent.ok:
-		GSLog.debug(CHANNEL, "request not sent", {"why": sent.error.message})
-
-
-func _on_message(message: GSNetMessage) -> void:
-	var m := message as GSGameAvatarActionMessage
-	if m == null or m.actor == net.local_peer_id:
-		return
-	var late := maxi(0, net.clock.tick - m.start_tick)
-	_play(m.actor, m.id, m.loop, float(late) / float(maxi(1, net.clock.tick_rate)))
-
-
-func _on_peer(message: GSNetMessage) -> void:
-	var m := message as GSGameAvatarActionMessage.PeerMessage
-	if m == null:
-		return
-	if m.userid > 0:
-		userids[m.actor] = m.userid
-		_keys[m.actor] = StringName("u%d" % m.userid)
-		_learn(m.actor)
-		return
-	var _u := userids.erase(m.actor)
-	var _q := _waiting.erase(m.actor)
-	models.forget(m.actor)
-	var _wo := _worn_on.erase(m.actor)
-	var _we := _wearers.erase(m.actor)
-	_learn(m.actor)
-
-
-func _on_model(message: GSNetMessage) -> void:
-	var m := message as GSGameAvatarActionMessage.ModelMessage
-	if m == null:
-		return
-	models.told(m.actor, m.id)
-	var _w := wear_model(m.actor)
-
-
 ## Draws [param peer_id]'s uploaded avatar on their figure, once per figure; a figure not drawn yet or a file
 ## still on its way is tried again later. True when there is nothing left to do.
 # hot-script: rules once per action, clip or figure that appears, never per tick
@@ -288,32 +211,6 @@ func _learn(peer_id: int) -> void:
 		value = bridge.call(&"session_key", userid) if bridge.has_method(&"session_key") else _keys[peer_id]  # perf-lint: allow dynamic_call duck-typed bridge
 	table[peer_id] = value
 	_seeded[peer_id] = value
-
-
-func _on_loadout(message: GSNetMessage) -> void:
-	var m := message as GSGameAvatarLoadoutMessage
-	if m == null:
-		return
-	# An answer starts with who is who. Without that this is only a broadcast (often our own read), and what
-	# the server told before this attached is still missing: other players' hats and emotes.
-	if userids.has(net.local_peer_id):
-		_ask_tries = 0
-	if m.wearables.is_empty():
-		var _x := worn.erase(m.actor)
-	else:
-		worn[m.actor] = m.wearables
-		_worn_on.erase(m.actor)
-	var _w := wear(m.actor)
-	if m.entries.is_empty():
-		var _e := loadouts.erase(m.actor)
-		return
-	loadouts[m.actor] = m.entries
-	if net != null and m.actor == net.local_peer_id:
-		apply_to_input(m.entries)
-	for e: Dictionary in m.entries:
-		if String(e.get("clip", "")) != "":
-			fetch_clip(e)
-	_play_waiting(m.actor)
 
 
 ## Makes the local keys play what the server says is equipped, keeping the rows [member input] has
@@ -430,64 +327,9 @@ func _fetch_clip(entry: Dictionary) -> void:
 			"why": (res as GSResult).error.message if res is GSResult and not (res as GSResult).ok else "no scene"})
 
 
-## The entry [param peer_id] has equipped under [param id], or empty. The local player's own read counts too.
-func entry_of(peer_id: int, id: String) -> Dictionary:
-	for e: Dictionary in loadouts.get(peer_id, []):
-		if e["id"] == id:
-			return e
-	return _own.get(id, {}) if peer_id == (net.local_peer_id if _live_net() != null else 0) else {}
-
-
 ## Whether the clip for [param id] has arrived (always true for a built-in).
 func has_clip(id: String) -> bool:
 	return not id.contains("/") or _scenes.has(id)
-
-
-## Plays what [param peer_id] waits for as far in as it would be by now; one that is over by then draws nothing.
-# hot-script: rules once per action, clip or figure that appears, never per tick
-func _play_waiting(peer_id: int) -> void:
-	if not _waiting.has(peer_id):
-		return
-	var asked: Array = _waiting[peer_id]
-	var waited := float(Time.get_ticks_msec() - int(asked[3])) / 1000.0
-	if waited > WAIT_SEC:
-		var _w := _waiting.erase(peer_id)
-		return
-	_play(peer_id, asked[0], asked[1], float(asked[2]) + waited)
-	if _waiting.has(peer_id):
-		_waiting[peer_id] = asked  # still not here: the wait counts from the first ask, or it would never end
-
-
-# hot-script: rules once per action, clip or figure that appears, never per tick
-func _play(peer_id: int, id: String, loop: bool, elapsed: float) -> void:
-	var _w := _waiting.erase(peer_id)  # the newest action is the one to see
-	if userids.has(peer_id):
-		_learn(peer_id)  # a bridge rebuilt or cleared since it was told
-	var figure: Object = figure_fn.call(peer_id) if figure_fn.is_valid() else null
-	if figure == null or not is_instance_valid(figure) or not figure.has_method(&"play_action"):
-		if loop and peer_id != (net.local_peer_id if _live_net() != null else 0):
-			_waiting[peer_id] = [id, loop, elapsed, Time.get_ticks_msec()]
-		return
-	if loop and elapsed >= RETOLD_SEC and String(figure.get(&"action") if figure.get(&"action") is StringName else &"") == id:
-		return
-	if bool(figure.call(&"play_action", StringName(id), loop, elapsed)):
-		return
-	if not id.contains("/") or not figure.has_method(&"add_action_scene"):
-		return
-	var entry := entry_of(peer_id, id)
-	if entry.is_empty() or not _scenes.has(id):
-		_waiting[peer_id] = [id, loop, elapsed, Time.get_ticks_msec()]
-		if String(entry.get("clip", "")) != "":
-			var _f := fetch_clip(entry)
-		return
-	if String(entry.get("clip", "")) == "":
-		return
-	var added: Variant = figure.call(&"add_action_scene", StringName(id), _scenes[id], String(entry["clip"]), bool(entry["loop"]))
-	if added is GSResult and (added as GSResult).ok:
-		figure.call(&"play_action", StringName(id), loop, elapsed)
-	else:
-		GSLog.debug(CHANNEL, "clip not playable on this figure", {"id": id,
-			"why": (added as GSResult).error.message if added is GSResult else "?"})
 
 
 ## Hangs [param peer_id]'s wearables on their figure's skeleton once per figure; a figure not drawn
