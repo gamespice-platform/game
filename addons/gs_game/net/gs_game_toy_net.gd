@@ -27,30 +27,3 @@ static func mirror() -> Object:
 	return _mirror
 
 
-func _register_net_vars() -> void:
-	var native := mirror()
-
-	if native != null:
-		native.call(&"bind", self, "gs_game_toy_net.gd", &"toy")  # perf-lint: allow dynamic_call once per toy
-
-	replicate(&"net_position", GSNetVar.Type.VECTOR3_POSITION).interpolated()
-	# Nine bits an element, under a degree: nobody lines a ball up to a degree.
-	replicate(&"net_rotation", GSNetVar.Type.QUATERNION).bits(9).interpolated()
-	replicate(&"net_on", GSNetVar.Type.BOOL)
-	replicate(&"net_count", GSNetVar.Type.UINT).bits(8)
-
-
-## Authority only: the toy's state into the replicated fields, once on registration. A bridge reads all of its toys every tick with [method pull_list].
-func pull() -> void:
-	var native := mirror()
-
-	if native != null:
-		native.call(&"pull", self)  # perf-lint: allow dynamic_call once per toy
-
-
-## Every toy in [param nets], in one call before the snapshot. A script that overrides [method pull] still has its own called.
-static func pull_list(nets: Array) -> void:
-	var native := mirror()
-
-	if native != null:
-		native.call(&"pull_list", nets)  # perf-lint: allow dynamic_call one call a tick
