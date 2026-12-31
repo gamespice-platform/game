@@ -12,7 +12,7 @@ const ADMIN_MODIFIERS := "res://addons/gs_player_controller/fp/core/gs_fps_admin
 ## GSFpsState.Mode.AIR, for the same reason.
 const AIR_MODE := 1
 
-## The bridge, for the roster lookup [method _position_of] needs. Set before [method setup]. An Object: it only has to answer `player_for_peer(peer_id) -> int`.
+## The bridge, for the roster lookup [method _player_of] and the native `_position_of` and `_team_of` need. Set before [method setup]. An Object that answers `player_for_peer(peer_id) -> int` and keeps `_player_of_peer`.
 var bridge: Object = null
 
 var _tools_layout: StringName = &""
@@ -36,18 +36,6 @@ func _mod_movable(_p: Object) -> bool:
 ## Abilities the game adds to, or replaces in, the stock set.
 func _mod_extra_abilities() -> Dictionary:
 	return {}
-
-
-## Which side somebody is on, for the team channel and for team voice. Read off the game rather than cached, because sides change between rounds.
-func _team_of(peer_id: int) -> int:
-	var player := _player_of(peer_id)
-	return int(game.call("team_of", player.get("player_id"))) if player != null else 0
-
-
-## The simulated state, not the node: the node is where the last frame drew them, and a proximity channel resolved against a rendered position has a range a frame's walking out.
-func _position_of(peer_id: int) -> Vector3:
-	var player := _player_of(peer_id)
-	return player.controller.state.position if player != null else Vector3.ZERO
 
 
 func _player_of(peer_id: int) -> Object:

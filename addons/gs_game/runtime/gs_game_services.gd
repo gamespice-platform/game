@@ -458,13 +458,6 @@ func _voice_default_channel() -> int:
 	return 0
 
 
-## Where somebody is standing, for a proximity channel.
-##
-## The simulated state, not the node: a player in a vehicle is reparented into the seat.
-func _position_of(_peer_id: int) -> Vector3:
-	return Vector3.ZERO
-
-
 ## Whether [param listener] can hear [param speaker] through the world, once the distance test passed.
 ##
 ## Both routers ask it, for chat and voice, so nobody reads what they could not hear. The level's question, not the addons': they know a radius, not walls. True (the radius is the whole answer) is the default.
