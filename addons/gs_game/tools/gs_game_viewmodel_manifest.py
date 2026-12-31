@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Folds capture.log's VMCAPTURE/VMSKIP lines into <out>/manifest.json: one entry per weapon, replaced on recapture."""
+import json
+import os
+import sys
+import time
+
+
+def fold(log_lines, out, game, old):
+    items = dict(old.get("items", {}))
+    fresh = {}
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for line in log_lines:
+        if line.startswith("VMCAPTURE "):
+            row = json.loads(line[len("VMCAPTURE "):])
+            entry = fresh.setdefault(row["item"], {"capturedAt": now, "clips": {}, "skipped": {}})
+            name = "%s/%s.mp4" % (row["item"], row["clip"])
+            if os.path.exists(os.path.join(out, name)):
+                entry["clips"][row["clip"]] = {"file": name, "frames": row["frames"], "fps": row["fps"], "peakDb": row["peak_db"]}
+        elif line.startswith("VMSKIP "):
+            parts = line.rstrip("\n").split(" ", 3)
+            if len(parts) == 4:
+                entry = fresh.setdefault(parts[1], {"capturedAt": now, "clips": {}, "skipped": {}})
+                entry["skipped"][parts[2]] = parts[3]
+    items.update({k: v for k, v in fresh.items() if v["clips"]})
+    return {"game": game, "items": items}
+
+
+def main():
+    out, game = sys.argv[1], sys.argv[2]
+    path = os.path.join(out, "manifest.json")
+    old = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            old = json.load(f)
+    with open(os.path.join(out, "capture.log"), errors="replace") as f:
+        data = fold(f, out, game, old)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=1)
+    clips = sum(len(v["clips"]) for v in data["items"].values())
+    print("viewmodel manifest: %d weapons, %d clips in %s" % (len(data["items"]), clips, path))
+
+
+if __name__ == "__main__":
+    main()
