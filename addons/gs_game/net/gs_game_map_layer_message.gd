@@ -42,40 +42,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_uint(kind, 8)
-	w.write_varint(seq)
-	if kind == KIND_ANNOUNCE:
-		w.write_string(map, MAX_TEXT)
-		w.write_string(hash, 64)
-		w.write_varint(size)
-	elif kind == KIND_RESULT:
-		w.write_bool(ok)
-		w.write_string(text, MAX_TEXT)
-	elif BODIES.has(kind):
-		w.write_string(map, MAX_TEXT)
-		w.write_varint(offset)
-		w.write_varint(total)
-		w.write_bytes(data)
-
-
-func _read(r: GSNetReader) -> void:
-	kind = r.read_uint(8)
-	seq = r.read_varint()
-	if kind == KIND_ANNOUNCE:
-		map = r.read_string(MAX_TEXT)
-		hash = r.read_string(64)
-		size = r.read_varint()
-	elif kind == KIND_RESULT:
-		ok = r.read_bool()
-		text = r.read_string(MAX_TEXT)
-	elif BODIES.has(kind):
-		map = r.read_string(MAX_TEXT)
-		offset = r.read_varint()
-		total = r.read_varint()
-		data = r.read_bytes(MAX_PIECE)
-
-
 func _validate() -> GSResult:
 	if kind > KIND_RESULT:
 		return GSResult.fail(GSError.CODE_INVALID, "map layer frame kind out of range")

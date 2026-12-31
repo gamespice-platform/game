@@ -14,16 +14,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_varint(actor)
-	w.write_varint(userid)
-
-
-func _read(r: GSNetReader) -> void:
-	actor = r.read_varint()
-	userid = r.read_varint()
-
-
 func _validate() -> GSResult:
 	if actor <= 0 or userid < 0:
 		return GSResult.fail(GSError.CODE_INVALID, "avatar peer out of range")

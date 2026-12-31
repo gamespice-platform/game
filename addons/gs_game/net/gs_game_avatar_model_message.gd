@@ -17,16 +17,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_varint(actor)
-	w.write_string(id, MAX_ID)
-
-
-func _read(r: GSNetReader) -> void:
-	actor = r.read_varint()
-	id = r.read_string(MAX_ID)
-
-
 func _validate() -> GSResult:
 	if actor <= 0 or id.length() > MAX_ID or (id != "" and not id.begins_with("avatar/")):
 		return GSResult.fail(GSError.CODE_INVALID, "avatar model out of range")

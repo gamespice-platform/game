@@ -10,11 +10,3 @@ const NAME := &"game.avatar_loadout_ask"
 
 func _type_name() -> StringName:
 	return NAME
-
-
-func _write(_w: GSNetWriter) -> void:
-	pass
-
-
-func _read(_r: GSNetReader) -> void:
-	pass

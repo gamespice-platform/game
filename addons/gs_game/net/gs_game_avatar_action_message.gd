@@ -19,20 +19,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_varint(actor)
-	w.write_string(id, 32)
-	w.write_bool(loop)
-	w.write_uint(start_tick, 32)
-
-
-func _read(r: GSNetReader) -> void:
-	actor = r.read_varint()
-	id = r.read_string(32)
-	loop = r.read_bool()
-	start_tick = r.read_uint(32)
-
-
 func _validate() -> GSResult:
 	if id == "" or id.length() > 32:
 		return GSResult.fail(GSError.CODE_INVALID, "avatar action id out of range")

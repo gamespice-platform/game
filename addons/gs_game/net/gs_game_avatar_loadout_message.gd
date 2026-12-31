@@ -32,39 +32,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_varint(actor)
-	var n := entries.size()
-	w.write_varint(n)
-	for i in n:
-		var e: Dictionary = entries[i]
-		w.write_string(String(e.get("id", "")), MAX_ID)
-		w.write_uint(clampi(int(e.get("kind", 0)), 0, 2), 2)
-		w.write_bool(bool(e.get("loop", false)))
-		w.write_string(String(e.get("clip", "")), MAX_CLIP)
-	var worn := wearables.size()
-	w.write_uint(worn, 3)
-	for i in worn:
-		w.write_string(wearables[i], MAX_ID)
-
-
-func _read(r: GSNetReader) -> void:
-	actor = r.read_varint()
-	var n := r.read_varint()
-	entries = []
-	for i in n:
-		if r.exhausted:
-			break
-		var id := r.read_string(MAX_ID)
-		var kind := r.read_uint(2)
-		var loop := r.read_bool()
-		var clip := r.read_string(MAX_CLIP)
-		entries.append({"id": id, "kind": kind, "loop": loop, "clip": clip})
-	wearables = PackedStringArray()
-	for i in r.read_uint(3):
-		wearables.append(r.read_string(MAX_ID))
-
-
 func _validate() -> GSResult:
 	if actor <= 0 or wearables.size() > MAX_WEARABLES:
 		return GSResult.fail(GSError.CODE_INVALID, "avatar loadout out of range")

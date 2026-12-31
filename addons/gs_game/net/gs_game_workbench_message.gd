@@ -28,22 +28,6 @@ func _type_name() -> StringName:
 	return NAME
 
 
-func _write(w: GSNetWriter) -> void:
-	w.write_uint(kind, 8)
-	w.write_varint(seq)
-	w.write_bool(allowed)
-	w.write_string(flags, 64)
-	w.write_string(text, MAX_TEXT)
-
-
-func _read(r: GSNetReader) -> void:
-	kind = r.read_uint(8)
-	seq = r.read_varint()
-	allowed = r.read_bool()
-	flags = r.read_string(64)
-	text = r.read_string(MAX_TEXT)
-
-
 func _validate() -> GSResult:
 	if kind > KIND_ACCESS:
 		return GSResult.fail(GSError.CODE_INVALID, "workbench frame kind out of range")
