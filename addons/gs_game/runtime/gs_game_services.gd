@@ -544,21 +544,6 @@ func _services_name() -> String:
 ## Who a peer is, for a PUNISHMENT: the durable account uid.
 ##
 ## Not what [method _key_of] gives GameSpice Chat: a punishment must survive a reconnect, or a gag ends when the player reconnects.
-func _subject_for_peer(peer_id: int) -> String:
-	var session := _session_for(peer_id)
-
-	if session == null:
-		return ""
-
-	# By path, like everything else here: GameSpice Moderation is not a dependency.
-	var subject: Variant = load("res://addons/gs_moderation/core/gs_punishment_subject.gd")
-
-	if subject != null and subject.has_method("for_uid"):
-		return str(subject.call("for_uid", session.uid()))
-
-	return "uid:%s" % session.uid()
-
-
 ## The key a chat line is attributed to. The session's userid, as a string.
 ##
 ## Not the account uid: two guests behind one device id share it, putting one's words under the other's name.
