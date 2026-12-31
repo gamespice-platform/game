@@ -41,6 +41,7 @@ for ((k = 0; k < shards; k++)); do
   xvfb-run -a -s "-screen 0 ${size}x24" timeout "$limit" "${GODOT:-godot}" --path . --resolution "$size" --fixed-fps "$fps" \
     --write-movie "$movie" --script "$script" -- --out="$out" --fps="$fps" --shard "$k/$shards" "${rest[@]}" > "$log" 2>&1 || rc=$?
   grep -E '^(VMSKIP|WEAPON_LAB)|SCRIPT ERROR|Using Device|Vulkan|OpenGL API' "$log" | grep -vE 'done$' | head -60 || true
+  grep '^VMMODEL ' "$log" || true
   echo "VMSHARD $k/$shards exit $rc"
   while read -r _ item clip first count; do
     dest=$clips/${item}__${clip}.mp4

@@ -35,7 +35,8 @@ The run needs a GPU box (it fails with exit 76 rather than record on software re
 ## Adding a game
 
 The game's `viewmodel_capture.gd` prints `VMCLIP <weapon> <clip> <first frame> <frame count>` for each clip it records and
-`VMSKIP <weapon> <clip> <status>: <why>` for each it cannot. Copy nothing else: add the two preset scripts with the game's
+`VMSKIP <weapon> <clip> <status>: <why>` for each it cannot. For a weapon drawn with a model of another name it also prints
+`VMMODEL <weapon> <model file without extension>`, so the capture is found from that model's asset. Copy nothing else: add the two preset scripts with the game's
 id. A weapon pack is captured in the game that plays it.
 
 ## Into Nightly

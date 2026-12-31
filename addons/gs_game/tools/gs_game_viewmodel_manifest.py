@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folds capture.log's VMCAPTURE/VMSKIP lines into <out>/manifest.json: one entry per weapon, replaced on recapture.
+"""Folds capture.log's VMCAPTURE/VMSKIP/VMMODEL lines into <out>/manifest.json: one entry per weapon, replaced on recapture.
 gs_game_viewmodel_manifest.py <out> <game> [build]: build names the game and native library recorded, on every fresh entry."""
 import json
 import os
@@ -18,6 +18,11 @@ def fold(log_lines, out, game, old, build=""):
             name = "%s/%s.mp4" % (row["item"], row["clip"])
             if os.path.exists(os.path.join(out, name)):
                 entry["clips"][row["clip"]] = {"file": name, "frames": row["frames"], "fps": row["fps"], "peakDb": row["peak_db"]}
+        elif line.startswith("VMMODEL "):
+            parts = line.split()
+            if len(parts) == 3:
+                entry = fresh.setdefault(parts[1], {"capturedAt": now, "build": build, "clips": {}, "skipped": {}})
+                entry["model"] = parts[2]
         elif line.startswith("VMSKIP "):
             parts = line.rstrip("\n").split(" ", 3)
             if len(parts) == 4:
