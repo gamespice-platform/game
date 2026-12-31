@@ -39,7 +39,11 @@ The game's `viewmodel_capture.gd` prints `VMCLIP <weapon> <clip> <first frame> <
 `VMMODEL <weapon> <model file without extension>`, so the capture is found from that model's asset. Copy nothing else: add the two preset scripts with the game's
 id. A weapon pack is captured in the game that plays it.
 
+A game that draws its view model with zee's rig needs no capture script: run `tools/gs_game_viewmodel_lab.gd` with
+`--client=res://game/<client>.tscn` (it takes `--items`, `--only` and `--shard`).
+
 ## Into Nightly
 
 `scripts/assets-captures.sh <game> <checkout>` in the Nightly repo records what is missing or changed, copies the clips to
-the panel and attaches them.
+the panel and attaches them. `scripts/assets-captures-release.sh` does the same
+from a game's latest release build, so a broken main does not stop a recapture.
