@@ -162,8 +162,9 @@ func _game_hibernation(_hibernating: bool) -> void:
 
 ## This game's own columns on the Tab board for one player (kills, points, a side), merged into that player's row of GameSpice Server's roster.
 ## The server's half of the scoreboard: only the server knows some numbers. Keyed by the session; [member roster] finds the player.
-func _game_board_fields(_session: Object) -> Dictionary:
-	return {}
+## Asked for every seat while anybody holds the board: the shipped games' columns are gs-sim's (`port_gs_game/columns.rs`), and `super` gives them to an override.
+func _game_board_fields(session: Object) -> Dictionary:
+	return GSSimStatsBoard.columns(self, session)
 
 
 ## Everything else on the board: `"teams"`, a `"header"`, `"rows"` for non-session players. Optional.
