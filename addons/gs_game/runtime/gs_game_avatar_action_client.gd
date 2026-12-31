@@ -1,5 +1,5 @@
 class_name GSGameAvatarActionClient
-extends Node
+extends GSSimGameFrameNode
 
 ## The client half of avatar actions: a key press plays on the local figure at once and is sent
 ## to the server; what the server relays plays on that peer's figure. An uploaded clip in a
@@ -81,7 +81,6 @@ var _account: Object = null
 var _server_fn: Callable = Callable()
 ## Uploaded actions from the last own read, by id: what plays locally on a server that relays no loadout.
 var _own: Dictionary = {}
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "avatar actions are not asked for and a late figure stays unworn")
 
 
 ## [param p_net] is null offline: the action plays locally and goes nowhere.
@@ -174,12 +173,6 @@ func _live_net() -> GSNetManager:
 	_online = false
 	_ask_tries = 0
 	return null
-
-
-# native-twin: GSSimGameFrame.actions
-func _process(delta: float) -> void:
-	if _frame != null:
-		_frame.actions(self, delta)
 
 
 ## Called once a second while anything is worn or waited for.

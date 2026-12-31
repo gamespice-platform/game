@@ -1,4 +1,4 @@
-extends Node
+extends GSSimGameClientNode
 
 ## [GSGameClient]'s stateless half: the store and avatar-read entry points and the two pointer seams, none of which touch client state. Not used on its own.
 

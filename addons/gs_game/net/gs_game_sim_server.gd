@@ -1,5 +1,5 @@
 class_name GSGameSimServer
-extends Node
+extends GSSimGameFrameNode
 ## The authoritative game of a hosted solo session ([GSGameSimHost]): the same [GSServer] and game module a public
 ## server runs, on loopback. A game extends this with [method _build] and [method _setup].
 ## Flags after `--`: `--port N --ready PATH --cvar name=value` plus the game's own.
@@ -13,7 +13,6 @@ var _alone_sec := 0.0
 var _since_check := 0.0
 var _proof := ""
 var _module: GSGameModule = null
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "a hosted server does not end with its player")
 
 
 ## Creates the game's world, loads its module and returns it; null after [method _die].
@@ -233,12 +232,6 @@ func _apply_cvars(server: GSServer) -> bool:
 
 
 ## Ends the server once its one remote player is gone for a while, or when none ever came: a crashed client cannot tell it to stop.
-# native-twin: GSSimGameFrame.sim_host
-func _process(delta: float) -> void:
-	if _frame != null:
-		_frame.sim_host(self, delta)
-
-
 ## Every few seconds, one line: the tick rate held and what a tick cost (gs-net server counters).
 func _report(net: GSNetManager) -> void:
 	var last: Dictionary = net.perf_counters()

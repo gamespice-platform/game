@@ -1,4 +1,4 @@
-extends Node
+extends GSSimGameFrameNode
 
 ## The scrape of a sliding player, for every first-person game: [GSGameClient] adds one in `setup()`. It finds each GameSpice Player Controller `GSFpsController` as it enters the tree, keeps GameSpice Audio's `GSAudioSlide` on those bodies, follows the server's `sv_slide_sounds` and the player's `slide_volume`. GameSpice Audio is loaded by path; without it, or without a `GSAudioManager` in the registry, nothing plays. No class_name: the client preloads it.
 
@@ -38,7 +38,6 @@ var _watch: Object = null
 var _controllers: Dictionary[int, WeakRef] = {}
 var _bound_link: Object = null
 var _bound_settings: Object = null
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "slides make no sound")
 
 
 ## The server cvar's name, value, description and flags, for the module that binds it.
@@ -238,12 +237,6 @@ func _bind_states(followed: Array[Node3D]) -> void:
 				slide.call(&"untrack", body)  # perf-lint: allow dynamic_call the same
 	_spare_states = _states
 	_states = states
-
-
-# native-twin: GSSimGameFrame.slides
-func _process(_delta: float) -> void:
-	if _frame != null:
-		_frame.slides(self)
 
 
 ## Called after a controller entered or left the tree, never every frame.

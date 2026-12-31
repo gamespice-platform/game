@@ -91,7 +91,6 @@ var map_scripts: GSGameMapScripts = null
 
 ## The map [method report_map] last reported; a different one re-marks every seat loading.
 var _reported_map := ""
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the game module does not tick")
 
 ## Whether this module put its handler on the server's envelope, and the game's property.
 var _handles_cover := false
@@ -438,13 +437,6 @@ func _on_client_spawn(event: GSEvent) -> void:
 			return
 
 	roster.add(session)
-
-
-## One authoritative tick.
-# native-twin: GSSimGameFrame.module
-func _physics_process(delta: float) -> void:
-	if _frame != null:
-		_frame.module(self, delta)
 
 
 ## Called when the server's worker settings changed, never per tick.

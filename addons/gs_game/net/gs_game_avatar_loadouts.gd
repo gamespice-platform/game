@@ -1,5 +1,5 @@
 class_name GSGameAvatarLoadouts
-extends Node
+extends GSSimGameFrameNode
 
 ## The server's copy of every player's equipped emotes, poses and gestures, read from the backbone
 ## with its own credential and told to every client; a client is never believed about its own.
@@ -85,18 +85,11 @@ var _http: GSHttp = null
 var _idle := 0.0
 ## Until the relay looks again for players who walked out of a looping action.
 var _moved_wait := 0.0
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "loadouts are not read again and a walked-out pose does not end")
 var _asked_at: Dictionary = {}
 static var _key_re: RegEx = null
 static var _content_re: RegEx = null
 static var _wearable_re: RegEx = null
 static var _model_re: RegEx = null
-
-
-# native-twin: GSSimGameFrame.loadouts
-func _process(delta: float) -> void:
-	if _frame != null:
-		_frame.loadouts(self, delta)
 
 
 ## Called each [member auto_refresh_sec].

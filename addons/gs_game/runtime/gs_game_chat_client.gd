@@ -1,5 +1,5 @@
 class_name GSGameChatClient
-extends Node
+extends GSSimGameFrameNode
 
 ## The client's half of [GSGameServices]: the chat box and the microphone.
 ##
@@ -121,7 +121,6 @@ var self_mute_enabled: bool = true
 var self_mute: Object = null
 
 var _talking: bool = false
-var _frame: RefCounted = GSNativeHooks.make(&"GSSimGameFrame", "the talk key does nothing")
 
 
 func _ready() -> void:
@@ -382,22 +381,9 @@ func say_locally(text: String, colour: Color = local_colour) -> void:
 		window.call(&"add_text", text, colour)
 
 
-func is_typing() -> bool:
-	return window != null and bool(window.call(&"is_open"))
-
-
 ## Whether this player is talking right now: the key held, and the server allowing voice.
 func is_talking() -> bool:
 	return _talking and voice != null and bool(voice.get(&"server_enabled") if &"server_enabled" in voice else true)
-
-
-## Push to talk. Held, never toggled.
-##
-## Polled, not evented: a frame is not a tick, and what matters is whether the key is down now.
-# native-twin: GSSimGameFrame.talk
-func _process(_delta: float) -> void:
-	if _frame != null:
-		_frame.talk(self)
 
 
 ## The talk key went down or up ([param wanted]).
