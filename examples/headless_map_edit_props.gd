@@ -166,7 +166,7 @@ func _until(done: Callable, frames := 600) -> bool:
 		_wire = []
 		for f: Array in now:
 			var from_server: bool = f[0]
-			var _r := (cn if from_server else sn).receive(f[1], 1 if from_server else PEER)
+			var _r: GSResult = (cn if from_server else sn).receive(f[1], 1 if from_server else PEER)
 		await get_tree().process_frame
 		if _wire.is_empty() and done.call():
 			return true
@@ -181,7 +181,7 @@ func _remote() -> void:
 	cn = _net(false)
 	var client := _layers(cn, "client")
 	sn.add_peer(PEER)
-	var _a := cn.receive(sn.messages.schema_payload(), 1)
+	var _a: GSResult = cn.receive(sn.messages.schema_payload(), 1)
 	var _j := await _until(func() -> bool: return client.layer.map_id == MAP)
 	_check(GSGameMapLayers.current(MAP) == server, "a listen host edits the server's layer")
 	# The server is another machine from here on.

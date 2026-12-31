@@ -174,7 +174,7 @@ func _client_phase(net: GSNetManager, remote: GSGameWorkbenchRemote, api: FakeAp
 	var client := GSGameWorkbenchRemoteClient.attach(cnet)
 	cnet.messages.seal()
 	cnet.send_fn = func(_p: int, payload: PackedByteArray, _d: int) -> void:
-		var rec := net.receive(payload, 5)
+		var rec: GSResult = net.receive(payload, 5)
 		if not rec.ok:
 			print("   server refused frame: ", rec.error.message)
 	net.send_fn = func(_peer: int, payload: PackedByteArray, _d: int) -> void: cnet.receive(payload, 1)

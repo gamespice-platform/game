@@ -150,7 +150,7 @@ func _test_avatar_models() -> void:
 	add_child(client_net)
 	var sent := []
 	server.send_fn = func(peer: int, payload: PackedByteArray, _d: int) -> void:
-		var r := client_net.messages.decode(GSNetReader.new(payload), 1, false)
+		var r: GSResult = client_net.messages.decode(GSNetReader.new(payload), 1, false)
 		if r.ok and r.value is ModelMessage:
 			sent.append([peer, r.value.actor, r.value.id])
 	var lo := GSGameAvatarLoadouts.new()
@@ -170,7 +170,7 @@ func _test_avatar_models() -> void:
 	forged.actor = 6
 	forged.id = "avatar/5/1"
 	var fw := GSNetWriter.new()
-	var _enc := client_net.messages.encode(forged, fw)
+	var _enc: GSResult = client_net.messages.encode(forged, fw)
 	_check(not server.messages.decode(GSNetReader.new(fw.to_bytes()), 6, true).ok, "a client cannot send one")
 	forged.id = "https://evil.test/a.glb"
 	_check(not forged.validate().ok, "nor can a server name a file")
@@ -297,7 +297,7 @@ func _model_asked_by_id() -> void:
 func _actions_told(module: GSGameModule, sent: Array, to: int) -> Array:
 	var out := []
 	for s: Array in sent:
-		var read := module.net.messages.decode(GSNetReader.new(s[1]), 1, false)
+		var read: GSResult = module.net.messages.decode(GSNetReader.new(s[1]), 1, false)
 		if s[0] == to and read.ok and read.value is GSGameAvatarActionMessage:
 			out.append([read.value.actor, read.value.id, read.value.start_tick])
 	return out

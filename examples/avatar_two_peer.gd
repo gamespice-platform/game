@@ -99,7 +99,7 @@ func _serve() -> void:
 		relay.loadouts.add_peer(id))
 	_peer.connect(&"peer_disconnected", func(id: int) -> void:
 		relay.loadouts.remove_peer(id)
-		var _r := _net.remove_peer(id))
+		var _r: Array[GSNetIdentity] = _net.remove_peer(id))
 	var _s := _net.start()
 	print("two-peer server: listening on %d" % _port)
 	get_tree().create_timer(22.0).timeout.connect(func() -> void:
@@ -213,7 +213,7 @@ func _process(_delta: float) -> void:
 	while int(_peer.call(&"get_available_packet_count")) > 0:
 		var from: int = _peer.call(&"get_packet_peer")
 		var pkt: PackedByteArray = _peer.call(&"get_packet")
-		var got := _net.receive(pkt, from)
+		var got: GSResult = _net.receive(pkt, from)
 		if not got.ok:
 			print("two-peer ", _role, ": refused a packet from ", from, ": ", got.error.message)
 

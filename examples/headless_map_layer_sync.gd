@@ -67,7 +67,7 @@ func _until(done: Callable, frames := 600) -> bool:
 			var kind := "down" if from_server else "up"
 			_sent[kind] = int(_sent.get(kind, 0)) + (f[1] as PackedByteArray).size()
 			_sent[kind + "_most"] = maxi(int(_sent.get(kind + "_most", 0)), (f[1] as PackedByteArray).size())
-			var _r := (cn if from_server else sn).receive(f[1], 1 if from_server else PEER)
+			var _r: GSResult = (cn if from_server else sn).receive(f[1], 1 if from_server else PEER)
 		await get_tree().process_frame
 		if _wire.is_empty() and done.call():
 			return true
@@ -76,7 +76,7 @@ func _until(done: Callable, frames := 600) -> bool:
 
 func _join() -> void:
 	sn.add_peer(PEER)
-	var _a := cn.receive(sn.messages.schema_payload(), 1)
+	var _a: GSResult = cn.receive(sn.messages.schema_payload(), 1)
 
 
 func _same(a: GSGameMapLayers, b: GSGameMapLayers) -> bool:

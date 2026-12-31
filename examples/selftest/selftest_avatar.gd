@@ -22,7 +22,7 @@ func _test_avatar_actions() -> void:
 			ask.call(7, "wave")
 			_check(sent.size() == 1 and sent[0][0] == 0, "a starter action is sent to everyone")
 			var back := GSGameAvatarActionMessage.new()
-			var read := module.net.messages.decode(GSNetReader.new(sent[0][1]), 1, false) if not sent.is_empty() else null
+			var read: GSResult = module.net.messages.decode(GSNetReader.new(sent[0][1]), 1, false) if not sent.is_empty() else null
 			_check(read != null and read.ok and read.value is GSGameAvatarActionMessage and read.value.actor == 7 and read.value.id == "wave",
 				"naming who and what")
 			_check(read != null and read.ok and read.value.loop == false, "a built-in's loop is its own, not the client's (asked true)")
@@ -34,7 +34,7 @@ func _test_avatar_actions() -> void:
 				m.loop = loop
 				module.net.messages.dispatch(m)
 			asked_loop.call(7, "dance", false)
-			var dance := module.net.messages.decode(GSNetReader.new(sent[1][1]), 1, false) if sent.size() == 2 else null
+			var dance: GSResult = module.net.messages.decode(GSNetReader.new(sent[1][1]), 1, false) if sent.size() == 2 else null
 			_check(dance != null and dance.ok and dance.value.loop == true, "a looping built-in loops though the client asked not to")
 			sent.resize(1)
 			clock[0] += 1000
@@ -108,7 +108,7 @@ class FakeActionFigure extends RefCounted:
 func _loadout_sent(module: GSGameModule, sent: Array) -> Array:
 	var out := []
 	for s: Array in sent:
-		var read := module.net.messages.decode(GSNetReader.new(s[1]), 1, false)
+		var read: GSResult = module.net.messages.decode(GSNetReader.new(s[1]), 1, false)
 		if read.ok and read.value is GSGameAvatarLoadoutMessage:
 			out.append([s[0], read.value])
 	return out
@@ -162,7 +162,7 @@ func _test_avatar_loadouts() -> void:
 	_check(told.size() == 2 and told[0][1].actor == 5 and told[0][1].ids().has("action/9/1"), "the read loadout is told to every player in", str(told.size()))
 	sent.clear()
 	_check(ask.call(5, "action/9/1") == 1, "an equipped upload passes")
-	var start := module.net.messages.decode(GSNetReader.new(sent[0][1]), 1, false) if not sent.is_empty() else null
+	var start: GSResult = module.net.messages.decode(GSNetReader.new(sent[0][1]), 1, false) if not sent.is_empty() else null
 	_check(start != null and start.ok and start.value.loop == false, "with the loop the loadout says, not the client's")
 	_check(ask.call(5, "dance") == 0, "a starter emote they replaced is refused")
 	_check(ask.call(5, "action/8/1") == 0, "an upload they have not equipped is refused")
@@ -292,8 +292,8 @@ func _loadouts_leave(module: GSGameModule, lo: GSGameAvatarLoadouts, sent: Array
 	forged.actor = 6
 	forged.entries = [{"id": "action/77/1", "kind": 0, "loop": false, "clip": "c"}]
 	var w := GSNetWriter.new()
-	var _enc := module.net.messages.encode(forged, w)
-	var from_client := module.net.messages.decode(GSNetReader.new(w.to_bytes()), 6, true)
+	var _enc: GSResult = module.net.messages.encode(forged, w)
+	var from_client: GSResult = module.net.messages.decode(GSNetReader.new(w.to_bytes()), 6, true)
 	_check(not from_client.ok and lo.ids_for(6) == null, "a client cannot send a loadout")
 	_check(lo.describe().has("reads"), "describe() reports it")
 
@@ -340,7 +340,7 @@ func _test_avatar_loadout_client() -> void:
 	add_child(client)
 	var asks := []
 	net.send_fn = func(_peer: int, payload: PackedByteArray, _d: int) -> void:
-		var r := server_net.messages.decode(GSNetReader.new(payload), 4, true)
+		var r: GSResult = server_net.messages.decode(GSNetReader.new(payload), 4, true)
 		if r.ok and r.value is GSGameAvatarLoadoutAsk:
 			asks.append(true)
 	var fetched := []
@@ -351,8 +351,8 @@ func _test_avatar_loadout_client() -> void:
 	client.attach(net, input, func(peer: int) -> Object: return figures.get(peer))
 	var deliver := func(m: GSNetMessage) -> void:
 		var w := GSNetWriter.new()
-		var _e := server_net.messages.encode(m, w)
-		var read := net.messages.decode(GSNetReader.new(w.to_bytes()), 1, false)
+		var _e: GSResult = server_net.messages.encode(m, w)
+		var read: GSResult = net.messages.decode(GSNetReader.new(w.to_bytes()), 1, false)
 		if read.ok:
 			net.messages.dispatch(read.value)
 	var lm := GSGameAvatarLoadoutMessage.new()
@@ -458,7 +458,7 @@ class FakeGameClient extends Node:
 func _peer_figures(server_net: GSNetManager, net: GSNetManager, deliver: Callable) -> void:
 	var sent: Array = []
 	server_net.send_fn = func(to: int, payload: PackedByteArray, _d: int) -> void:
-		var r := net.messages.decode(GSNetReader.new(payload), 1, false)
+		var r: GSResult = net.messages.decode(GSNetReader.new(payload), 1, false)
 		if r.ok:
 			sent.append([to, r.value])
 	var loadouts := GSGameAvatarLoadouts.new()
@@ -611,8 +611,8 @@ func _loadout_wearables(client: GSGameAvatarActionClient, figures: Dictionary, d
 	wm.actor = 9
 	wm.wearables = PackedStringArray(["wearable/3/1", "wearable/4/2"])
 	var ww := GSNetWriter.new()
-	var _we := server_net.messages.encode(wm, ww)
-	var wr := net.messages.decode(GSNetReader.new(ww.to_bytes()), 1, false)
+	var _we: GSResult = server_net.messages.encode(wm, ww)
+	var wr: GSResult = net.messages.decode(GSNetReader.new(ww.to_bytes()), 1, false)
 	_check(wr.ok and wr.value is GSGameAvatarLoadoutMessage and wr.value.wearables == wm.wearables, "the wearable ids ride the loadout message", str(wr.error.message if not wr.ok else ""))
 	wm.wearables = PackedStringArray(["a", "b", "c", "d", "e", "f", "g", "h"])
 	_check(not wm.validate().ok, "a loadout message with too many wearables is refused")
