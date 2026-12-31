@@ -1,5 +1,5 @@
 class_name GSGameMapLayers
-extends Node
+extends GSSimGameMapLayers
 
 ## The running map's edit layer: loads it over the base map, draws and collides its props, saves it, and keeps every client's copy the same as the server's. See docs/map-layer.md.
 ##
@@ -247,19 +247,6 @@ func _exit_tree() -> void:
 	props = null
 
 
-## Only runs while something waits to be sent.
-func _process(delta: float) -> void:
-	if not _owed.is_empty():
-		# The document must not hold an edit its revision does not count.
-		_flush()
-	for peer: int in _owed.keys():
-		if _wants.allow(peer):
-			_owed.erase(peer)
-			_pipe.push_body(peer, _M.KIND_DOC, _rev, layer.map_id, GSWireDoc.encode(layer.to_dict(), true))
-	_pipe.pump(delta)
-	set_process(_pipe.busy() or not _owed.is_empty())
-
-
 ## Makes the props node once there is a prop to show. Drawn by a client or a solo game; solid on both ends, except on a client whose server is in the same world.
 func _show() -> void:
 	if not is_inside_tree() or is_instance_valid(props) or layer.count(GSGameMapLayer.PROPS) == 0:
@@ -394,41 +381,6 @@ func _save_soon() -> void:
 				var _s := save())
 		add_child(_save_timer)
 	_save_timer.start(maxf(save_delay, 0.01))
-
-
-## Tells the other end what changed since the last time.
-func _flush() -> void:
-	_flushing = false
-	if not _whole and _dirty.is_empty():
-		return
-	var whole := _whole
-	var ops := _dirty.values()
-	var keys := _dirty.keys()
-	_whole = false
-	_dirty = {}
-	if _net == null:
-		return
-	if _net.is_server:
-		_rev += 1
-		_drop_gone()
-		if whole:
-			for peer: int in _viewers:
-				_announce(peer)
-		elif not _viewers.is_empty():
-			var body := GSWireDoc.encode({"ops": ops})
-			for peer: int in _viewers:
-				_pipe.push_body(peer, _M.KIND_OPS, _rev, layer.map_id, body)
-			set_process(true)
-	elif _synced:
-		_seq += 1
-		if whole:
-			_unacked = {"*": _seq}
-			_pipe.push_body(0, _M.KIND_PUT, _seq, layer.map_id, GSWireDoc.encode(layer.to_dict(), true))
-		else:
-			for key: String in keys:
-				_unacked[key] = _seq
-			_pipe.push_body(0, _M.KIND_EDIT, _seq, layer.map_id, GSWireDoc.encode({"ops": ops}))
-		set_process(true)
 
 
 func _send(peer: int, m: GSGameMapLayerMessage) -> void:
