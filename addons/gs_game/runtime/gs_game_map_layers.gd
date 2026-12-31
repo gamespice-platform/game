@@ -5,6 +5,7 @@ extends GSSimGameMapLayers
 ##
 ## An editor changes [member layer] and nothing else, on the server, on a client or solo; this node notices and does the rest. On a client the change shows at once and goes to the server, which checks the workbench's edit flag and either tells everyone or refuses, and a refusal puts the client's copy back.
 
+const _layer_log := GSLog
 const CHANNEL := "game.map_layer"
 const NET_META := &"gs_map_layers"
 const GROUP := &"gs_map_layers"
@@ -410,27 +411,6 @@ func _edit_from(peer: int, m: GSGameMapLayerMessage, body: PackedByteArray) -> G
 	_flush()
 	GSLog.info(CHANNEL, "map layer edit", {"peer": peer, "map": layer.map_id, "ops": (ops as Array).size() if ops is Array else -1, "ok": res.ok, "error": "" if res.ok else res.error.message})
 	return res
-
-
-func _may(peer: int, op: String, tell := true) -> bool:
-	var yes := false
-	if permit_fn.is_valid():
-		yes = bool(permit_fn.call(peer, op))
-	else:
-		var bench := GSGameWorkbenchRemote.of(_net)
-		yes = bench != null and bench.permits_peer(peer, op)
-	if not yes and tell and _warns.allow(peer):
-		GSLog.warn(CHANNEL, "map layer request refused", {"peer": peer, "op": op})
-	return yes
-
-
-func _answer(peer: int, seq: int, res: GSResult, done := "") -> void:
-	var m := _M.new()
-	m.kind = _M.KIND_RESULT
-	m.seq = seq
-	m.ok = res.ok
-	m.text = done if res.ok else res.error.message.left(200)
-	_send(peer, m)
 
 
 func _on_server_known(_peer: int) -> void:
