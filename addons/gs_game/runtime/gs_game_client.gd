@@ -694,7 +694,7 @@ func add_workbench(wb: Node) -> void:
 
 ## A game's own modal (a shop, a loadout) frees the pointer and blocks input until [method release_pointer] with the same [param key]. Keyed, not counted, so two modals cannot underflow it and a second menu closing cannot recapture under the first.
 func hold_pointer(key: Variant) -> void:
-	_Life.hold_pointer(self, key)
+	GSGameClientPointer.set_hold(self, key, true)
 
 
 func _wire_pointer_modals() -> void:
@@ -707,7 +707,7 @@ func _on_node_added(node: Node) -> void:
 
 ## Ends [method hold_pointer]; the pointer is taken back once no hold and no menu remains.
 func release_pointer(key: Variant) -> void:
-	_Life.release_pointer(self, key)
+	GSGameClientPointer.set_hold(self, key, false)
 
 
 func _notification(what: int) -> void:

@@ -40,16 +40,7 @@ static func adopt(node: Node, c) -> void:
 	if node.has_meta(mark):
 		return
 	node.set_meta(mark, true)
-	node.connect(&"pointer_mode_changed", func(on: bool) -> void: on_mode_changed(on, c, node))
+	node.connect(&"pointer_mode_changed", GSSimGameClientPointer.modal_mode.bind(c, node))
 	node.tree_exiting.connect(c.release_pointer.bind(node))
 	if node.has_method(&"is_pointer_mode") and bool(node.call(&"is_pointer_mode")):
 		c.hold_pointer(node)
-
-
-static func on_mode_changed(on: bool, c, node: Node) -> void:
-	if not is_instance_valid(c):
-		return
-	if on:
-		c.hold_pointer(node)
-	else:
-		c.release_pointer(node)

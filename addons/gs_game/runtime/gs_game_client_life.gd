@@ -146,22 +146,6 @@ static func touch_maps(c: Node) -> bool:
 	return true
 
 
-static func hold_pointer(c: Node, key: Variant) -> void:
-	c._pointer_holds[key] = true
-	if c.capture_pointer and c._set_up and not c.gate_only:
-		c._free_pointer()
-	c._refresh_blocked()
-
-
-static func release_pointer(c: Node, key: Variant) -> void:
-	if not c._pointer_holds.erase(key):
-		return
-	c._refresh_blocked()
-	if c.capture_pointer and c._set_up and not c.gate_only and not GSPlatform.is_web() \
-			and not c.is_menu_open() and not c._chat_typing() and not c._busy() and c._pointer_wanted():
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-
-
 static func hit_flinch(sampler_fn: Callable, camera_fn: Callable, aim_fn: Callable, tunables_fn: Callable) -> GSGameHitFlinch:
 	var made := GSGameHitFlinch.new()
 	made.sampler_fn = sampler_fn
