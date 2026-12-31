@@ -120,6 +120,7 @@ var self_mute_enabled: bool = true
 ## built. Null without GameSpice Chat, and then nothing is muted.
 var self_mute: Object = null
 
+var _log_script: Script = GSLog
 var _talking: bool = false
 
 
@@ -239,9 +240,7 @@ func attach(p_bridge: Object) -> GSResult:
 	# One frame out, one call. GameSpice Voice never touches a transport — which is what lets its
 	# whole path run headless — so this is the seam, and without it a client captures,
 	# encodes, counts a frame and sends it nowhere.
-	voice.set(&"send_fn", func(bytes: PackedByteArray) -> void:
-		if bridge != null and bridge.has_method(voice_method):
-			bridge.call(voice_method, bytes))
+	voice.set(&"send_fn", Callable(self, "_send_voice_frame"))
 
 		# [b]No microphone yet.[/b] It opens on the first press of the talk key ([method _process]):
 		# that press is the player agreeing, and in a browser it is when the permission prompt
@@ -364,11 +363,6 @@ func _on_line(wire: Dictionary) -> void:
 	window.call(&"add_said", speaker, text, colour)
 
 
-func _on_voice(payload: PackedByteArray) -> void:
-	if voice != null:
-		var _played: Variant = voice.call(&"receive", payload)
-
-
 ## Something the server said to this player alone: a refusal, a rate limit, a reply.
 func notice(text: String) -> void:
 	if window != null:
@@ -384,23 +378,6 @@ func say_locally(text: String, colour: Color = local_colour) -> void:
 ## Whether this player is talking right now: the key held, and the server allowing voice.
 func is_talking() -> bool:
 	return _talking and voice != null and bool(voice.get(&"server_enabled") if &"server_enabled" in voice else true)
-
-
-## The talk key went down or up ([param wanted]).
-func _talk(wanted: bool) -> void:
-	_talking = wanted
-
-	if not voice.has_method(&"update_talk"):
-		voice.call(&"set_talking", wanted)
-		return
-
-	# The first press opens the microphone; a refusal comes back once a press.
-	var started: GSResult = voice.call(&"update_talk", wanted)
-
-	if wanted and not started.ok:
-		# Not fatal, and said once a press. A machine with no microphone is a legitimate
-		# client and the player can still hear and read everything.
-		GSLog.info(CHANNEL, "no microphone on this machine", {"why": started.error.message})
 
 
 ## Creates the talk action on [member talk_key] if nothing has: a key table that binds it

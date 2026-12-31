@@ -1,6 +1,6 @@
 @tool
 class_name GSGameServices
-extends Node
+extends GSSimGameServices
 
 ## Chat, a website relay, moderation and voice, in the one order that works.
 ##
@@ -601,11 +601,6 @@ func _send_chat(wire: Dictionary, recipients: PackedInt32Array) -> void:
 		link.call("send_chat", int(peer_id), wire)
 
 
-func _send_voice(peer_id: int, payload: PackedByteArray) -> void:
-	if link != null and link.has_method("send_voice"):
-		link.call("send_voice", peer_id, payload)
-
-
 func _session_for(peer_id: int) -> GSClientSession:
 	return server.session_of(peer_id) if server != null else null
 
@@ -639,14 +634,6 @@ func check_admission(session: GSClientSession) -> GSResult:
 	)
 
 	return checked if checked is GSResult else GSResult.success(null)
-
-
-## A voice frame from the wire. What [GSGameModule] wires the bridge's relay to.
-##
-## The speaker is stamped here from the transport's peer: an id inside the payload is a claim any client could forge.
-func relay_voice(speaker_peer: int, bytes: PackedByteArray) -> void:
-	if voice != null:
-		voice.call("relay", speaker_peer, bytes)
 
 
 ## Somebody typed a line. Everything about what it means is GameSpice Chat's.
