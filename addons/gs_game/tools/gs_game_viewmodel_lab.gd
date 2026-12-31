@@ -191,6 +191,8 @@ func _pick(catalogue: Object, args: PackedStringArray) -> Array:
 			print("VMSKIP %s all not in this game's weapon catalogue" % item)
 			continue
 		items.get_or_add(found, []).append(item)
+		if model.get(found, item) != item:
+			print("VMMODEL %s %s" % [item, model[found]])
 	var shard := _arg(args, "--shard").split("/")
 	var k := int(shard[0]) if shard.size() == 2 else 0
 	var n := maxi(int(shard[1]), 1) if shard.size() == 2 else 1
@@ -410,6 +412,9 @@ func _capture_held(args: PackedStringArray) -> void:
 			return (wanted.is_empty() or wanted.has(item)) and (only.is_empty() or only.has(item)))
 		if not items.is_empty():
 			picked.append([id, items])
+		for item: String in items:
+			if item != names[0]:
+				print("VMMODEL %s %s" % [item, names[0]])
 	var shard := _arg(args, "--shard").split("/")
 	var k := int(shard[0]) if shard.size() == 2 else 0
 	var n := maxi(int(shard[1]), 1) if shard.size() == 2 else 1
