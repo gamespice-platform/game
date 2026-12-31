@@ -270,40 +270,6 @@ func _watch_link() -> void:
 		var _c := link.connect(&"chat_received", _on_server_line)
 
 
-## One line from GameSpice Server's chat manager: `{kind, name, text}`.
-func _on_server_line(payload: Dictionary) -> void:
-	var _drawn := draw_server_line(window, payload, server_colour, line_colours.get(&"admin", server_colour))
-
-
-## Draws one of GameSpice Server's own chat payloads in [param box] (a `GSChatWindow`, or anything with `add_text` and `add_said`), and says whether it was a line at all.
-##
-## Static, so a game with its own chat box draws them the same way. Only `system` and `admin` are drawn (player lines come over the bridge, so drawing them here shows each twice); `state` and a payload with no `text` return false.
-static func draw_server_line(
-	box: Object,
-	payload: Dictionary,
-	system_colour: Color = Color(0.98, 0.84, 0.40),
-	admin_colour: Color = Color(0.98, 0.72, 0.35)
-) -> bool:
-	var kind := str(payload.get("kind", ""))
-
-	if box == null or not (kind == "system" or kind == "admin") or not payload.has("text"):
-		return false
-
-	var text := str(payload.get("text", "")).strip_edges()
-
-	if text == "":
-		return false
-
-	var speaker := str(payload.get("name", ""))
-
-	if kind == "system":
-		box.call(&"add_text", text if speaker == "" else "%s %s" % [speaker, text], system_colour)
-		return true
-
-	box.call(&"add_said", speaker, text, admin_colour)
-	return true
-
-
 func _exit_tree() -> void:
 	if link != null and is_instance_valid(link) and link.is_connected(&"chat_received", _on_server_line):
 		link.disconnect(&"chat_received", _on_server_line)
@@ -312,67 +278,6 @@ func _exit_tree() -> void:
 func _connect(signal_name: StringName, handler: Callable) -> void:
 	if bridge.has_signal(signal_name) and not bridge.is_connected(signal_name, handler):
 		var _c := bridge.connect(signal_name, handler)
-
-
-func _on_submitted(text: String, channel_id: StringName) -> void:
-	typing_changed.emit(false)
-
-	if text.strip_edges() == "":
-		return
-
-	if bridge == null:
-		# Echoed rather than sent. Named "you", because offline there is no identity layer to
-		# have a name.
-		if window != null:
-			window.call(&"add_said", "you", text, local_colour)
-		return
-
-	if bridge.has_method(&"ask_say"):
-		bridge.call(&"ask_say", channel_id, text)
-
-
-## One routed line, already decided: `{d: speaker, m: text, c: channel}`. Drawn exactly as
-## the server addressed it.
-func _on_line(wire: Dictionary) -> void:
-	# The server's emoji/links policy (GameSpice Chat's `GSChatRules.policy_wire`: `{p, emoji, links}`, no `m`), first in a
-	# joining client's backlog. The box applies it; a server that never sends one leaves emoji on and links off.
-	if wire.has("p") and not wire.has("m"):
-		if window != null and window.has_method(&"set_policy"):
-			window.call(&"set_policy", bool(wire.get("emoji", true)), bool(wire.get("links", false)))
-		return
-
-	var speaker := str(wire.get("d", ""))
-	var text := str(wire.get("m", ""))
-	var channel_id := StringName(str(wire.get("c", "all")))
-
-	if text == "" or window == null:
-		return
-
-	# A player this reader muted (`sm`): matched by the line's sender key against the
-	# roster, then by name. The box's own `add_said` check is by name only.
-	if speaker != "" and self_mute != null and self_mute.has_method(&"is_muted_line") \
-			and bool(self_mute.call(&"is_muted_line", wire)):
-		return
-
-	var colour: Color = line_colours.get(channel_id, default_colour)
-
-	if speaker == "":
-		window.call(&"add_text", text, colour)
-		return
-
-	window.call(&"add_said", speaker, text, colour)
-
-
-## Something the server said to this player alone: a refusal, a rate limit, a reply.
-func notice(text: String) -> void:
-	if window != null:
-		window.call(&"add_text", text, notice_colour)
-
-
-## A line the game itself wants in the box: a death, a round, an award.
-func say_locally(text: String, colour: Color = local_colour) -> void:
-	if window != null:
-		window.call(&"add_text", text, colour)
 
 
 ## Whether this player is talking right now: the key held, and the server allowing voice.
