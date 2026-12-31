@@ -1,4 +1,4 @@
-extends RefCounted
+extends GSSimWorkbenchFeed
 ## What the workbench panel's Players and Match pages show, and the refusals it says on screen. One of these lives with one panel.
 ## The rows come from whoever owns the match: this process (local panel), or the server over the remote workbench's op "feed", which gives only what the asking admin's flags let them act on.
 
@@ -78,42 +78,6 @@ func _on_action_reply(seq: int, reply: Dictionary) -> void:
 		# The rows that depend on state (the web interface switch, bots) are asked for again.
 		actions()
 		refresh()
-
-
-## Call while the panel is open.
-func tick(delta: float) -> void:
-	_wait -= delta
-	if _wait <= 0.0:
-		refresh()
-
-
-func refresh() -> void:
-	_wait = REMOTE_EVERY if _client != null else LOCAL_EVERY
-	if _panel == null or not is_instance_valid(_panel):
-		return
-	if _client != null:
-		if _seq == 0 and _client.allowed:
-			_players = []
-			_maps = []
-			_ask(0)
-	elif _local.is_valid():
-		var data: Dictionary = _local.call()
-		_show(data.get("players", []), data.get("maps", []), str(data.get("current", "")))
-
-
-func _ask(from: int) -> void:
-	_seq = quiet(_client.request({"op": "feed", "from": from}))
-
-
-func _show(players: Array, maps: Array, current: String) -> void:
-	# Only what moved: a redraw would take the admin's selection with it.
-	if _panel.has_method(&"set_players") and (_shown_players == null or _shown_players != players):
-		_shown_players = players.duplicate(true)
-		_panel.call(&"set_players", players)
-	var both := [maps, current]
-	if _panel.has_method(&"set_maps") and (_shown_maps == null or _shown_maps != both):
-		_shown_maps = both.duplicate(true)
-		_panel.call(&"set_maps", maps, current)
 
 
 func _on_replied(seq: int, reply: Dictionary) -> void:

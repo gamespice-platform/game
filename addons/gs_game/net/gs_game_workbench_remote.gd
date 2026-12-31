@@ -1,5 +1,5 @@
 class_name GSGameWorkbenchRemote
-extends RefCounted
+extends GSSimWorkbenchRemote
 
 ## The server half of the remote workbench: an admin's client edits profiles on a running server. In hosted solo the client that started this process proves it with [member owner_proof] and needs neither the switch nor an account.
 ## Everybody else is checked on the server on every request, in this order: switched on (`sv_workbench_remote`), a known identity (a guest is never an admin), size, rate, then the flag the op needs, held now (so a revoked admin is refused on the next edit).
@@ -47,6 +47,8 @@ var limiter := GSRateLimiter.new(4.0, 8.0)
 var now_fn: Callable = Callable(Time, &"get_ticks_msec")
 
 var _net: GSNetManager = null
+var _factory: Script = GSGameWorkbenchMessage
+var _log_script: Script = GSLog
 ## peer -> last access notice sent (flags string), for peers that asked.
 var _known: Dictionary = {}
 var _last_sweep := 0
@@ -160,19 +162,6 @@ func _claim(peer: int, given: String) -> void:
 	if exempt is Dictionary:
 		exempt[ACTOR_PREFIX + OWNER_UID] = true
 	GSLog.info(CHANNEL, "the player who started this server has the workbench", {"peer": peer})
-
-
-## Re-checks every peer that asked and tells those whose access changed: a revoked flag closes the panel. Call about once a second.
-func poll() -> void:
-	var now := int(now_fn.call())
-	if now - _last_sweep < 1000:
-		return
-	_last_sweep = now
-	for peer: int in _known.keys():
-		if connected_fn.is_valid() and not bool(connected_fn.call(peer)):
-			forget(peer)
-		elif flags_text(peer) != _known[peer]:
-			_tell_access(peer)
 
 
 func flags_text(peer: int) -> String:
@@ -353,17 +342,6 @@ func _peek(uid: String, req: Dictionary) -> Variant:
 	return node
 
 
-func _tell_access(peer: int) -> void:
-	var flags := flags_text(peer)
-	_known[peer] = flags
-	var out := GSGameWorkbenchMessage.new()
-	out.kind = GSGameWorkbenchMessage.KIND_ACCESS
-	out.allowed = not flags.is_empty()
-	out.flags = flags
-	out.text = GSGameWorkbenchMessage.OWNER if is_owner(peer) else ""
-	_send(out, peer)
-
-
 func _reply(peer: int, seq: int, res: GSResult) -> void:
 	var out := GSGameWorkbenchMessage.new()
 	out.kind = GSGameWorkbenchMessage.KIND_REPLY
@@ -378,9 +356,3 @@ static func _wire(res: GSResult) -> Dictionary:
 	return {"ok": false, "error": {"code": res.error.code, "message": res.error.message}}
 
 
-func _send(out: GSGameWorkbenchMessage, peer: int) -> void:
-	if _net == null:
-		return
-	var sent := _net.send(out, peer)
-	if not sent.ok:
-		GSLog.warn(CHANNEL, "workbench frame not sent", {"peer": peer, "why": sent.error.message})

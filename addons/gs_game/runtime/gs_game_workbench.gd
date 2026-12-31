@@ -1,5 +1,5 @@
 class_name GSGameWorkbench
-extends Node
+extends GSSimGameWorkbench
 
 ## Hosts GameSpice Workbench in a game: the in-game panel (`;` or console `workbench`; editor, debug builds, listen hosts) and,
 ## when `workbench.enabled: true` is in cfg/server.yml, the loopback HTTP page. Use: `add_set`, `add_child`, `start`.
@@ -29,6 +29,7 @@ signal denied(reason: String)
 @export var toggle_action: StringName = TOGGLE_ACTION
 ## Callable() -> bool: the player is typing somewhere the focus owner does not show (the chat box, the console line). The key is ignored while it is true.
 var typing_fn: Callable = Callable()
+var _log_script: Script = GSLog
 @export var layer: int = 125
 ## Callable() -> bool: this process hosts a listen game. Unset means no.
 var listen_host_fn: Callable = Callable()
@@ -495,31 +496,6 @@ func feed_data() -> Dictionary:
 	return _Feed.data(GSRegistry.get_node_service(GSServer.SERVICE) as GSServer, players_fn, solo_players_fn, maps_fn, [self, _net_host])
 
 
-func _process(delta: float) -> void:
-	if remote_server != null:
-		remote_server.poll()
-	if _feed != null and is_open():
-		_feed.call(&"tick", delta)
-	if running_http and http != null:
-		http.call("poll")
-
-
-## In [method Node._input]: a menu, HUD or pointer-capture layer that eats the key must not leave it dead. [method handle_key] ignores typing.
-func _input(event: InputEvent) -> void:
-	if not _Keys.is_toggle(event, toggle_action):
-		return
-	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	if overlay == null and not _panel_pending:
-		if not text_has_focus(focus) and not (typing_fn.is_valid() and bool(typing_fn.call())):
-			var why := denied_reason()
-			GSLog.warn(CHANNEL, "workbench key pressed but no panel", {"reason": why})
-			denied.emit(why)
-			get_viewport().set_input_as_handled()
-		return
-	if handle_key(event, focus):
-		get_viewport().set_input_as_handled()
-
-
 func _start_server_tools(server: GSServer) -> void:
 	var console := server.console
 	GSGameServerSettings.ensure_cvars(console)
@@ -624,16 +600,6 @@ func denied_reason() -> String:
 	return "The workbench is not available in this build."
 
 
-## Toggles the panel when [param event] is the toggle action's press and nobody is typing. True when it did.
-func handle_key(event: InputEvent, focus_owner: Control = null) -> bool:
-	if not _Keys.is_toggle(event, toggle_action):
-		return false
-	if text_has_focus(focus_owner) or (typing_fn.is_valid() and bool(typing_fn.call())):
-		return false
-	toggle()
-	return true
-
-
 ## Gives [constant TOGGLE_ACTION] the semicolon unless something (GameSpice Menu's bindings) already registered it.
 static func ensure_action(action: StringName = TOGGLE_ACTION) -> void:
 	_Keys.ensure(action)
@@ -655,10 +621,6 @@ func usable() -> bool:
 
 func _enter_tree() -> void:
 	add_to_group(&"gs_workbench")
-
-
-func is_open() -> bool:
-	return overlay != null and overlay.visible
 
 
 func toggle() -> void:

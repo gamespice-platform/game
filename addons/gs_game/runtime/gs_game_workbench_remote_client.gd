@@ -1,5 +1,5 @@
 class_name GSGameWorkbenchRemoteClient
-extends RefCounted
+extends GSSimWorkbenchClient
 
 ## The client half of the remote workbench: learns from the server whether this player may edit, and forwards edits.
 ##
@@ -27,6 +27,8 @@ var pace_per_sec: float = 3.0
 var pace_burst: float = 6.0
 
 var _net: GSNetManager = null
+var _factory: Script = GSGameWorkbenchMessage
+var _log_script: Script = GSLog
 var _seq := 0
 var _queue: Array[GSGameWorkbenchMessage] = []
 var _tokens := 6.0
@@ -60,47 +62,9 @@ func permit(actor: Variant, flag: String) -> bool:
 	return actor is String and actor == ACTOR and allowed and flags.has(flag)
 
 
-## Sends [param req] to the server. Value: its seq.
-func request(req: Dictionary) -> int:
-	_seq += 1
-	var m := GSGameWorkbenchMessage.new()
-	m.kind = GSGameWorkbenchMessage.KIND_REQUEST
-	m.seq = _seq
-	m.text = JSON.stringify(req)
-	_queue.append(m)
-	_pump()
-	return _seq
-
-
 ## Requests still waiting for their turn.
 func waiting() -> int:
 	return _queue.size()
-
-
-func _pump() -> void:
-	var now := Time.get_ticks_msec()
-	if _tokens_ms == 0:
-		_tokens = pace_burst
-	else:
-		_tokens = minf(pace_burst, _tokens + (now - _tokens_ms) * 0.001 * pace_per_sec)
-	_tokens_ms = now
-	var free := owner or pace_per_sec <= 0.0
-	while not _queue.is_empty() and (free or _tokens >= 1.0):
-		if not free:
-			_tokens -= 1.0
-		_send(_queue.pop_front())
-	if _queue.is_empty() or _pumping:
-		return
-	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null:
-		return
-	_pumping = true
-	tree.create_timer(0.1, true, false, true).timeout.connect(_pump_again, CONNECT_ONE_SHOT)
-
-
-func _pump_again() -> void:
-	_pumping = false
-	_pump()
 
 
 ## Applies a decoded frame; also the entry point of a suite.
@@ -131,9 +95,3 @@ func _on_message(message: GSNetMessage) -> void:
 		handle_message(m)
 
 
-func _send(m: GSGameWorkbenchMessage) -> void:
-	if _net == null:
-		return
-	var sent := _net.send(m)
-	if not sent.ok:
-		GSLog.debug(CHANNEL, "workbench frame not sent", {"why": sent.error.message})
