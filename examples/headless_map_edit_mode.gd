@@ -172,7 +172,7 @@ func _providers(mode: GSGameMapEditMode) -> void:
 		tab.attach({"map_id": "m"})
 		duck.changed.emit()
 	_check(taken and tab != null and tab.rows().size() == 1 and duck.attached.get("map_id") == "m" and heard[0] == 1, "a duck-typed provider is taken: its methods are called and its signal passed on")
-	_check(tab != null and tab.title() == "Duck Zones" and tab.placement("1").is_empty() and not tab.undo() and tab.revert() == "" and mode.unregister_provider("duck_zones") and mode.providers.size() == 1, "what it lacks keeps the default, and it comes out by id")
+	_check(tab != null and tab.title() == "Duck Zones" and tab.call(&"placement", "1").is_empty() and not tab.undo() and tab.revert() == "" and mode.unregister_provider("duck_zones") and mode.providers.size() == 1, "what it lacks keeps the default, and it comes out by id")
 
 
 func _spawns() -> void:

@@ -69,7 +69,7 @@ func _build_button(parent: Control, text: String, hint: String, action: Callable
 ## Every row of the primary object: the editor's own, then the provider's.
 func wanted() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var spot := model.active.placement(model.primary()) if model.active != null and model.primary() != "" else {}
+	var spot: Dictionary = model.active.call(&"placement", model.primary()) if model.active != null and model.primary() != "" else {}
 	if spot.is_empty():
 		return out
 	var pos: Vector3 = spot["pos"]
@@ -216,7 +216,7 @@ func commit(key: String, value: Variant) -> bool:
 func _store(key: String, to: Variant) -> bool:
 	if key.begins_with("own:"):
 		return model.set_property(key.trim_prefix("own:"), to)
-	var spot := model.active.placement(model.primary())
+	var spot: Dictionary = model.active.call(&"placement", model.primary())
 	if key == "yaw":
 		return model.turn_by(float(to) - float(spot["yaw"]))
 	var axis := int(key.get_slice(":", 1))

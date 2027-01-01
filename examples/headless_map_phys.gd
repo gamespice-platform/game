@@ -93,7 +93,7 @@ func _map_props() -> void:
 	var crate := "props/" + keys[1]
 	_check(_value(tab, barrel, "phys_on") == true and _value(tab, barrel, "phys_explode") == true, "a converted barrel shows as physical and explosive")
 	_check(_value(tab, crate, "phys_on") == false, "a crate without phys shows as static")
-	_check(tab.outline(crate).has_volume(), "a map prop has an outline to click")
+	_check(tab.call(&"outline", crate).has_volume(), "a map prop has an outline to click")
 	_check(_rows() == base_rows(), "nothing edited leaves the document's rows")
 	_told.clear()
 	_check(tab.set_property(crate, "phys_on", true), "a static crate is made physical")

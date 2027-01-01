@@ -423,7 +423,7 @@ func _select_box(area: Rect2, adding: bool) -> void:
 	var ids := model.selection.duplicate() if adding else PackedStringArray()
 	for row in model.rows():
 		var object_id := str(row["id"])
-		var spot := model.active.placement(object_id)
+		var spot: Dictionary = model.active.call(&"placement", object_id)
 		if not spot.is_empty() and gizmo.inside(spot["pos"], area):
 			ids.append(object_id)
 	model.select(ids)

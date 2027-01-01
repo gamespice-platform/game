@@ -34,7 +34,7 @@ func _ready() -> void:
 	_check(pads.refuse_reason().is_empty() and pads.kinds().size() == 3 and pads.kinds()[0]["id"] == "random", "random and the game's vehicles are the palette")
 
 	var first := pads.create("tank", Vector3(1, 0, 2), Vector3(-1, 0, 0))
-	_check(first == "pad_1" and pads.placement(first)["yaw"] == 90.0, "a pad is placed facing the camera")
+	_check(first == "pad_1" and pads.call(&"placement", first)["yaw"] == 90.0, "a pad is placed facing the camera")
 	_check(pads.create("plane", Vector3.ZERO, Vector3.FORWARD) == "", "of a vehicle there is")
 	_check(pads.place(first, {"pos": Vector3(4, 0, 2), "yaw": 45.0}) and pads.rows()[0]["pos"] == Vector3(4, 0, 2), "it moves and turns")
 	_check(pads.set_property(first, "team", "red") and pads.set_property(first, "respawn_sec", 12.0)

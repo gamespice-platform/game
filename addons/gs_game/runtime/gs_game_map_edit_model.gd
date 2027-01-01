@@ -296,7 +296,7 @@ func move_by(delta: Vector3) -> bool:
 
 ## Moves the selection so its primary object stands at [param at].
 func move_to(at: Vector3) -> bool:
-	var spot := active.placement(primary()) if active != null else {}
+	var spot: Dictionary = active.call(&"placement", primary()) if active != null else {}
 	return not spot.is_empty() and move_by(at - (spot["pos"] as Vector3))
 
 
@@ -304,7 +304,7 @@ func move_to(at: Vector3) -> bool:
 func turn_by(degrees: float) -> bool:
 	if active == null or selection.is_empty():
 		return false
-	var pivot: Vector3 = active.placement(primary()).get("pos", Vector3.ZERO)
+	var pivot: Vector3 = active.call(&"placement", primary()).get("pos", Vector3.ZERO)
 	var by := Basis(Vector3.UP, deg_to_rad(degrees))
 	return _each(func(object_id: String, spot: Dictionary) -> bool:
 		var to := {}
@@ -359,7 +359,7 @@ func _each(action: Callable) -> bool:
 	return run(func() -> bool:
 		var ok := true
 		for object_id in ids:
-			var spot := active.placement(object_id)
+			var spot: Dictionary = active.call(&"placement", object_id)
 			ok = not spot.is_empty() and bool(action.call(object_id, spot)) and ok
 		return ok)
 
