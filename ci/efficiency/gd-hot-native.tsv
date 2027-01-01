@@ -195,13 +195,9 @@ addons/gs_game/runtime/gs_game_roster.gd::unfollow::hot_gdscript	1
 addons/gs_game/runtime/gs_game_screen_fit.gd::_refit_buttons::hot_gdscript	6
 addons/gs_game/runtime/gs_game_screen_fit.gd::_release::hot_gdscript	11
 addons/gs_game/runtime/gs_game_screen_fit.gd::_safe_shift::hot_gdscript	12
-addons/gs_game/runtime/gs_game_screen_fit.gd::_scale_one::hot_gdscript	15
 addons/gs_game/runtime/gs_game_screen_fit.gd::button_scale_for::hot_gdscript	20
-addons/gs_game/runtime/gs_game_screen_fit.gd::dpi::hot_gdscript	3
 addons/gs_game/runtime/gs_game_screen_fit.gd::fit_buttons::hot_gdscript	10
-addons/gs_game/runtime/gs_game_screen_fit.gd::plan_for::hot_gdscript	7
 addons/gs_game/runtime/gs_game_screen_fit.gd::refit::hot_gdscript	17
-addons/gs_game/runtime/gs_game_screen_fit.gd::target_px_for::hot_gdscript	1
 addons/gs_game/runtime/gs_game_slide_sounds.gd::_scan::hot_gdscript	3
 addons/gs_game/runtime/gs_game_slide_sounds.gd::_start_surf::hot_gdscript	11
 addons/gs_game/runtime/gs_game_slide_sounds.gd::is_controller::hot_gdscript	6

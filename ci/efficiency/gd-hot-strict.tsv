@@ -245,9 +245,6 @@ addons/gs_game/runtime/gs_game_start_content.gd::held_picture::unported_gdscript
 addons/gs_game/runtime/gs_game_start_options.gd::read::unported_gdscript	5
 addons/gs_game/runtime/gs_game_start_options.gd::value::unported_gdscript	1
 addons/gs_game/runtime/gs_game_start_options.gd::values::unported_gdscript	2
-addons/gs_game/runtime/gs_game_stats_feed.gd::_given_key::unported_gdscript	9
-addons/gs_game/runtime/gs_game_stats_feed.gd::_resolve::unported_gdscript	11
-addons/gs_game/runtime/gs_game_stats_feed.gd::_scope_or_null::unported_gdscript	19
 addons/gs_game/runtime/gs_game_stats_feed.gd::_tracker::unported_gdscript	4
 addons/gs_game/runtime/gs_game_stats_feed.gd::end_all::unported_gdscript	6
 addons/gs_game/runtime/gs_game_stats_feed.gd::key_for::unported_gdscript	11
