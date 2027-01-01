@@ -570,10 +570,8 @@ class FakePointerModal extends Node:
 class FakePointerClient extends GSGameClient:
 	var captured: bool = false
 	@warning_ignore("native_method_override")
-	@warning_ignore("native_method_override")
 	func _pointer_captured() -> bool:
 		return captured
-	@warning_ignore("native_method_override")
 	@warning_ignore("native_method_override")
 	func _free_pointer() -> void:
 		captured = false
