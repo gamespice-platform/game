@@ -98,7 +98,7 @@ func _section_map_edit(wb: GSGameWorkbench, model: GSGameMapEditSpawns) -> void:
 	key.keycode = KEY_F9
 	key.physical_keycode = KEY_F9
 	key.pressed = true
-	mode.call(&"_input", key)
+	mode.get_viewport().push_input(key)
 	_check(mode.is_active(), "F9 turns edit mode on")
 	var sites := model.sites()
 	var id := String(sites[0].id) if not sites.is_empty() else ""
@@ -108,7 +108,7 @@ func _section_map_edit(wb: GSGameWorkbench, model: GSGameMapEditSpawns) -> void:
 	var found := false
 	for s: GSSpawnSite in after:
 		found = found or (String(s.id) == id and s.position.is_equal_approx(to))
-	mode.call(&"_input", key)
+	mode.get_viewport().push_input(key)
 	_check(not mode.is_active(), "F9 turns it off")
 	_check(moved and found, "an override moves a spawn", id)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ROOT))
