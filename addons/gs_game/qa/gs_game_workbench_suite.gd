@@ -146,7 +146,7 @@ func _section_permit(wb: GSGameWorkbench, binder: GSGameConfigBinder, edits: Dic
 	else:
 		var other: Variant = wb.api.handle("somebody", {"op": "set", "kind": kind, "id": binder.profile_id, "key": first["key"], "value": first["value"]})
 		_check(not other.ok, "another actor is refused without a permit")
-		wb.permit_fn = func(actor: Variant, _flag: String) -> bool: return actor == _PERMIT_ID
+		wb.permit_fn = func(actor: Variant, _flag: String) -> bool: return actor == _PERMIT_ID  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 		_check(wb.api.handle(_PERMIT_ID, {"op": "set", "kind": kind, "id": binder.profile_id, "key": first["key"], "value": first["value"]}).ok, "a permitted actor edits")
 
 

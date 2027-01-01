@@ -53,12 +53,12 @@ func _on_changed() -> void:
 	changed.emit()
 
 
-func _doc() -> RefCounted:
+func _doc() -> RefCounted:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return editor.doc if is_instance_valid(editor) else null
 
 
 ## Makes [param object_id] the one the world editor's own operations act on; false when it is gone.
-func _aim(object_id: String) -> bool:
+func _aim(object_id: String) -> bool:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	var cut := object_id.find("/")
 	if _doc() == null or cut < 0 or int(_doc().call(&"index_of", object_id.left(cut), object_id.substr(cut + 1))) < 0:
 		return false
@@ -103,18 +103,18 @@ func _team_of(list: String, it: Dictionary) -> String:
 	return "" if team == "any" else team
 
 
-func _base_of(list: String, it: Dictionary) -> Vector3:
+func _base_of(list: String, it: Dictionary) -> Vector3:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	if list == "volumes":
 		var box := _bounds(it)
 		return box.get_center() - Vector3.UP * box.size.y * 0.5
 	return editor._doc_script.call(&"position_of", list, it)
 
 
-func _bounds(it: Dictionary) -> AABB:
+func _bounds(it: Dictionary) -> AABB:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return editor._doc_script.call(&"bounds_of", it)
 
 
-func placement(object_id: String) -> Dictionary:
+func placement(object_id: String) -> Dictionary:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	if not _aim(object_id):
 		return {}
 	var it := editor.selected_item()
@@ -133,7 +133,7 @@ func placement(object_id: String) -> Dictionary:
 	return out
 
 
-func outline(object_id: String) -> AABB:
+func outline(object_id: String) -> AABB:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	# A capture radius is far wider than the point: click on the point, not on the floor around it.
 	if object_id.begins_with("control_points/"):
 		return AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 2.0, 1.0))

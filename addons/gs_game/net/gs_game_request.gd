@@ -18,7 +18,7 @@ func _init(p_kind: int = 0, p_body: PackedByteArray = PackedByteArray()) -> void
 
 
 ## The number of request kinds the game has (its enum's size). Override.
-func _kind_count() -> int:
+func _kind_count() -> int:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	return 0
 
 
@@ -32,7 +32,7 @@ func _read(reader: GSSimNetReader) -> void:
 	body = reader.read_bytes(MAX_BODY)
 
 
-func _validate() -> GSResult:
+func _validate() -> GSResult:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if kind < 0 or kind >= _kind_count():
 		return GSResult.fail(GSError.CODE_INVALID, "Unknown request kind %d." % kind)
 	return GSResult.success(true)

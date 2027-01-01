@@ -135,7 +135,7 @@ func attach(host: Node, wb: GSGameWorkbench, camera_fn: Callable, world_fn: Call
 	m.world_fn = world_fn
 	m.team_count = team_count
 	m.ray_fn = ray_fn if ray_fn.is_valid() else _default_ray.bind(world_fn)
-	m.typing_fn = func() -> bool: return GSGameWorkbench.text_has_focus(host.get_viewport().gui_get_focus_owner())
+	m.typing_fn = func() -> bool: return GSGameWorkbench.text_has_focus(host.get_viewport().gui_get_focus_owner())  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	host.add_child(m)
 	mode = m
 	var rt := wb.api.get("runtime") as GSProfileRuntime

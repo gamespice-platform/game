@@ -22,7 +22,7 @@ func _init(p_of: RefCounted) -> void:
 		of.connect(&"selection_wanted", selection_wanted.emit)
 
 
-func _ask(method: StringName, args: Array, fallback: Variant) -> Variant:
+func _ask(method: StringName, args: Array, fallback: Variant) -> Variant:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return of.callv(method, args) if of.has_method(method) else fallback
 
 
@@ -78,7 +78,7 @@ func rows() -> Array[Dictionary]:
 	return _dictionaries(&"rows", [])
 
 
-func placement(object_id: String) -> Dictionary:
+func placement(object_id: String) -> Dictionary:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return _ask(&"placement", [object_id], {})
 
 
@@ -86,7 +86,7 @@ func place(object_id: String, to: Dictionary) -> bool:
 	return bool(_ask(&"place", [object_id, to], false))
 
 
-func outline(object_id: String) -> AABB:
+func outline(object_id: String) -> AABB:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return of.call(&"outline", object_id) if of.has_method(&"outline") else super(object_id)
 
 

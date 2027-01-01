@@ -101,7 +101,7 @@ static func build_roster(m: GSGameModule) -> void:
 		m._set_peer_loading = true
 
 	if m.bridge != null:
-		roster.add_fn = func(session: GSClientSession) -> Variant:
+		roster.add_fn = func(session: GSClientSession) -> Variant:  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 			if m.bridge == null or not m.bridge.has_method("add_player"):
 				return null
 			return m.bridge.call(
@@ -111,7 +111,7 @@ static func build_roster(m: GSGameModule) -> void:
 				session.display_name
 			)
 
-		roster.remove_fn = func(session: GSClientSession) -> void:
+		roster.remove_fn = func(session: GSClientSession) -> void:  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 			if m.bridge != null and m.bridge.has_method("remove_peer"):
 				m.bridge.call("remove_peer", session.peer_id)
 			if m.noblock != null:
@@ -129,7 +129,7 @@ static func build_roster(m: GSGameModule) -> void:
 			GSGameStoreEntitlements.attach_tree(m.get_tree().root, site_key, GSGameStoreEntitlements.issued_key(s)))
 	var feed := GSGameStatsFeed.new()
 	m.stats_feed = feed
-	feed.map_fn = func() -> String: return m._reported_map
+	feed.map_fn = func() -> String: return m._reported_map  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 	feed.follow(roster)
 	m.stats_board = GSGameStatsBoard.attach(feed, roster)
 

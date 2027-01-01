@@ -40,7 +40,7 @@ static func adopt(node: Node, c) -> void:
 	if node.has_meta(mark):
 		return
 	node.set_meta(mark, true)
-	node.connect(&"pointer_mode_changed", func(on: bool) -> void: GSSimGameClientPointer.modal_mode(on, c, node))
+	node.connect(&"pointer_mode_changed", func(on: bool) -> void: GSSimGameClientPointer.modal_mode(on, c, node))  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 	node.tree_exiting.connect(c.release_pointer.bind(node))
 	if node.has_method(&"is_pointer_mode") and bool(node.call(&"is_pointer_mode")):
 		c.hold_pointer(node)

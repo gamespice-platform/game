@@ -117,14 +117,14 @@ func rows() -> Array[Dictionary]:
 	return out
 
 
-func placement(object_id: String) -> Dictionary:
+func placement(object_id: String) -> Dictionary:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	var at := _index(object_id)
 	if at < 0:
 		return {}
 	return {"pos": _pos(_pads[at]), "yaw": float(_pads[at]["yaw"]), "size": Vector3.ZERO, "turns": true, "resizes": false}
 
 
-func outline(_object_id: String) -> AABB:
+func outline(_object_id: String) -> AABB:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	return BOX
 
 
@@ -336,7 +336,7 @@ func _tell() -> void:
 	changed.emit()
 
 
-func _index(object_id: String) -> int:
+func _index(object_id: String) -> int:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	for i in _pads.size():
 		if _pads[i]["id"] == object_id:
 			return i
@@ -449,7 +449,7 @@ static func _number(value: Variant, fallback: float) -> float:
 	return float(value) if value is float or value is int else fallback
 
 
-static func _pos(pad: Dictionary) -> Vector3:
+static func _pos(pad: Dictionary) -> Vector3:  # hot-script: menu editor or admin tool, driven by input. Per-tick work here: WRITE IT IN RUST.
 	var at: Array = pad["pos"]
 	return Vector3(at[0], at[1], at[2])
 
