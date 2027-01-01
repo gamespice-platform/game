@@ -444,7 +444,7 @@ func _capture_held(args: PackedStringArray) -> void:
 			var camera := root.get_camera_3d()
 			var ahead := camera.global_position - camera.global_basis.z * 1.5
 			if gun:
-				audio.on_shot(ahead, true)
+				audio.play_flat(&"gunshot_near")  # the client plays this id from gs-sim (murder/shot_view.rs)
 			else:
 				audio.on_stab(ahead, false)
 		await _clip(items, "fire" if gun else "melee", 45, [[3, strike], [27, strike]])
