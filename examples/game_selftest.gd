@@ -458,7 +458,7 @@ func _test_still_loading() -> void:
 	GSLog.set_channel_level(GSGameRoster.CHANNEL, GSLog.Level.WARN)
 	GSLog.add_sink(_capture_warning)
 	var before := roster.load_timeouts
-	_module._physics_process(1.0 / 60.0)
+	_module.step_frame(1.0 / 60.0)
 	GSLog.remove_sink(_capture_warning)
 	GSLog.clear_channel_level(GSGameRoster.CHANNEL)
 	_check(not _module.is_loading(51) and not _module.is_loading(52) and roster.load_timeouts > before,

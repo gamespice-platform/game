@@ -266,7 +266,7 @@ func _test_client_page_guard() -> void:
 	plain.use_gate = false
 	plain.link = GuardLink.new()
 	host.add_child(plain)
-	plain._process(0.0)
+	plain.step_frame(0.0)
 	_check(not plain.describe()["leave_guard_installed"] and not plain.describe()["leave_guard"],
 		"off the web nothing is installed or armed")
 
@@ -278,24 +278,24 @@ func _test_client_page_guard() -> void:
 	client.web_guard_fn = func(code: String) -> void: sent.append(code)
 	host.add_child(client)
 	_check(sent.size() == 1 and sent[0] == "install", "the guard is installed once")
-	client._process(0.0)
+	client.step_frame(0.0)
 	_check(sent.size() == 1 and not client.describe()["leave_guard"], "a disconnected link does not arm it")
 	link.up = true
-	client._process(0.0)
+	client.step_frame(0.0)
 	_check(sent.size() == 2 and "arm" == sent[1] and client.describe()["leave_guard"],
 		"a connected link arms the prompt")
-	client._process(0.0)
+	client.step_frame(0.0)
 	_check(sent.size() == 2, "and a steady state sends nothing")
 	client.clear_leave_guard()
 	_check(sent.size() == 3 and "disarm" == sent[2] and not client.describe()["leave_guard"],
 		"a deliberate navigation can clear it")
-	client._process(0.0)
+	client.step_frame(0.0)
 	link.up = false
-	client._process(0.0)
-	client._process(0.0)
+	client.step_frame(0.0)
+	client.step_frame(0.0)
 	_check(not client.describe()["leave_guard"] and sent.size() == 5, "a dropped link disarms it")
 	link.up = true
-	client._process(0.0)
+	client.step_frame(0.0)
 	client.queue_free()
 	await get_tree().process_frame
 	_check("disarm" == sent[sent.size() - 1], "leaving the tree disarms it")
@@ -308,7 +308,7 @@ func _test_client_page_guard() -> void:
 	var off_sent: Array = []
 	offline.web_guard_fn = func(code: String) -> void: off_sent.append(code)
 	host.add_child(offline)
-	offline._process(0.0)
+	offline.step_frame(0.0)
 	_check(off_sent.size() == 2 and "arm" == off_sent[1] and not offline.is_in_live_game(),
 		"a solo game (offline) arms the prompt too")
 	host.queue_free()
@@ -342,8 +342,7 @@ func _test_client_prewarm() -> void:
 	var paths := GSGameScenePrewarm.scene_paths([PrewarmDef.new(path), PrewarmDef.new(""), PrewarmDef.new(path), 3, null])
 	_check(paths.size() == 1 and paths[0] == path, "scene_paths_of keeps each scene_path once and skips the rest")
 	var drawn: Array[Resource] = []
-	var named := PackedStringArray()
-	GSGameScenePrewarm.collect_scene(packed, drawn, named)
+	var named: PackedStringArray = GSGameScenePrewarm.collect_scene(packed, drawn)
 	_check(drawn.size() == 2 and drawn.has(box) and drawn.has(mat), "its scene state hands over its mesh and material, nothing instanced")
 	_check(named == PackedStringArray(["res://props/crate.glb"]), "and the model path a prop script would load at spawn, to load too")
 

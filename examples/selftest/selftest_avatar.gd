@@ -249,17 +249,17 @@ func _loadouts_reequip(module: GSGameModule, lo: GSGameAvatarLoadouts, sent: Arr
 	lo.auto_refresh_sec = 60.0
 	clock[0] += 31000
 	sent.clear()
-	lo._process(30.0)
+	lo.step_frame(30.0)
 	for i in 4:
 		await get_tree().process_frame
 	_check(lo.reads > 0 and sent.is_empty() and lo.ids_for(5).has("action/9/1"), "the periodic read waits for its interval", str(lo.ids_for(5)))
-	lo._process(31.0)
+	lo.step_frame(31.0)
 	for i in 4:
 		await get_tree().process_frame
 	_check(lo.ids_for(5).has("dance") and not lo.ids_for(5).has("action/9/1") and not _loadout_sent(module, sent).is_empty(), "a player who re-equips is read again and told", str(lo.ids_for(5)))
 	clock[0] += 31000
 	sent.clear()
-	lo._process(61.0)
+	lo.step_frame(61.0)
 	for i in 4:
 		await get_tree().process_frame
 	_check(_loadout_sent(module, sent).is_empty(), "a re-read that changed nothing tells nobody")
@@ -313,7 +313,7 @@ func _freed_net() -> void:
 	var pending := client._ask_tries > 0
 	client.userids[4] = 2
 	net.free()
-	client._process(1.1)
+	client.step_frame(1.1)
 	_check(pending and client._ask_tries == 0 and client.net == null and not client._online, "a manager freed with an ask pending takes the client offline")
 	input.action_requested.emit({"id": "wave", "loop": false})
 	_check(played == [0] and client.entry_of(4, "wave").is_empty(), "and a press still plays locally", str(played))

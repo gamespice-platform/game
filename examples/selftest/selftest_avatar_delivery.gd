@@ -77,17 +77,17 @@ class FakeActionInput extends Node:
 ## Asks for the loadouts repeat until the server has said who this client is: a broadcast alone is not an answer.
 func _check_asks(client: GSGameAvatarActionClient, asks: Array, deliver: Callable, lm: GSGameAvatarLoadoutMessage) -> void:
 	_check(asks.size() == 1, "attaching asks the server for the loadouts it may have missed", str(asks.size()))
-	client._process(1.1)
+	client.step_frame(1.1)
 	_check(asks.size() == 2, "and asks again while none has come")
 	deliver.call(lm)
-	client._process(10.0)
+	client.step_frame(10.0)
 	_check(asks.size() == 3, "a broadcast before it was told who is who is not an answer", str(asks.size()))
 	var me := GSGameAvatarActionMessage.PeerMessage.new()
 	me.actor = 4
 	me.userid = 2
 	deliver.call(me)
 	deliver.call(lm)
-	client._process(10.0)
+	client.step_frame(10.0)
 	_check(asks.size() == 3, "and it stops once one is answered", str(asks.size()))
 
 
@@ -95,18 +95,18 @@ func _check_asks(client: GSGameAvatarActionClient, asks: Array, deliver: Callabl
 func _check_blocked_input(client: GSGameAvatarActionClient, input: FakeActionInput) -> void:
 	var blocked := [true]
 	client.blocked_fn = func() -> bool: return blocked[0]
-	client._process(0.01)
+	client.step_frame(0.01)
 	var off := not input.enabled
 	blocked[0] = false
-	client._process(0.01)
+	client.step_frame(0.01)
 	var on := input.enabled
 	input.enabled = false
-	client._process(0.01)
+	client.step_frame(0.01)
 	var kept := not input.enabled
 	blocked[0] = true
-	client._process(0.01)
+	client.step_frame(0.01)
 	blocked[0] = false
-	client._process(0.01)
+	client.step_frame(0.01)
 	_check(off and on and kept and input.enabled, "the input follows blocked_fn, written only when it changes")
 	client.blocked_fn = Callable()
 
@@ -217,16 +217,16 @@ func _models_on_a_client(net: GSNetManager) -> void:
 	_check(fetched.is_empty(), "nothing is fetched before the figure is drawn")
 	var fig := FakeWornFigure.new()
 	figures[5] = fig
-	client._process(5.0)
+	client.step_frame(5.0)
 	for i in 3:
 		await get_tree().process_frame
-	client._process(5.0)
+	client.step_frame(5.0)
 	_check(fetched == ["avatar/5/1"] and fig.worn.size() == 1, "the model is fetched once and worn once", "%s %s" % [fetched, fig.worn])
 	var next := FakeWornFigure.new()
 	next.refuse = true
 	figures[5] = next
-	client._process(5.0)
-	client._process(5.0)
+	client.step_frame(5.0)
+	client.step_frame(5.0)
 	_check(next.worn.size() == 1 and next.cleared == 1 and fetched.size() == 1, "a new figure is dressed from the kept scene, and a refused rig is not retried")
 	m.id = ""
 	net.messages.dispatch(m)
@@ -320,7 +320,7 @@ func _late_joiner_sees_loops(module: GSGameModule, relay: GSGameAvatarActionRela
 	relay.tell_playing(6)
 	_check(sent.is_empty(), "a player is not told their own")
 	at[6] = Vector3(3, 0, 1)
-	lo._process(1.0)
+	lo.step_frame(1.0)
 	at[6] = Vector3(1, 0, 1)
 	_check(join.call(20).is_empty(), "somebody who walked off and came back is standing")
 	_d = ask.call(6, "dance")
@@ -343,14 +343,14 @@ func _loop_waits_for_figure(client: GSGameAvatarActionClient, figures: Dictionar
 		act.id = "dance" if peer == 11 else "wave"
 		act.loop = peer == 11
 		deliver.call(act)
-	client._process(2.0)
+	client.step_frame(2.0)
 	var asked_at: int = client._waiting[11][3] if client._waiting.has(11) else -1
-	client._process(2.0)
+	client.step_frame(2.0)
 	_check(asked_at >= 0 and client._waiting.has(11) and client._waiting[11][3] == asked_at, "the wait counts from the first ask")
 	figures[11] = two[0]
 	figures[12] = two[1]
-	client._process(2.0)
-	client._process(2.0)
+	client.step_frame(2.0)
+	client.step_frame(2.0)
 	_check(figures[11].played.size() == 1 and figures[11].played[0][0] == "dance", "a loop told before its figure exists plays once it does", str(figures[11].played))
 	_check(figures[12].played.is_empty(), "a one-shot does not")
 	figures[11].action = &"dance"
@@ -367,10 +367,10 @@ func _ask_leaves_registry_open(client: GSGameAvatarActionClient) -> void:
 	var _s := net.setup()
 	var _r := GSGameAvatarActionMessage.register(net)
 	client.connect_net(net)
-	client._process(0.1)
+	client.step_frame(0.1)
 	var later := GSGameWorkbenchMessage.register(net)
 	_check(later.ok and client._ask_tries == 5, "a type registered after the avatar actions is not refused", str(later.error))
 	net.messages.seal()
-	client._process(0.1)
+	client.step_frame(0.1)
 	_check(client._ask_tries == 4, "and the ask goes out once the registry is sealed", str(client._ask_tries))
 	net.free()
