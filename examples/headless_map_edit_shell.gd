@@ -55,12 +55,14 @@ class Boxes extends Provider:
 		return out
 
 	@warning_ignore("native_method_override")
+	@warning_ignore("native_method_override")
 	func placement(object_id: String) -> Dictionary:
 		if not objects.has(object_id):
 			return {}
 		var o: Dictionary = objects[object_id]
 		return {"pos": o["pos"], "yaw": o["yaw"], "size": o["size"], "turns": true, "resizes": true}
 
+	@warning_ignore("native_method_override")
 	@warning_ignore("native_method_override")
 	func outline(object_id: String) -> AABB:
 		var s: Vector3 = objects[object_id]["size"]
