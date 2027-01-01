@@ -15,4 +15,4 @@ var link: Node = null
 var rtt_source: Callable = Callable()
 
 
-const _io_result := GSResult
+var _io_result: Variant = GSResult

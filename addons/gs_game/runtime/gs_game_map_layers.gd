@@ -5,7 +5,7 @@ extends GSSimGameMapLayers
 ##
 ## An editor changes [member layer] and nothing else, on the server, on a client or solo; this node notices and does the rest. On a client the change shows at once and goes to the server, which checks the workbench's edit flag and either tells everyone or refuses, and a refusal puts the client's copy back.
 
-const _layer_log := GSLog
+var _layer_log: Variant = GSLog
 const CHANNEL := "game.map_layer"
 const NET_META := &"gs_map_layers"
 const GROUP := &"gs_map_layers"
