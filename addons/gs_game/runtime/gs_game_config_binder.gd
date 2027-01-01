@@ -310,6 +310,7 @@ static func _enum_check(text: String, name: String, allowed: Array) -> GSResult:
 	return GSResult.fail(GSError.CODE_INVALID, "%s must be one of %s" % [name, str(allowed)])
 
 
+# hot-script: rules runs when a setting changes. Per-tick work here: WRITE IT IN RUST.
 static func _to_text(v: Variant) -> String:
 	if v is bool:
 		return "1" if v else "0"
@@ -373,6 +374,7 @@ func _on_profile(kind: String, id: String, _rev: int) -> void:
 	_rt_keys[kind] = now
 
 
+# hot-script: rules runs when a setting changes. Per-tick work here: WRITE IT IN RUST.
 func _assign(key: String, v: Variant, source: String) -> void:
 	if str(config.get(key)) == str(v):
 		return
