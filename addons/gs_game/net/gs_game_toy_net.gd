@@ -20,6 +20,7 @@ var _seen: bool = false
 static var _mirror: Object = null
 
 
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 static func mirror() -> Object:
 	if _mirror == null and ClassDB.class_exists(&"GSSimBodyMirror"):
 		_mirror = ClassDB.instantiate(&"GSSimBodyMirror")

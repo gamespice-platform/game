@@ -99,6 +99,7 @@ var _asked := ""
 # Hooks a game overrides
 
 ## The client scene's path (the shipped main scene).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _scene() -> String:
 	return String(ProjectSettings.get_setting("application/run/main_scene", ""))
 
@@ -114,6 +115,7 @@ func _default_clips() -> PackedStringArray:
 
 
 ## Scratch settings so the run leaves the player's saved ones alone; keep the result alive.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _scratch() -> Variant:
 	return null
 
@@ -126,11 +128,13 @@ func _configure_client(c: Node) -> void:
 
 
 ## Mounts one staged pack as a delivered one; the default refuses (a game with local-pack support overrides it).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _mount_pack(_id: String, _dir: String) -> GSResult:
 	return GSResult.fail("no_local_packs", "this game's real_match.gd does not mount --local-packs")
 
 
 ## The map ids to play when --maps is absent and no pack is mounted. Default: the client's `map_menu_rows()` entries named `map:<id>`.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _default_maps() -> PackedStringArray:
 	var out := PackedStringArray()
 	if not client.has_method(&"map_menu_rows"):
@@ -147,6 +151,7 @@ func _default_maps() -> PackedStringArray:
 
 
 ## Changes the running client to [param map_id] under [param mode]; returns the result.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _change_map(map_id: String, mode: String) -> GSResult:
 	if not client.has_method(&"change_from_menu"):
 		return GSResult.success(null)
@@ -402,6 +407,7 @@ func _initialize() -> void:
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _run() -> void:
 	var _keep: Variant = _scratch()
 	var packed := _mount_local_packs()
@@ -445,6 +451,7 @@ func _run() -> void:
 
 
 ## Mounts every pack under [member local_packs] (project-relative or absolute); returns the ids mounted.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _mount_local_packs() -> PackedStringArray:
 	var ids := PackedStringArray()
 	if local_packs.is_empty():
@@ -464,6 +471,7 @@ func _mount_local_packs() -> PackedStringArray:
 	return ids
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _boot(tier: String) -> void:
 	client = (load(_scene()) as PackedScene).instantiate()
 	_configure_client(client)
@@ -496,6 +504,7 @@ func _seconds(sec: float) -> void:
 	await create_timer(sec).timeout
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _view() -> SubViewport:
 	var view := SubViewport.new()
 	view.size = root.size

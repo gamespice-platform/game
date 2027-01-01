@@ -81,6 +81,7 @@ func search(text: String = "", category: String = "") -> Array[Dictionary]:
 
 
 ## The prop's scene, kept once loaded; null when it is unknown or does not load.
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 func scene(id: String) -> PackedScene:
 	if not _scenes.has(id):
 		var path := str((_props.get(id, {}) as Dictionary).get("path", ""))

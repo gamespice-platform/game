@@ -22,6 +22,7 @@ func attach(root: Window, current: GSGameScreenFit) -> GSGameScreenFit:
 
 
 ## Records the request (replacing an earlier one for the same buttons) and applies it when [param fit] is attached; 1 otherwise.
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 func request(fit: GSGameScreenFit, buttons_in: Variant, layout: Array) -> float:
 	if buttons_in == null or not is_instance_valid(buttons_in):
 		return 1.0

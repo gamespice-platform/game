@@ -113,6 +113,7 @@ func _on_refused(seq: int, message: String) -> void:
 
 ## The match on [param server] (a GSServer, or null in solo) as player rows {id, name, sub, tags, ping, bot}. [param solo]
 ## is the game's own roster rows: all of them without a server console, only its bots beside a server's sessions.
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 static func server_players(server: GSServer, solo: Callable) -> Array:
 	var out: Array = []
 	var hosted := server != null and server.console != null
@@ -135,6 +136,7 @@ static func changer(nodes: Array) -> Callable:
 
 
 ## {players, maps, current}: the game's functions first, then the server, then the match found from [param nodes].
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 static func data(server: GSServer, players_fn: Callable, solo_fn: Callable, maps_fn: Callable, nodes: Array) -> Dictionary:
 	var found := _World.find(nodes)
 	var solo := solo_fn if solo_fn.is_valid() else func() -> Array: return _World.players(found[1], found[0])
@@ -154,6 +156,7 @@ static func data(server: GSServer, players_fn: Callable, solo_fn: Callable, maps
 
 ## The maps the server can change to and the one it is on: {maps, current}. The `map` command's completer says; a server
 ## with no `map` command changes games instead. A `map` command with no completer says nothing (give `maps_fn`).
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 static func server_maps(server: GSServer) -> Dictionary:
 	var maps: Array = []
 	var current := ""

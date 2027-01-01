@@ -242,6 +242,7 @@ func has(id: StringName) -> bool:
 
 
 ## The row for [param id] (id, label, offset, radius, slot), or empty.
+# hot-script: menu runs when a screen is built or refreshed. Per-tick work here: WRITE IT IN RUST.
 func row(id: StringName) -> Dictionary:
 	var i := _find(id)
 	return _rows[i].duplicate() if i >= 0 else {}
@@ -251,6 +252,7 @@ func describe() -> Dictionary:
 	return {"preset": String(preset_name), "cluster": String(cluster), "ids": ids()}
 
 
+# hot-script: menu runs when a screen is built or refreshed. Per-tick work here: WRITE IT IN RUST.
 func _find(id: StringName) -> int:
 	for i in _rows.size():
 		if _rows[i]["id"] == id:

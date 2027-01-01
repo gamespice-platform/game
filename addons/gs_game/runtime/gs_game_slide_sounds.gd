@@ -182,5 +182,6 @@ var _spare_states: Dictionary = {}
 
 
 ## Resolves the bodies again on the next frame: for a host that gives a controller another `state` after it entered the tree.
+# hot-script: rules runs when a host swaps a player state. Per-tick work here: WRITE IT IN RUST.
 func refresh_followed() -> void:
 	_followed_dirty = true

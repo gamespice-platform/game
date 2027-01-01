@@ -131,6 +131,7 @@ static func set_map(node: Node, map_id: String) -> void:
 
 
 ## Counts a message of [param bytes] for [param cls] in the perf report's network table (`0` in, `1` out), for a transport that does not go through GameSpice Net. One dynamic property read when no recording runs; nothing when GameSpice Profiler is not in the build.
+# hot-script: rules for the profiler, off in a normal match. Per-tick work here: WRITE IT IN RUST.
 static func net_cost(cls: StringName, dir: int, bytes: int) -> void:
 	if _net_cls == null:
 		_net_cls = _resolve(NET_SCRIPT)

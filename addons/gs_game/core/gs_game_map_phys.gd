@@ -168,15 +168,18 @@ static func _box_of(rec: Dictionary, yaw: float) -> Dictionary:
 	return {"size": [side, side, side], "centre": [at[0], float(at[1]) + side * 0.5, at[2]], "yaw": yaw}
 
 
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 static func _is_vec(value: Variant) -> bool:
 	return value is Array and (value as Array).size() == 3
 
 
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 static func _vec(value: Variant) -> Vector3:
 	return Vector3(float(value[0]), float(value[1]), float(value[2])) if _is_vec(value) else Vector3.ZERO
 
 
 ## A world-aligned box around a row_of() record, or an empty one.
+# hot-script: rules runs on a request, a roster change or a map load. Per-tick work here: WRITE IT IN RUST.
 static func bounds_of(row: Dictionary) -> AABB:
 	var box: Dictionary = row.get("box", {})
 	if box.is_empty():

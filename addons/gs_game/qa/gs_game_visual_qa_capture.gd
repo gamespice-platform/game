@@ -30,11 +30,13 @@ var clip_limits := {}
 # Hooks a game overrides
 
 ## The item names (weapon ids, avatar names, NPC kinds).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _items() -> PackedStringArray:
 	return PackedStringArray()
 
 
 ## The clip names of [param item] (animations, or scripted actions such as walk_circle).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _clips(_item: String) -> PackedStringArray:
 	return PackedStringArray()
 
@@ -45,16 +47,19 @@ func _build() -> void:
 
 
 ## Puts [param item] in the scene and readies [param clip]. A failure skips the clip with its message as the reason.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _stage(_item: String, _clip: String) -> GSResult:
 	return GSResult.fail(GSError.CODE_UNSUPPORTED, "the capture script does not override _stage")
 
 
 ## The node whose position is the subject's feet and whose Y rotation is its facing (-Z forward).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _subject(_item: String) -> Node3D:
 	return null
 
 
 ## The skeleton the foot slide, floor and T-pose checks read; the default is the first Skeleton3D under the subject.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _skeleton(item: String) -> Skeleton3D:
 	var subject := _subject(item)
 	if subject == null:
@@ -64,11 +69,13 @@ func _skeleton(item: String) -> Skeleton3D:
 
 
 ## Seconds of [param clip] to record.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _seconds(_item: String, _clip: String) -> float:
 	return 2.0
 
 
 ## Frames to run between staging and the first saved frame (assets streaming in, physics settling).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _warmup_frames(_item: String, _clip: String) -> int:
 	return 2
 
@@ -79,6 +86,7 @@ func _drive(_item: String, _clip: String, _t: float, _frame: int) -> void:
 
 
 ## Whether the subject should be on the ground at [param t] (false during a jump), for the floor check.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _grounded(_item: String, _clip: String, _t: float) -> bool:
 	return true
 
@@ -89,6 +97,7 @@ func _before_draw(_item: String, _clip: String, _frame: int) -> void:
 
 
 ## Places the first-person camera; the default looks out of the subject's eyes, down at its hands and feet.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _place_first_person(item: String) -> void:
 	var subject := _subject(item)
 	if subject == null or first_person == null:
@@ -99,6 +108,7 @@ func _place_first_person(item: String) -> void:
 
 
 ## Adds the game's own rows ({check, pass, value, limit, note}) to a clip's checks: grip, muzzle, held-item offsets.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _checks(_item: String, _clip: String, rows: Array[Dictionary]) -> Array[Dictionary]:
 	return rows
 
@@ -142,6 +152,7 @@ func build_stage() -> Node3D:
 ## Counts the capture's cameras (first person, behind, opponent) as cameras for gs-player-char's figure level of detail
 ## (`GSHumanoidFrames.watchers`, by name so gs-game needs no gs-player-char): else a figure only the behind or opponent view sees is
 ## stepped as off-screen and snaps. Called before every stage; a no-op without gs-player-char.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func watch_cameras() -> void:
 	var frames: GDScript = null
 	for c: Dictionary in ProjectSettings.get_global_class_list():
@@ -159,6 +170,7 @@ func watch_cameras() -> void:
 
 
 ## The run's (item, clip) pairs after --only and --clips, in order. Static so a suite can check the filter.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func plan(clips_by_item: Dictionary, only_items: PackedStringArray, wanted: PackedStringArray) -> Array[PackedStringArray]:
 	var pairs: Array[PackedStringArray] = []
 	for item: String in clips_by_item:
@@ -171,6 +183,7 @@ static func plan(clips_by_item: Dictionary, only_items: PackedStringArray, wante
 
 
 ## One `VISUALQA_PLAN {"scene","item","clip"}` line per pair: what gs_game_scene_matrix.py counts as covered.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func plan_lines(scene: String, pairs: Array[PackedStringArray]) -> PackedStringArray:
 	var out: PackedStringArray = []
 	for pair in pairs:
@@ -179,6 +192,7 @@ static func plan_lines(scene: String, pairs: Array[PackedStringArray]) -> Packed
 
 
 ## The worst angle in degrees between [param rotations] (one per bone) and [param skeleton]'s rest pose.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func rest_distance_deg(skeleton: Skeleton3D, rotations: Array) -> float:
 	var worst := 0.0
 	for i in mini(rotations.size(), skeleton.get_bone_count()):
@@ -188,6 +202,7 @@ static func rest_distance_deg(skeleton: Skeleton3D, rotations: Array) -> float:
 
 
 ## A clip's verdict from its check rows: {pass, fail: ["check value > limit"], worst: {check: value}}.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func verdict(rows: Array[Dictionary]) -> Dictionary:
 	var fail: Array[String] = []
 	var worst := {}
@@ -229,6 +244,7 @@ func _initialize() -> void:
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _run() -> void:
 	if list_only:
 		_list()
@@ -246,6 +262,7 @@ func _run() -> void:
 	quit(1 if errors > 0 else 0)
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _clips_by_item() -> Dictionary:
 	var by_item := {}
 	for item in _items():
@@ -254,6 +271,7 @@ func _clips_by_item() -> Dictionary:
 
 
 ## --list: the plan without building the stage, so _items and _clips must name things without loading them.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _list() -> void:
 	var pairs := plan(_clips_by_item(), only, only_clips)
 	var script := get_script() as Script
@@ -263,6 +281,7 @@ func _list() -> void:
 	quit(0 if not pairs.is_empty() else 2)
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _capture(item: String, clip: String) -> void:
 	watch_cameras()
 	var staged := _stage(item, clip)
@@ -325,6 +344,7 @@ func _capture(item: String, clip: String) -> void:
 	print("VISUALQA " + JSON.stringify(result))
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 func _place(item: String, clip: String, frame: int) -> void:
 	_before_draw(item, clip, frame)
 	_place_first_person(item)

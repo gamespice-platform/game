@@ -492,6 +492,7 @@ func _make_token(path: String) -> GSResult:
 
 
 ## What this process's match shows on the panel: {players, maps, current}.
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 func feed_data() -> Dictionary:
 	return _Feed.data(GSRegistry.get_node_service(GSServer.SERVICE) as GSServer, players_fn, solo_players_fn, maps_fn, [self, _net_host])
 
@@ -606,6 +607,7 @@ static func ensure_action(action: StringName = TOGGLE_ACTION) -> void:
 
 
 ## Whether [param focus] is a text control the player is typing in: a LineEdit, TextEdit or CodeEdit that is editable (the chat and console lines, every GameSpice Menu text field).
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 static func text_has_focus(focus: Control) -> bool:
 	if focus is LineEdit:
 		return (focus as LineEdit).editable

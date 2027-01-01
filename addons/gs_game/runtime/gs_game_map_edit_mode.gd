@@ -177,6 +177,7 @@ func _map_id() -> String:
 
 
 ## The actor the edits are made as: the connected admin's remote identity, else the local one.
+# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
 func actor() -> Variant:
 	if workbench != null and workbench.remote_client != null:
 		return GSGameWorkbenchRemoteClient.ACTOR

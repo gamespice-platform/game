@@ -20,6 +20,7 @@ const DEFAULTS := {
 
 ## DEFAULTS under [param limits], with the degree limits scaled by smooth_fast_tolerance when the clip says "fast": true (a swing,
 ## a recoil kick: quick on purpose, still smooth).
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func settings(limits: Dictionary) -> Dictionary:
 	var lim := DEFAULTS.duplicate()
 	lim.merge(limits, true)
@@ -65,6 +66,7 @@ static func track_bones(anim: Animation, skeleton: Skeleton3D) -> PackedStringAr
 ## The check rows ({check, pass, value, limit, note}) of [param poses] (Quaternion per bone, in [param names] order) at [param fps]:
 ## smooth_pop, smooth_snap, smooth_speed, smooth_bones. [param untracked] lists bones the rig lacks. [param lead] is the pose one
 ## frame before the first ([code]lead_pose[/code]): with it frame 1 is judged like every later step; without it that side counts as still.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func evaluate(poses: Array, names: PackedStringArray, fps: float, limits: Dictionary, untracked := PackedStringArray(), lead: Array = []) -> Array[Dictionary]:
 	var lim := settings(limits)
 	var bones := _checked(names, lim)
@@ -77,6 +79,7 @@ static func evaluate(poses: Array, names: PackedStringArray, fps: float, limits:
 	return rows
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _checked(names: PackedStringArray, lim: Dictionary) -> Array[int]:
 	var out: Array[int] = []
 	var ignore: Array = lim["ignore_bones"]
@@ -94,6 +97,7 @@ static func _frames(poses: Array, loop: bool) -> Array:
 	return out
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _angle(frames: Array, i: int, j: int, b: int) -> float:
 	var a: Array = frames[i]
 	var c: Array = frames[j]
@@ -102,16 +106,19 @@ static func _angle(frames: Array, i: int, j: int, b: int) -> float:
 	return rad_to_deg((a[b] as Quaternion).angle_to(c[b] as Quaternion))
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _row(check: String, count: int, allowed: int, worst: String, limit: String) -> Dictionary:
 	return {"check": check, "pass": count <= allowed, "value": str(count), "limit": str(allowed), "note": worst + " (limit " + limit + ")"}
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _skip(check: String, why: String) -> Dictionary:
 	return {"check": check, "pass": true, "skip": true, "value": "-", "limit": "-", "note": why}
 
 
 # A pop: frame k sits more than smooth_pop_deg off the midpoint of k-1 and k+1. Constant-speed motion, however fast, sits on it;
 # a one-frame spike or a step does not.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _pops(frames: Array, bones: Array[int], names: PackedStringArray, lim: Dictionary) -> Dictionary:
 	var limit := float(lim["smooth_pop_deg"])
 	if limit <= 0.0 or frames.size() < 3:
@@ -137,6 +144,7 @@ static func _pops(frames: Array, bones: Array[int], names: PackedStringArray, li
 
 # A snap: one step turns over smooth_snap_ratio times the larger of the steps beside it (and over smooth_snap_min_deg), a jump in an
 # otherwise slow motion.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _snaps(frames: Array, bones: Array[int], names: PackedStringArray, lim: Dictionary, lead: Array = []) -> Dictionary:
 	var ratio := float(lim["smooth_snap_ratio"])
 	var floor_deg := float(lim["smooth_snap_min_deg"])
@@ -166,6 +174,7 @@ static func _lead_step(lead: Array, first: Array, b: int) -> float:
 	return rad_to_deg((lead[b] as Quaternion).angle_to(first[b] as Quaternion))
 
 
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _speed(frames: Array, bones: Array[int], names: PackedStringArray, fps: float, lim: Dictionary) -> Dictionary:
 	var cap := float(lim["smooth_max_dps"])
 	if cap <= 0.0 or fps <= 0.0 or frames.size() < 2:
@@ -184,6 +193,7 @@ static func _speed(frames: Array, bones: Array[int], names: PackedStringArray, f
 
 
 # Missing: a bone the limits name that the rig lacks, a track bone the rig lacks, or a frame with fewer bones or a broken rotation.
+# hot-script: rules quality tool, never in a match. Per-tick work here: WRITE IT IN RUST.
 static func _bones(poses: Array, names: PackedStringArray, lim: Dictionary, untracked: PackedStringArray) -> Dictionary:
 	var missing := PackedStringArray(untracked)
 	for want: Variant in lim["bones"]:
