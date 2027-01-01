@@ -83,6 +83,7 @@ func forget(userid: int) -> void:
 	_keys.erase(userid)
 
 
+# hot-script: rules runs on an event: seat, leave or stat event, key cached. Per-tick work here: WRITE IT IN RUST.
 func _resolve(session: GSClientSession) -> StringName:
 	var seat := StringName("u%d" % session.userid)
 	if session.local or session.uid() == "":
@@ -98,6 +99,7 @@ func _resolve(session: GSClientSession) -> StringName:
 
 
 ## The key a profile or the backbone gave [param session], or empty: the only keys worth upgrading to.
+# hot-script: rules runs on an event: seat, leave or stat event, key cached. Per-tick work here: WRITE IT IN RUST.
 func _given_key(session: GSClientSession) -> StringName:
 	var platform: Variant = session.data.get("platform")
 	if platform is Object and (platform as Object).has_method(&"key"):
@@ -111,6 +113,7 @@ func _given_key(session: GSClientSession) -> StringName:
 
 
 ## Loads this server's scope key, or makes and keeps one; null without GameSpice User or a usable key.
+# hot-script: rules runs on an event: seat, leave or stat event, key cached. Per-tick work here: WRITE IT IN RUST.
 func _scope_or_null() -> Object:
 	if _scope != null or not ResourceLoader.exists(SCOPE_SCRIPT):
 		return _scope

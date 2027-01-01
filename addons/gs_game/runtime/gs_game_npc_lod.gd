@@ -57,7 +57,7 @@ static func ensure_cvars(p_console: GSConsole) -> void:
 ## Wires [param p_spawner] (a GSNpcSpawner, duck-typed) to the cvars. The scheduler is built the first time
 ## `npc_lod` is 1, so a server that never turns it on pays nothing. [param p_players] returns the positions the
 ## tiers measure from; null takes the spawner's candidates.
-static func attach(p_host: Node, p_console: GSConsole, p_spawner: Object, p_server_config: Object = null,
+static func attach(p_host: Node, p_console: GSConsole, p_spawner: Object, p_server_config: Object = null,  # hot-script: rules runs once at load or setup: setup. Per-tick work here: WRITE IT IN RUST.
 		p_players: Callable = Callable()) -> GSGameNpcLod:
 	if p_spawner == null or p_console == null:
 		return null

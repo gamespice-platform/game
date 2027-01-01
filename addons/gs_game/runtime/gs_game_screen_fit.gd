@@ -39,6 +39,7 @@ var _native: RefCounted = GSNativeHooks.make(&"GSSimScreenFit", "touch buttons d
 
 
 ## The canvas for a window [param window_px] real pixels on a project laid out at [param base]: the short side is [param short] units (never more than the base's), the long side follows the window, so nothing is pillarboxed.
+# hot-script: rules runs on an event: only on a resize or scale change. Per-tick work here: WRITE IT IN RUST.
 static func plan_for(window_px: Vector2, base: Vector2, short: float = 720.0) -> Dictionary:
 	if window_px.x <= 0.0 or window_px.y <= 0.0:
 		return {}
@@ -75,6 +76,7 @@ static func button_scale_for(layout: Array, stretch: float, target_px: float, li
 
 
 ## Real pixels a [param mm] millimetre target is at [param dpi], never under [param floor_px].
+# hot-script: rules runs on an event: only on a resize or scale change. Per-tick work here: WRITE IT IN RUST.
 static func target_px_for(dpi: float, mm: float = 9.0, floor_px: float = 44.0) -> float:
 	return maxf(floor_px, mm / MM_PER_INCH * clampf(dpi, 72.0, 640.0))
 
@@ -175,6 +177,7 @@ func poll() -> bool:
 
 
 ## The display's DPI, or [member dpi_override].
+# hot-script: hook a game may override it: stock path is native. Per-tick work here: WRITE IT IN RUST.
 func dpi() -> float:
 	if dpi_override > 0.0:
 		return dpi_override
@@ -217,6 +220,7 @@ func _refit_buttons() -> void:
 			_scale_one(b, e["layout"], e["margin"])
 
 
+# hot-script: rules runs on an event: only on a resize or scale change. Per-tick work here: WRITE IT IN RUST.
 func _scale_one(buttons: Control, layout: Array, base_margin: float) -> float:
 	if plan.is_empty() or not "button_scale" in buttons:
 		return 1.0

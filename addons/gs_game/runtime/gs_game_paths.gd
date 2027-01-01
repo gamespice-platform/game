@@ -7,12 +7,14 @@ extends RefCounted
 
 
 ## The content root of the game whose paths script is [param script]: [code]res://[/code] built in, the mount prefix delivered. Through [Resource] because a const-preloaded script is typed as its own class and [code]resource_path[/code] is not reachable on that.
+# hot-script: rules runs once at load or setup: path resolve at load. Per-tick work here: WRITE IT IN RUST.
 static func root_of(script: Resource) -> String:
 	return script.resource_path.get_base_dir().get_base_dir()
 
 
 ## Moves one [code]res://[/code] path onto [param here]. Anything else comes back untouched, so it is safe around a value that may already be absolute or [code]user://[/code]; format specifiers survive.
 ## [b]Idempotent[/b]: the publisher rewrites [code]res://[/code] in [code].tscn[/code], [code].tres[/code] and [code].import[/code] but not in [code].gd[/code], so a game holds both kinds and rebasing a rebased path would double the prefix. Taking the root as a parameter lets a suite test the mounted case, which built in is a tautology.
+# hot-script: rules runs once at load or setup: path resolve at load. Per-tick work here: WRITE IT IN RUST.
 static func rebase_onto(path: String, here: String) -> String:
 	if not path.begins_with("res://"):
 		return path
