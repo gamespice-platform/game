@@ -60,6 +60,8 @@ clips=$(mktemp -d /tmp/visual-qa-clips.XXXXXX)
 chmod 755 "$clips"
 trap 'rm -rf "$clips"' EXIT
 cmd=("$shot" --out "$out" --clip-dir "$clips" --fps "$fps" "$@")
+# a wrapper committed without the executable bit runs through bash (gpu.sh also takes `xvfb-run ...`)
+[[ -x $shot ]] || cmd=(xvfb-run -a bash "${cmd[@]}")
 run=(timeout "$limit")
 ((limit > 0)) || run=()
 gpu=$(dirname "$PWD")/gpu.sh
