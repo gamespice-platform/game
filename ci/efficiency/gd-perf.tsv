@@ -10,7 +10,6 @@ addons/gs_game/core/gs_game_module.gd::_follow_hibernation::dynamic_call	1
 addons/gs_game/core/gs_game_module.gd::_follow_hibernation::node_lookup	1
 addons/gs_game/core/gs_game_module.gd::_game_board_extra::alloc	1
 addons/gs_game/core/gs_game_module.gd::_game_board_extra::untyped_array	1
-addons/gs_game/core/gs_game_module.gd::_game_board_fields::alloc	1
 addons/gs_game/core/gs_game_module.gd::_game_board_fields::untyped_array	1
 addons/gs_game/core/gs_game_module.gd::_game_missing_hint::string_build	1
 addons/gs_game/core/gs_game_module.gd::_handle_cover_reports::dynamic_call	3
@@ -31,7 +30,6 @@ addons/gs_game/core/gs_game_module.gd::_noblock_side::dynamic_call	2
 addons/gs_game/core/gs_game_module.gd::_noblock_side::string_build	1
 addons/gs_game/core/gs_game_module.gd::_on_cover_report::untyped_array	1
 addons/gs_game/core/gs_game_module.gd::_release_cover_reports::dynamic_call	3
-addons/gs_game/core/gs_game_module.gd::_site_server_id::dynamic_call	2
 addons/gs_game/core/gs_game_module.gd::_teardown::dynamic_call	1
 addons/gs_game/core/gs_game_module.gd::bind_movement_cvars::untyped_array	1
 addons/gs_game/core/gs_game_module.gd::describe::untyped_array	1
@@ -44,7 +42,6 @@ addons/gs_game/net/gs_game_netcode.gd::follow_server_threads::dynamic_call	2
 addons/gs_game/net/gs_game_relevance.gd::bind::untyped_array	1
 addons/gs_game/net/gs_game_relevance.gd::ensure_cvars::untyped_array	1
 addons/gs_game/runtime/gs_game_client.gd::<members>::untyped_array	5
-addons/gs_game/runtime/gs_game_client.gd::_pointer_wanted::dynamic_call	1
 addons/gs_game/runtime/gs_game_client.gd::describe::untyped_array	1
 addons/gs_game/runtime/gs_game_client.gd::fit_touch_buttons::untyped_array	1
 addons/gs_game/runtime/gs_game_client.gd::free_look_key::untyped_array	1
@@ -59,7 +56,6 @@ addons/gs_game/runtime/gs_game_landing.gd::<members>::untyped_array	1
 addons/gs_game/runtime/gs_game_landing.gd::_apply_kick::dynamic_call	2
 addons/gs_game/runtime/gs_game_landing.gd::_stock_id::dynamic_call	1
 addons/gs_game/runtime/gs_game_landing.gd::describe::untyped_array	1
-addons/gs_game/runtime/gs_game_landing.gd::start::singleton_lookup	3
 addons/gs_game/runtime/gs_game_npc_lod.gd::_spawner_positions::dynamic_call	1
 addons/gs_game/runtime/gs_game_npc_lod.gd::_spawner_positions::untyped_array	1
 addons/gs_game/runtime/gs_game_npc_lod.gd::describe::untyped_array	1
@@ -68,7 +64,7 @@ addons/gs_game/runtime/gs_game_page_guard.gd::run::dynamic_call	1
 addons/gs_game/runtime/gs_game_roster.gd::<members>::untyped_array	6
 addons/gs_game/runtime/gs_game_roster.gd::_finish_loading::alloc	1
 addons/gs_game/runtime/gs_game_roster.gd::_now::dynamic_call	1
-addons/gs_game/runtime/gs_game_roster.gd::_start_loading::alloc	2
+addons/gs_game/runtime/gs_game_roster.gd::_start_loading::alloc	1
 addons/gs_game/runtime/gs_game_roster.gd::add::alloc	2
 addons/gs_game/runtime/gs_game_roster.gd::add::dynamic_call	3
 addons/gs_game/runtime/gs_game_roster.gd::add::string_build	1
@@ -95,9 +91,6 @@ addons/gs_game/runtime/gs_game_screen_fit.gd::plan_for::alloc	2
 addons/gs_game/runtime/gs_game_screen_fit.gd::plan_for::untyped_array	1
 addons/gs_game/runtime/gs_game_screen_fit.gd::safe_insets::untyped_array	1
 addons/gs_game/runtime/gs_game_slide_sounds.gd::<members>::untyped_array	3
-addons/gs_game/runtime/gs_game_slide_sounds.gd::_sliding::dynamic_call	2
 addons/gs_game/runtime/gs_game_slide_sounds.gd::_start_surf::dynamic_call	1
-addons/gs_game/runtime/gs_game_slide_sounds.gd::bodies::untyped_array	1
 addons/gs_game/runtime/gs_game_slide_sounds.gd::cvar_spec::untyped_array	1
-addons/gs_game/runtime/gs_game_slide_sounds.gd::start::singleton_lookup	3
 addons/gs_game/runtime/gs_game_slide_sounds.gd::surf_cvar_specs::untyped_array	1
