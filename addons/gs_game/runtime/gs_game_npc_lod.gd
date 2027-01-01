@@ -45,6 +45,7 @@ var _lod_on := false
 
 
 ## Registers the cvars on [param console] (once).
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func ensure_cvars(p_console: GSConsole) -> void:
 	for name: String in CVARS:
 		if p_console.find_cvar(name) != null:
@@ -75,6 +76,7 @@ static func attach(p_host: Node, p_console: GSConsole, p_spawner: Object, p_serv
 
 ## Advances the scheduler by [param delta] and, after a cvar changed, writes the dials; call once per server tick, before the NPCs are ticked (the scheduler's own frame hook would run at the engine's rate, not the server's).
 # native-twin: GSSimNpcLodDials.follow
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func follow(delta: float = 0.0) -> void:
 	if _dials != null:
 		_dials.follow(self, delta)
@@ -92,6 +94,7 @@ func _on_cvar_changed(_old: String, _new: String) -> void:
 
 ## Drops the scheduler this built (the spawner it served is gone).
 # native-twin: GSSimNpcLodDials.release
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func release() -> void:
 	if _dials != null:
 		_dials.release(self)

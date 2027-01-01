@@ -146,6 +146,7 @@ static func signal_emitted(obj: Object, signal_name: StringName) -> void:
 		(_sig_cls as GDScript).call(&"emitted", obj, signal_name)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _resolve(path: String) -> Variant:
 	if not ResourceLoader.exists(path):
 		return false

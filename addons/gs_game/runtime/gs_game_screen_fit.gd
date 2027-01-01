@@ -52,6 +52,7 @@ static func plan_for(window_px: Vector2, base: Vector2, short: float = 720.0) ->
 
 ## The [code]button_scale[/code] that makes the smallest button in [param layout] (GameSpice UI's GSTouchButtons dictionaries: offset from the bottom-right corner towards the middle, radius) at least [param target_px] real pixels across at [param stretch], capped so the block fits [param limit] canvas units less [param margin], and never below 1.
 ## The block's reach from the corner is offset + radius per axis, which holds for a negative offset too (that button just reaches less far).
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func button_scale_for(layout: Array, stretch: float, target_px: float, limit: Vector2, margin: float = 28.0) -> float:
 	if layout.is_empty() or stretch <= 0.0:
 		return 1.0
@@ -211,6 +212,7 @@ func _scale_inputs() -> Vector2:
 	return _native.inputs(self) if _native != null else Vector2(1.0, dpi())
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _refit_buttons() -> void:
 	_inputs = _scale_inputs()
 	_safe_seen = safe_insets()
@@ -241,6 +243,7 @@ func _scale_one(buttons: Control, layout: Array, base_margin: float) -> float:
 
 
 ## How much more margin (the buttons anchor to the bottom-right and use one margin on both axes) keeps every button inside the safe rect, without pushing the block's far edge out of it.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _safe_shift(layout: Array, k: float, margin: float, canvas: Vector2, insets: Dictionary) -> float:
 	var near := Vector2(INF, INF)
 	var far := Vector2.ZERO

@@ -43,6 +43,7 @@ var _issued_re: RegEx = RegEx.create_from_string(ISSUED_KEY_RE)
 ## The key [param session]'s stats are filed under: stable across restarts, per server, never an account id.
 ## In order: [member player_key_fn], GameSpice Platform's profile key, the backbone's issued key, a keyed
 ## derivation of the uid (guests too); a bot or a session with no identity gets "u" + userid.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func key_for(session: GSClientSession) -> StringName:
 	if player_key_fn.is_valid():
 		return StringName(str(player_key_fn.call(session)))

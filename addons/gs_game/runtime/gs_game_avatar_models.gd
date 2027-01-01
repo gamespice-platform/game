@@ -18,6 +18,7 @@ var _tried: Dictionary = {}
 
 
 ## The server's word on [param peer_id]; "" takes the model off at the next [method wear].
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func told(peer_id: int, id: String) -> void:
 	if id == "" and not _on.has(peer_id):
 		var _i := ids.erase(peer_id)
