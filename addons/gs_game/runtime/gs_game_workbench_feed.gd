@@ -113,7 +113,7 @@ func _on_refused(seq: int, message: String) -> void:
 
 ## The match on [param server] (a GSServer, or null in solo) as player rows {id, name, sub, tags, ping, bot}. [param solo]
 ## is the game's own roster rows: all of them without a server console, only its bots beside a server's sessions.
-# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
+# hot-script: menu player rows for the workbench panel, on open or after an action
 static func server_players(server: GSServer, solo: Callable) -> Array:
 	var out: Array = []
 	var hosted := server != null and server.console != null

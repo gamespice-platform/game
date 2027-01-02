@@ -15,7 +15,7 @@ static func ray_distance(from: Vector3, dir: Vector3, p: Vector3) -> float:
 
 
 ## Where the ray enters [param box] (0 when it starts inside), or -1 when it misses.
-# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
+# hot-script: menu map editor click picking, never per frame
 static func ray_box(from: Vector3, dir: Vector3, box: AABB) -> float:
 	var t_min := 0.0
 	var t_max := INF
@@ -36,7 +36,7 @@ static func ray_box(from: Vector3, dir: Vector3, box: AABB) -> float:
 
 
 ## The item of [param doc] (a GSSpawnWorldDoc; [param doc_script] its script, for the static helpers) under the ray in [param lists]: `{list, key}`, or {} when nothing is within [param radius].
-# hot-script: rules for the workbench and map editor, on a user action. Per-tick work here: WRITE IT IN RUST.
+# hot-script: menu map editor click picking over the world doc, never per frame
 static func pick(doc: Object, doc_script: Script, lists: PackedStringArray, from: Vector3, dir: Vector3, radius: float) -> Dictionary:
 	var unit := dir.normalized()
 	var best := {}
