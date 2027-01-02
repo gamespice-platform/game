@@ -532,6 +532,7 @@ func _start_server_tools(server: GSServer) -> void:
 		for name: String in GSGameNpcLod.TYPES:
 			skip[name] = true
 		kind_flags = GSGameServerSettings.install(self, console, api.get("runtime"), skip)
+		api.set("kind_flags", kind_flags)
 		if remote_server != null:
 			remote_server.kind_flags = kind_flags
 	_build_actions(console)
